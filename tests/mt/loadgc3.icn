@@ -1,0 +1,86 @@
+#
+# loadgc3.icn - values of a loaded program that has ended, the name of a
+#   file that load() was given, and the size of a loaded program's stack.
+#
+procedure main()
+   local c, i, f, s, p, name
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   # a string constant and a procedure, which are part of the program that
+   # they come from
+   c := load("loadgc3_tp") | stop("cannot load loadgc3_tp")
+   s := @c
+   p := @c
+   c := &null
+   churn()
+   write(s)
+   write(image(p), " ", p(3), " ", p(4))
+
+   # ended programs, among others that are still loaded
+   p := []
+   every i := 1 to 30 do {
+      c := load("loadgc3_tp")
+      @c
+      if i % 3 = 0 then put(p, @c)
+      if i % 10 = 0 then churn()
+      }
+   c := &null
+   churn()
+   every i := 1 to *p do
+      p[i](i) = i | stop("total ", i, " is wrong")
+   write("programs: ", *p)
+
+   # &output's name in the loaded program
+   name := "loadgc3." || "tmp"
+   f := open(name, "w") | stop("cannot write ", name)
+   c := load("loadgc3_tp", ["name"], , f)
+   name := &null
+   churn()
+   write(@c)
+   close(f)
+   remove("loadgc3.tmp")
+
+   # keywords, in three programs at once where there are threads
+   every 1 to 10 do {
+      p := []
+      every 1 to 3 do {
+         c := load("loadgc3_tp", ["subject"])
+         if &features == "concurrent threads" then put(p, spawn(c)) else @c
+         }
+      every wait(!p)
+      }
+   p := c := &null
+   churn()
+
+   # threads that load programs at the same time
+   if &features == "concurrent threads" then {
+      p := []
+      every 1 to 4 do put(p, thread every 1 to 10 do loader())
+      every wait(!p)
+      p := &null
+      churn()
+      }
+
+   # stacks smaller and larger than usual, and sizes that are none
+   every i := -1 | 0 | 60000 | 20000000 do {
+      c := load("loadgc3_tp", ["deep", i / 1000], , , , , , i)
+      write("stack: ", @c)
+      churn()
+      write("stack: ", @c)
+      }
+end
+
+procedure loader()
+   wait(spawn(load("loadgc3_tp", ["subject"]) | stop("cannot load")))
+end
+
+procedure churn()
+   local L
+   every 1 to 3 do {
+      L := list(20000)
+      repl("x", 20000)
+      collect()
+      }
+end

@@ -1,0 +1,54 @@
+#
+# loadgc2.icn - collect while a program is being loaded, and before it has
+#   run at all; and look at the sizes of the regions it asked for.
+#
+procedure main()
+   local c, i, f, L, start
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   # loaded, and not yet activated
+   c := load("loadgc2_tp") | stop("cannot load loadgc2_tp")
+   collect()
+   write("before it runs: ", @c)
+   collect()
+   write("after: ", @c)
+
+   # the arguments, a file and the name stay what they are
+   f := open("loadgc2.tmp", "w") | stop("cannot write loadgc2.tmp")
+   L := ["one", ["two"]]
+   c := load("loadgc2_" || "tp", L, , f)
+   L := &null
+   every 1 to 3 do collect()
+   write("arguments: ", @c)
+   write("name: ", @c)
+   @c
+   close(f)
+   f := open("loadgc2.tmp") | stop("cannot read loadgc2.tmp")
+   write("file: ", read(f))
+   close(f)
+   remove("loadgc2.tmp")
+
+   # sizes of the block and string regions
+   c := load("loadgc2_tp", ["sizes"], , , , 700000, 300000)
+   write("regions: ", @c)
+
+   # little is allocated but by load(), so collections start in it (Makefile)
+   start := blockgcs()
+   every i := 1 to 600 do {
+      c := load("loadgc2_tp") | stop("cannot load loadgc2_tp")
+      @c == "no arguments" | stop("load ", i, " went wrong")
+      }
+   write("loads: ", i, if blockgcs() > start then ", with collections")
+end
+
+#
+# blockgcs() - the collections so far for want of blocks.
+#
+procedure blockgcs()
+   local L
+   L := []
+   every put(L, &collections)
+   return L[4]
+end

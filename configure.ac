@@ -1023,7 +1023,7 @@ if test "x$thin" = "xyes"; then
       ffi=no
    fi
 
-   if test "x$multiprograms" = "xon"; then
+   if test "x$multiprograms" = "xon" && test "x$concurrency" = "xno"; then
       multiprograms=no
    fi
   # what else we need to disable?
@@ -1097,6 +1097,10 @@ UNI_CHECK_DECLARED_FUNCS([netdb.h], [sethostent])
 UNI_CHECK_DECLARED_FUNCS([unistd.h], [getdomainname])
 
 if test "x$multiprograms" = "xno"; then
+  # The interpreter keeps a thread's state as part of a program's.
+  if test "x$concurrency" != "xno"; then
+    AC_MSG_ERROR([--disable-multiprograms requires --disable-concurrency])
+  fi
   AC_DEFINE([NoMultiProgram], [1], [No MultiProgram])
 fi
 

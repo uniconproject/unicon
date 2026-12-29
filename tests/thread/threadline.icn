@@ -1,0 +1,20 @@
+#
+# An error in a thread is reported at the line of that thread, whatever
+# lines the others are at.
+#
+procedure main()
+   local t, i
+   t := thread fails()
+   i := 0
+   repeat {
+      i := i + 1
+      i := i - 1
+      }
+end
+
+procedure fails()
+   local x
+   every x := 1 to 100000 do
+      x := x + 0
+   x := 1 + &null
+end

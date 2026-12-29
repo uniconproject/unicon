@@ -2206,12 +2206,14 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
    #define MTX_CRYPT            45   /* crypt()'s static buffer */
 
+   #define MTX_LOAD             46   /* load(), a program at a time */
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          46
+   #define MTX_INITIAL          47
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   47
+   #define NUM_STATIC_MUTEXES   48
 
    /* used by wait4GC function*/
 

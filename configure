@@ -10345,7 +10345,7 @@ if test "x$thin" = "xyes"; then
       ffi=no
    fi
 
-   if test "x$multiprograms" = "xon"; then
+   if test "x$multiprograms" = "xon" && test "x$concurrency" = "xno"; then
       multiprograms=no
    fi
   # what else we need to disable?
@@ -11732,6 +11732,10 @@ fi
 
 
 if test "x$multiprograms" = "xno"; then
+  # The interpreter keeps a thread's state as part of a program's.
+  if test "x$concurrency" != "xno"; then
+    as_fn_error $? "--disable-multiprograms requires --disable-concurrency" "$LINENO" 5
+  fi
 
 printf "%s\n" "#define NoMultiProgram 1" >>confdefs.h
 

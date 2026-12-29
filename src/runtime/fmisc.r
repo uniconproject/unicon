@@ -2101,9 +2101,7 @@ function{1} load(s,arglist,infile,outfile,errfile,
       register struct b_coexpr *sblkp;
       struct ef_marker *newefp;
       register word *savedsp;
-      struct b_file *theInput = NULL, *theOutput = NULL, *theError = NULL;
       struct b_proc;
-      extern char *prog_name;
 
       /*
        * Fragments of pseudo-icode to get loaded programs started,
@@ -2127,8 +2125,6 @@ function{1} load(s,arglist,infile,outfile,errfile,
       *tipc.op++ = Op_Agoto;
       *tipc.opnd = (word)lterm;
 
-      prog_name = loadstring;                   /* set up for &progname */
-
       /*
        * arglist must be a list
        */
@@ -2138,40 +2134,58 @@ function{1} load(s,arglist,infile,outfile,errfile,
       /*
        * input, output, and error must be files
        */
-      if (is:null(infile))
-         theInput = &(curpstate->K_input);
-      else {
-         if (!is:file(infile))
-            runerr(105,infile);
-         else theInput = &(BlkLoc(infile)->File);
-         }
-      if (is:null(outfile))
-         theOutput = &(curpstate->K_output);
-      else {
-         if (!is:file(outfile))
-            runerr(105,outfile);
-         else theOutput = &(BlkLoc(outfile)->File);
-         }
-      if (is:null(errfile))
-         theError = &(curpstate->K_errout);
-      else {
-         if (!is:file(errfile))
-            runerr(105,errfile);
-         else theError = &(BlkLoc(errfile)->File); /* could check harder */
+      if (!is:null(infile) && !is:file(infile))
+         runerr(105,infile);
+      if (!is:null(outfile) && !is:file(outfile))
+         runerr(105,outfile);
+      if (!is:null(errfile) && !is:file(errfile))
+         runerr(105,errfile);
+
+      /*
+       * As with the regions of a thread, a size that is too small is
+       *  raised to the least one.
+       */
+      if (_stk_ < (word)(MinMStackSize * WordSize))
+         _stk_ = MinMStackSize * WordSize;
+
+      /*
+       * The icode is read through buffers that all threads share.
+       */
+      MUTEX_LOCKID_CONTROLLED(MTX_LOAD);
+
+      /*
+       * There must be no collection once the new program refers to any
+       *  value, as it is not on stklist until it is complete.  Make room
+       *  for the list of arguments that is made below.
+       */
+      if (!reserve(Blocks, (word)(sizeof(struct b_list) +
+                                  sizeof(struct b_lelem) +
+                                  MinListSlots * sizeof(struct descrip)))) {
+         MUTEX_UNLOCKID(MTX_LOAD);
+         runerr(0);
          }
 
-      stack_tmp =
-        (word *)(sblkp = loadicode(loadstring,theInput,theOutput,theError,
-                                   _bs_,_ss_,_stk_));
+      stack_tmp = (word *)(sblkp = loadicode(loadstring, _bs_, _ss_, _stk_));
       if(!stack_tmp) {
+         MUTEX_UNLOCKID(MTX_LOAD);
          fail;
          }
+
+      /*
+       * loadicode() may have moved the files and the name.
+       */
       pstate = sblkp->program;
+      MakeStr(loadstring, strlen(loadstring), &pstate->Kywd_prog);
+      pstate->K_input = is:null(infile) ? curpstate->K_input :
+         BlkLoc(infile)->File;
+      pstate->K_output = is:null(outfile) ? curpstate->K_output :
+         BlkLoc(outfile)->File;
+      pstate->K_errout = is:null(errfile) ? curpstate->K_errout :
+         BlkLoc(errfile)->File;
       pstate->parent = curpstate;
       pstate->parentdesc = k_main;
 
-      pstate->next = rootpstate.next;
-      rootpstate.next = pstate;
+      newprogram(pstate);
 
       savedsp = sp;
       sp = stack_tmp + Wsizeof(struct b_coexpr)  + Wsizeof(struct progstate)
@@ -2180,12 +2194,12 @@ function{1} load(s,arglist,infile,outfile,errfile,
 
 #ifdef UpStack
       sblkp->cstate[0] =
-         ((word)((char *)sblkp + (mstksize - (sizeof(*sblkp)+sizeof(struct progstate)+
+         ((word)((char *)sblkp + (_stk_ - (sizeof(*sblkp)+sizeof(struct progstate)+
             pstate->hsize))/2)
             &~((word)WordSize*StackAlign-1));
 #else                                   /* UpStack */
       sblkp->cstate[0] =
-        ((word)((char *)sblkp + mstksize - WordSize + sizeof(struct progstate) +
+        ((word)((char *)sblkp + _stk_ - WordSize + sizeof(struct progstate) +
            pstate->hsize)
            &~((word)WordSize*StackAlign-1));
 #endif                                  /* UpStack */
@@ -2243,6 +2257,15 @@ function{1} load(s,arglist,infile,outfile,errfile,
          }
       sblkp->es_sp = (word *)sp;
       sblkp->es_ipc.opnd = pstart;
+
+      /*
+       * It is complete, so the collector can have it.
+       */
+      MUTEX_LOCKID(MTX_STKLIST);
+      sblkp->nextstk = stklist;
+      stklist = sblkp;
+      MUTEX_UNLOCKID(MTX_STKLIST);
+      MUTEX_UNLOCKID(MTX_LOAD);
 
       result.dword = D_Coexpr;
       BlkLoc(result) = (union block *)sblkp;

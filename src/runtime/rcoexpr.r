@@ -468,8 +468,9 @@ int co_chng(struct b_coexpr *ncp,
     * Enter the program state of the co-expression being activated
     */
    ENTERPSTATE(ncp->program);
+#endif                                  /* !COMPILER */
 
-#ifdef PthreadCoswitch
+#if defined(PthreadCoswitch) && (!COMPILER || ConcurrentCOMPILER)
    /*
     * Enter the threadstate of the co-expression being activated.
     * With native coswitch, the same posix thread is used for both
@@ -480,10 +481,12 @@ int co_chng(struct b_coexpr *ncp,
     * to the new thread state when changing co-expressions.
     */
 #ifdef NativeCoswitch
+#if !COMPILER
    if (ccp->program != ncp->program) {
       curtstate = ncp->tstate;
       global_curtstate = ncp->tstate;
       }
+#endif                                  /* !COMPILER */
 #else                                   /* NativeCoswitch */
    curtstate = ncp->tstate;
 #ifdef Concurrent
@@ -492,9 +495,7 @@ int co_chng(struct b_coexpr *ncp,
 #endif                                  /* Concurrent */
       global_curtstate = ncp->tstate;
 #endif                                  /* NativeCoswitch */
-
-#endif                                  /* PthreadCoswitch */
-#endif                                  /* !COMPILER */
+#endif                                  /* PthreadCoswitch && ... */
 
 
 
@@ -625,6 +626,17 @@ int co_chng(struct b_coexpr *ncp,
    curtstate =  global_curtstate ? global_curtstate : TSTATE_GET();
 #endif                                  /* PthreadCoswitch */
 
+#if COMPILER
+   /*
+    * This co-expression goes on where it was.  When it has a posix thread
+    * of its own, the others could not set these for it.
+    */
+   if (line_info) {
+      file_name = BlkD(k_current,Coexpr)->file_name;
+      line_num = BlkD(k_current,Coexpr)->line_num;
+      }
+#endif                                  /* COMPILER */
+
    return BlkD(k_current,Coexpr)->coexp_act;
 
 #endif                                  /* CoExpr */
@@ -740,10 +752,14 @@ void coclean(struct b_coexpr *cp) {
          if (cp->semp) {SEM_CLOSE(cp->semp); cp->semp = NULL;}
    #endif                  /* NO_COEXPR_SEMAPHORE_FIX */
          pthread_exit(0);
-      } else if (cp->id == 1 && cp->id == curtstate->c->id) {
-         /* FIXME: Main thread, should just return? */
-         return;
       }
+#ifdef MultiProgram
+      else if (cp == rootpstate.Mainhead)
+         return;                /* a loaded program's &main has id 1 too */
+#else                                   /* MultiProgram */
+      else if (cp->id == 1 && cp->id == curtstate->c->id)
+         return;
+#endif                                  /* MultiProgram */
 #endif                  /* Concurrent */
 
     cp->alive = -1;         /* signal thread to exit */
@@ -959,7 +975,10 @@ void *nctramp(void *arg)
      coexpr_fnc = ce->fnc;
 #endif                                  /* ConcurrentCOMPILER */
 
-   init_threadstate(curtstate);
+   if (ce->isProghead)                  /* initprogram() did the rest */
+      curtstate->tid = pthread_self();
+   else
+      init_threadstate(curtstate);
    tlschain_add(curtstate, ce);
    rng_inherit(curtstate, ce);          /* the creator's engine, if any */
 #host #ifdef PTHREAD_CANCEL_ENABLE
@@ -991,7 +1010,8 @@ void *nctramp(void *arg)
 #if COMPILER
    init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize);
 #else
-   init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize, NULL);
+   if (!ce->isProghead)
+      init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize, NULL);
 #endif
 
 #endif                                  /* Concurrent */
@@ -1214,7 +1234,8 @@ void thread_control(int action)
     * thread_call.
     */
    static AtomicInt action_in_progress=TC_NONE;
-   // Keep track of the thread who is in control
+   // The co-expression of the thread who is in control; the &main of each
+   // loaded program has the same id
    static AtomicWord master_thread = 0;  /* read unlocked on entry */
    static pthread_t exiting;     /* in c_exit(); set under MTX_COND_TC */
 #ifdef GC_TIMING_TUNING
@@ -1382,7 +1403,7 @@ void thread_control(int action)
          * a segfault in the middle of an ongoing GC.
          * If this is the case, we can safely return.
          */
-        if (ATOMIC_LOAD(master_thread) == curtstate->c->id)
+        if (ATOMIC_LOAD(master_thread) == (word)curtstate->c)
           return;
 
          /*
@@ -1466,7 +1487,7 @@ void thread_control(int action)
           * Now it is safe to proceed with TC with only the current thread running
           */
          tc_queue--;
-         ATOMIC_STORE(master_thread, curtstate->c->id);
+         ATOMIC_STORE(master_thread, (word)curtstate->c);
          return;
          }
       case TC_KILLALLTHREADS:{
@@ -1497,7 +1518,7 @@ void thread_control(int action)
             }
 
          /*action_in_progress = TC_NONE;*/
-         ATOMIC_STORE(master_thread, curtstate->c->id);
+         ATOMIC_STORE(master_thread, (word)curtstate->c);
          return;
          }
       default:{
@@ -1733,7 +1754,8 @@ static void release_thread_tstate(struct b_coexpr *cp)
       if (ce->tstate == ts)
          ce->tstate = NULL;
 
-   free(ts);
+   if (!cp->isProghead)                 /* a loaded program's is part of it */
+      free(ts);
 }
 
 /*

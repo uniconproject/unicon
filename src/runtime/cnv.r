@@ -594,10 +594,10 @@ int f(struct b_cset *cbuf, dptr s, dptr d)
    register char *s1;
    C_integer l;
 
-#ifdef DebugHeap
-   /* we know its stack memory, but BlkCk won't know that... */
+   /*
+    * It is on the C stack, but a collection reads its title.
+    */
    cbuf->title = T_Cset;
-#endif
 
    EVValD(s, e_aconv);
    EVValD(&csetdesc, e_tconv);

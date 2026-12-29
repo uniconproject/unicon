@@ -1,0 +1,16 @@
+#
+# loadgc2_tp.icn -- the program that loadgc2.icn loads.
+#
+procedure main(args)
+   local L
+   if args[1] === "sizes" then {
+      L := []
+      every put(L, &regions)
+      (if L[2] < L[3] then "more for blocks" else "more for strings") @ &source
+      }
+   if *args = 0 then
+      repeat "no arguments" @ &source
+   (args[1] || " " || args[2][1]) @ &source
+   (if find("loadgc2_tp", &progname) then "right" else "wrong") @ &source
+   write("written by the loaded program")
+end

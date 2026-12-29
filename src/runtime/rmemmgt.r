@@ -33,6 +33,11 @@ static void mvc         (uword n, char *src, char *dest);
 
 #ifdef MultiProgram
 static void markprogram (struct progstate *pstate);
+static struct progstate *findprogram (char *p);
+static void keepprogram (char *p);
+static void endprogram (struct progstate *pstate);
+#else                                   /* MultiProgram */
+#define keepprogram(p)
 #endif                                  /* MultiProgram */
 #ifdef Concurrent
 static void markthreads();
@@ -972,6 +977,22 @@ static void markcotls(struct threadstate *tcp)
 
 #ifdef Concurrent
 /*
+ * markchained - mark a thread state on the chain.  One that is part of a
+ *  loaded program, which is running as a thread, is marked only with that
+ *  program: marking a descriptor twice would move it twice.
+ */
+static void markchained(struct threadstate *t)
+{
+#ifdef MultiProgram
+   if (findprogram((char *)t) != NULL) {
+      keepprogram((char *)t);
+      return;
+      }
+#endif                                  /* MultiProgram */
+   markthread(t);
+}
+
+/*
  * Mark all the threads, because hey, they are live even if we don't
  * reach them.
  */
@@ -985,10 +1006,10 @@ static void markthreads()
        * Only threads are on the chain.  t->c is the co-expression the
        *  thread runs now, which need not be the thread itself.
        */
-      markthread(t);
+      markchained(t);
 #else                                   /* NativeCoswitch */
       if (t->c && (IS_TS_THREAD(t->c->status))){
-         markthread(t);
+         markchained(t);
          }
 #ifdef PthreadCoswitch
       /*
@@ -1056,6 +1077,11 @@ static void markprogram(struct progstate *pstate)
 
    postqual(&(pstate->Kywd_prog));
 
+   /* the files that load() was given, by name */
+   postqual(&(pstate->K_input.fname));
+   postqual(&(pstate->K_output.fname));
+   postqual(&(pstate->K_errout.fname));
+
    /* Kywd_ran, &random, always an integer */
    /* Kywd_trc, &trace, always an integer */
 
@@ -1082,6 +1108,100 @@ static void markprogram(struct progstate *pstate)
    PostDescrip(pstate->Kywd_xwin[XKey_Window]); /* &window */
 #endif                                  /* Graphics */
 
+   }
+#endif                                  /* MultiProgram */
+
+#ifdef MultiProgram
+/*
+ * The loaded programs in the order of their addresses, to find the one that
+ *  an address is in.  The list that starts at rootpstate has them as well.
+ */
+static struct progstate **programs;
+static word nprograms, maxprograms;
+
+/*
+ * programat - the index in programs of the first one after address p.
+ */
+static word programat(char *p)
+   {
+   word lo = 0, hi = nprograms, mid;
+
+   while (lo < hi) {
+      mid = (lo + hi) / 2;
+      if ((uword)programs[mid] > (uword)p)
+         hi = mid;
+      else
+         lo = mid + 1;
+      }
+   return lo;
+   }
+
+/*
+ * newprogram - record a program that load() is making.
+ */
+void newprogram(struct progstate *pstate)
+   {
+   word i, j;
+
+   if (nprograms == maxprograms) {
+      word n = maxprograms ? 2 * maxprograms : 16;
+      struct progstate **p = realloc(programs, n * sizeof(*p));
+      if (p == NULL)
+         fatalerr(305, NULL);
+      programs = p;
+      maxprograms = n;
+      }
+   i = programat((char *)pstate);
+   for (j = nprograms++; j > i; j--)
+      programs[j] = programs[j-1];
+   programs[i] = pstate;
+
+   pstate->next = rootpstate.next;
+   rootpstate.next = pstate;
+   }
+
+/*
+ * endprogram - forget a loaded program that is about to be freed.
+ */
+static void endprogram(struct progstate *pstate)
+   {
+   struct progstate *ps;
+   word i;
+
+   for (i = programat((char *)pstate); i < nprograms; i++)
+      programs[i-1] = programs[i];
+   nprograms--;
+
+   for (ps = &rootpstate; ps->next != pstate; ps = ps->next)
+      ;
+   ps->next = pstate->next;
+   }
+
+/*
+ * findprogram - the loaded program that address p is in, or NULL.
+ */
+static struct progstate *findprogram(char *p)
+   {
+   word i;
+
+   if (nprograms == 0 || (i = programat(p)) == 0)
+      return NULL;
+   if ((uword)p >= (uword)programs[i-1]->Mainhead->es_stackend)
+      return NULL;
+   return programs[i-1];
+   }
+
+/*
+ * keepprogram - if p points into a loaded program, mark the program: its
+ *  procedures, constants and variables are in one piece of memory with its
+ *  &main, and may outlive all references to that co-expression.
+ */
+static void keepprogram(char *p)
+   {
+   struct progstate *ps = findprogram(p);
+
+   if (ps != NULL && BlkType(ps->Mainhead) == T_Coexpr)
+      markcoexpr(ps->Mainhead);
    }
 #endif                                  /* MultiProgram */
 
@@ -1119,6 +1239,8 @@ static void postqual(dptr dp)
          }
       *qualfree++ = dp;
       }
+   else
+      keepprogram(StrLoc(*dp));
    }
 
 /*
@@ -1244,6 +1366,7 @@ static void markblock1(dptr dp)
                 /*
                  * The descriptor points to a keyword, not a block.
                  */
+                keepprogram((char *)VarLoc(*dp));
                 return;
              }
           }
@@ -1251,6 +1374,7 @@ static void markblock1(dptr dp)
           /*
            * The descriptor is a simple variable not residing in a block.
            */
+          keepprogram((char *)VarLoc(*dp));
           return;
           }
       }
@@ -1335,6 +1459,8 @@ static void markblock1(dptr dp)
           */
          markprogram(((struct b_coexpr *)block)->program);
          }
+      else
+         keepprogram((char *)((struct b_coexpr *)block)->program);
 #endif                                  /* MultiProgram */
 
 #ifdef CoExpr
@@ -1388,8 +1514,10 @@ static void markblock1(dptr dp)
 #ifdef Arrays
           && !offheap_has(block)
 #endif                                  /* Arrays */
-          )
+          ) {
+         keepprogram(block);
          return;
+         }
 
       /*
        * Get this block's type field; return if it is marked
@@ -1573,8 +1701,10 @@ static void markptr1(union block **ptr)
 #ifdef Arrays
           && !offheap_has(block)
 #endif                                  /* Arrays */
-          )
+          ) {
+         keepprogram(block);
          return;
+         }
 
       /*
        * Get this block's type field; return if it is marked
@@ -1875,6 +2005,11 @@ static void cofree()
          #ifdef CoClean
             coclean(xep);
          #endif                         /* CoClean */
+
+#ifdef MultiProgram
+         if (xep + 1 == (struct b_coexpr *)xep->program)
+            endprogram(xep->program);
+#endif                                  /* MultiProgram */
 
          free((pointer)xep);
          }

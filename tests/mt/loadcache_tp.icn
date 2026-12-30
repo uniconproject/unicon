@@ -1,0 +1,48 @@
+#
+# loadcache_tp.icn -- the program that loadcache.icn loads.
+#
+# A string is used and dropped, a collection frees it, and another string
+#   of the same length in bytes takes its place in memory.
+#
+procedure main()
+   local s, a, b, r
+
+   # map() remembers its last two arguments
+   a := reverse("cba")
+   b := reverse("zyx")
+   write(map("abcabc", a, b))
+   a := b := &null
+   collect()
+   a := reverse("bca")
+   b := reverse("zyx")
+   write(map("abcabc", a, b))
+
+   # the length and the last position of a long string; the characters are
+   # counted here, since a build without Unicode counts bytes
+   r := repl("a", 5000)
+   collect()
+   s := "éxx" || r
+   check(s)
+   s := &null
+   collect()
+   s := "éé" || r
+   check(s)
+end
+
+procedure check(s)
+   local L, bad, i, last
+   bad := 0
+   last := at(s, 5003)
+   L := []
+   every put(L, !s)
+   if *s ~= *L then bad +:= 1
+   if *s[1:0] ~= *L then bad +:= 1
+   if last ~== at(L, 5003) then bad +:= 1
+   every i := 1 | 2 | 3 | 5001 | 5002 | 5003 | 5004 | 5005 do
+      if at(s, i) ~== at(L, i) then bad +:= 1
+   write("wrong: ", bad)
+end
+
+procedure at(x, i)
+   return .x[i] | "none"
+end

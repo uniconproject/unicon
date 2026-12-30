@@ -902,9 +902,12 @@ function{1} map(s1,s2,s3)
        * A tagged argument goes to uq_map_tagged, which maps by
        * character unless s2 and s3 are all ASCII. Its descriptors
        * live there, so a map() of untagged strings costs no more
-       * than before.
+       * than before. s2 and s3 may still be csets here; a tagged
+       * one converts to a tagged string.
        */
-      if (IsUniQual(s1) || IsUniQual(s2) || IsUniQual(s3)) {
+      if (IsUniQual(s1) || IsUniQual(s2) || IsUniQual(s3) ||
+          (is:cset(s2) && (BlkD(s2,Cset)->tag & Cs_Uni)) ||
+          (is:cset(s3) && (BlkD(s3,Cset)->tag & Cs_Uni))) {
          switch (uq_map_tagged(&s1, &s2, &s3, &result)) {
             case 1:
                return result;

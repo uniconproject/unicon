@@ -323,9 +323,9 @@ masks follow from it:
 A larger ``UqLenBits`` allows longer strings and leaves fewer bits for
 the count: 36 gives strings up to 64 GB and counts up to 2^23-1. At 59
 there is no count field at all. A string whose count does not fit, or
-has no field to go in, is walked when its count is needed; the
-position cache remembers the count of the last such string, so a loop
-over one long string still counts it once.
+has no field to go in, is walked when its count is needed, and the
+last such count is remembered (:ref:`section 9.5 <sec-poscache>`), so a
+loop over one long string still counts it once.
 
 On 32-bit words the qualifier has one flag bit, ``F_Nqual``, and a
 31-bit length. The tag takes the next bit and there is no count field:
@@ -337,8 +337,8 @@ On 32-bit words the qualifier has one flag bit, ``F_Nqual``, and a
    bits 0-29    byte length
 
 ``MaxStrLen`` on 32-bit words is 2^27-1 with or without the feature,
-so the tag bit costs no string length. Every count is walked, with the
-position cache as above. ``UqLenBits`` does not apply.
+so the tag bit costs no string length. Every count is walked and the
+last one remembered, as above. ``UqLenBits`` does not apply.
 
 Here ``F_UniQual`` is the bit ``F_Var`` uses in a non-qualifier.
 ``F_Nqual`` tells the two apart, so on 32-bit words the test for a
@@ -366,6 +366,8 @@ The descriptor macros, in ``src/h/rmacros.h``:
                         for the field is not stored */
    UqPosLen(d)       /* length in position units: codepoints if tagged,
                         bytes otherwise */
+   UqSubjLen(d)      /* the same for &subject; a count made by walking
+                        is remembered (section 9.5) */
 
 ``MakeStr`` is the way to fill a new string descriptor: it sets the
 pointer and then the length in one step, so call sites share one
@@ -376,8 +378,6 @@ Shared helpers implement the UTF-8 walk used throughout the runtime:
 
 .. code-block:: c
 
-   uq_lead_width(b)              /* width in bytes that lead byte b
-                                    announces */
    uq_char_width(p, avail)       /* width of the character at p, with
                                     avail bytes left in the string */
    uq_scan(bytes, len, &ncps)    /* scans a byte range once; returns
@@ -448,9 +448,9 @@ one a piece of code uses follows one rule.
 
 Macros that generic string code needs are defined in both builds:
 ``StrLen``, ``SetStrLen``, ``MakeStr``, ``AsgnCStr``, ``IsUniQual``,
-``UqPosLen`` and ``UqMaybeTagRead``. Without the feature
-``IsUniQual`` is the constant 0, ``UqPosLen`` is ``StrLen`` and
-``UqMaybeTagRead`` is empty. Code that only reads or writes a length,
+``UqPosLen``, ``UqSubjLen`` and ``UqMaybeTagRead``. Without the feature
+``IsUniQual`` is the constant 0, ``UqPosLen`` and ``UqSubjLen`` are
+``StrLen`` and ``UqMaybeTagRead`` is empty. Code that only reads or writes a length,
 asks for a length in position units, or returns a string it has just
 read uses these macros with no ``#ifdef``, and is the same source in
 both builds.
@@ -1971,13 +1971,23 @@ pass costs time proportional to the length of the string
 count, such as one built by joining long untagged pieces onto tagged
 text, is counted once.
 
+A count made for ``*s`` or ``?s`` is remembered separately from the
+position, also for one string per thread: taking the size of one
+string does not lose the place in another that is being scanned.
+
+``s[i:j]`` on a variable gives a substring variable, which holds a
+byte range. The number of characters in the range is known at that
+point and is remembered with the position, so taking the value of the
+section does not count them again.
+
 The cache holds one string per thread: alternating between two long
 strings, or jumping at random within one, still walks the distance
 between positions. ``!s`` carries its own byte offset from one
 character to the next and does not use the cache. Only strings whose
 bytes cannot change are remembered; a cset converted to a string for
 ``c[i]`` is walked from the start instead. The collector keeps the
-remembered string in step with the string region.
+remembered strings in step with the string region.
+A remembered string keeps its memory until another takes its place.
 
 .. _sec-limits:
 
@@ -2028,116 +2038,107 @@ between two long strings, walks the distance between positions
 
 :ref:`Section 2 <sec-design>` requires that ASCII content cost what
 it costs without the feature. :ref:`Section 10.1 <sec-bench-suite>`
-compares Unicon before this feature with Unicon built with
-``--enable-unicode``.
-:ref:`Section 10.2 <sec-ascii-bench>` isolates ASCII string and cset
-operations with the feature compiled out versus compiled in.
+compares whole programs, and :ref:`section 10.2 <sec-ascii-bench>`
+single ASCII string and cset operations, between two interpreters
+built from the same source without ``--enable-unicode`` and with it.
 :ref:`Section 10.3 <sec-utf8-bench>` measures what tagged text costs
 against the same bytes left untagged.
 
-All three ran on one 64-bit Linux host (Intel Xeon, 4 cores,
-2.7 GHz, gcc 13.3.0). Instruction counts are from ``valgrind
---tool=callgrind``.
+Where the linker and the compiler place the interpreter's code changes
+the time of a program by up to 15%, more than any difference shown
+here. Each interpreter is therefore built eight times, with a
+different order of its object files and different code alignment, and
+every figure is the mean over the eight builds of the shortest CPU
+time of two to four runs. All programs ran on one 64-bit Linux host
+(Intel Xeon, 4 cores, 2.8 GHz, gcc 13.3.0), pinned to one core.
+Instruction counts are from ``valgrind --tool=callgrind``.
 
 .. _sec-bench-suite:
 
 10.1 ``tests/bench`` suite
 --------------------------
 
-``./run-benchmark`` averages three executions of each program; each
-side below is the mean of two such runs. The suite is a mix of
-allocation, arithmetic, and some string work; it is not an isolated
-string microbenchmark (:ref:`section 10.2 <sec-ascii-bench>`).
-Sequential elapsed times, seconds:
+The suite is a mix of allocation, arithmetic, and some string work,
+with the arguments ``run-benchmark`` gives its programs. Sequential
+CPU times, seconds:
 
 .. list-table::
    :header-rows: 1
 
    * - program
-     - before
+     - Unicode compiled out
      - Unicode compiled in
      - difference
    * - concord
-     - 0.807
-     - 0.813
-     - +0.7%
+     - 0.976
+     - 1.004
+     - +2.9%
    * - deal
-     - 0.829
-     - 0.898
-     - +8.3%
+     - 1.018
+     - 1.032
+     - +1.4%
    * - ipxref
-     - 0.524
-     - 0.491
-     - -6.3%
+     - 0.580
+     - 0.568
+     - -2.1%
    * - queens
-     - 0.716
-     - 0.736
-     - +2.8%
+     - 0.830
+     - 0.837
+     - +0.8%
    * - rsg
-     - 0.749
-     - 0.770
-     - +2.8%
+     - 0.968
+     - 0.981
+     - +1.3%
    * - binary-trees
-     - 1.203
-     - 1.274
-     - +5.9%
+     - 1.716
+     - 1.733
+     - +1.0%
    * - fannkuch
-     - 0.493
-     - 0.494
-     - +0.2%
+     - 0.595
+     - 0.595
+     - 0.0%
    * - fasta
-     - 0.447
-     - 0.448
+     - 0.577
+     - 0.578
      - +0.2%
    * - k-nucleotide
-     - 1.634
-     - 1.642
-     - +0.5%
+     - 2.022
+     - 2.063
+     - +2.0%
    * - mandelbrot
-     - 1.367
-     - 1.376
-     - +0.7%
+     - 1.671
+     - 1.700
+     - +1.7%
    * - meteor-contest
-     - 0.877
-     - 0.849
-     - -3.2%
-   * - n-body
-     - 0.681
-     - 0.651
-     - -4.4%
-   * - pidigits
-     - 1.128
-     - 1.119
-     - -0.8%
-   * - regex-dna
-     - 1.369
-     - 1.418
-     - +3.6%
-   * - reverse-complement
-     - 1.328
-     - 1.365
-     - +2.8%
-   * - spectral-norm
-     - 0.483
-     - 0.482
+     - 1.048
+     - 1.046
      - -0.2%
+   * - n-body
+     - 0.822
+     - 0.827
+     - +0.6%
+   * - pidigits
+     - 1.460
+     - 1.474
+     - +1.0%
+   * - regex-dna
+     - 1.695
+     - 1.712
+     - +1.0%
+   * - reverse-complement
+     - 1.691
+     - 1.603
+     - -5.2%
+   * - spectral-norm
+     - 0.589
+     - 0.599
+     - +1.7%
 
-Most programs differ by a few percent in either direction. Two are
-slower in both runs:
-
-- ``deal`` shuffles with ``!x :=: ?x`` and calls ``map()`` and
-  ``--`` on short strings. It executes 2.8% more instructions with
-  Unicode compiled in, spread over the interpreter loop, ``invoke``,
-  ``map()``, substring assignment and cset conversion rather than one
-  hot spot; on this host that shows as about 8% in time. On an
-  AMD Ryzen 9 9950X, the same comparison put ``deal`` at -1.1%.
-- ``binary-trees`` runs worker threads that wait with ``delay()``.
-  Its instruction count differs by a factor of two between two runs
-  of the same build, so its time measures scheduling, not string
-  work.
-
-The concurrent programs (``chameneos-redux``, ``thread-ring``) were
-within 1% and vary more between runs than that.
+The mean difference is 0.5%. Every program is within 3%, except
+``reverse-complement``, which is faster; the eight builds of one
+interpreter differ from each other by more than that. ``deal``, which
+shuffles with ``!x :=: ?x`` and calls ``map()`` and ``--`` on short
+strings, executes 2% more instructions.
 
 .. _sec-ascii-bench:
 
@@ -2145,10 +2146,8 @@ within 1% and vary more between runs than that.
 -------------------------------------
 
 ``tests/bench/strascii/`` times one untagged ASCII operation per
-program. The two interpreters are built from the same source without
-``--enable-unicode`` and with it; the strings and csets stay untagged
-either way. ``cpu`` is milliseconds from ``&time``, the mean of three
-runs on each side; wall time matched it to within 1%.
+program. The strings and csets stay untagged either way. CPU
+milliseconds, for the argument ``n``:
 
 .. list-table::
    :header-rows: 1
@@ -2159,102 +2158,101 @@ runs on each side; wall time matched it to within 1%.
      - CPU on
      - difference
    * - ``*s``
-     - 100,000,000
-     - 3548
-     - 3487
-     - -2%
+     - 3,000,000
+     - 104
+     - 105
+     - +1%
    * - ``s[i]``
-     - 4,000
-     - 7174
-     - 8067
-     - +12%
+     - 60
+     - 105
+     - 104
+     - -1%
    * - ``a || b``
-     - 40,000,000
-     - 1694
-     - 1727
+     - 1,800,000
+     - 116
+     - 118
      - +2%
    * - ``s ||:= piece``
-     - 80,000,000
-     - 2976
-     - 3008
-     - +1%
+     - 500
+     - 196
+     - 196
+     - 0%
    * - ``s[i:j]``
-     - 20,000,000
-     - 1831
-     - 1960
-     - +7%
-   * - ``!s``
-     - 7,000
-     - 5828
-     - 6706
-     - +15%
-   * - ``move(1)``
-     - 16,000
-     - 3177
-     - 3149
-     - -1%
-   * - ``tab(&pos+1)``
-     - 13,000
-     - 3561
-     - 3419
-     - -4%
-   * - ``find()``
-     - 400,000
-     - 5326
-     - 5008
-     - -6%
-   * - ``match()``
-     - 70,000,000
-     - 3653
-     - 3482
-     - -5%
-   * - ``reverse()``
-     - 14,000,000
-     - 5214
-     - 5279
+     - 1,100,000
+     - 103
+     - 104
      - +1%
+   * - ``!s``
+     - 130
+     - 98
+     - 97
+     - -1%
+   * - ``move(1)``
+     - 500
+     - 109
+     - 112
+     - +3%
+   * - ``tab(&pos+1)``
+     - 300
+     - 97
+     - 98
+     - +1%
+   * - ``find()``
+     - 6,000
+     - 205
+     - 201
+     - -2%
+   * - ``match()``
+     - 1,700,000
+     - 102
+     - 100
+     - -2%
+   * - ``reverse()``
+     - 250,000
+     - 145
+     - 144
+     - -1%
    * - ``upto()``
-     - 1,500
-     - 86
-     - 90
-     - +5%
+     - 1,300
+     - 105
+     - 105
+     - 0%
    * - ``tab(many(c))``
-     - 4,000
-     - 712
-     - 727
+     - 480
+     - 100
+     - 102
      - +2%
    * - cset ``++ ** --``
-     - 6,000,000
-     - 1163
-     - 1102
-     - -5%
+     - 1,600,000
+     - 335
+     - 359
+     - +7%
 
-The shell ``time`` of ``make run`` was 46.2 s with Unicode compiled
-out and 47.5 s with it compiled in (mean of three on each side). Most
-programs are within a few percent either way. ``s[i]``, ``!s`` and
-``s[i:j]`` are slower; callgrind counts 3.5% more instructions for
-``s[i]`` and 2.5% more for ``!s``, so on this host the time
-difference is several times the instruction difference. On macOS
-arm64 (clang 21), every program in this suite was within 3%, with
-``s[i]`` at +1% and ``!s`` at 0%.
-
-None of the extra instructions walk UTF-8: untagged ASCII never
-takes a tagged branch. They come from work that a build without the
-feature does not contain:
+Procedure calls, arithmetic, sorting, tables and records execute the
+same number of instructions in both builds, to within 0.5%. The string
+operations execute up to 2% more, which leaves their times within 3%:
 
 - ``StrLen`` is ``(q).dword & ByteLenMask`` rather than the whole
-  word, so every length read pays an extra AND, and ``SetStrLen``
-  writes a masked length.
-- ``IsUniQual`` tests stay in the code. Their tagged bodies do not
-  run, but the branches are there.
-- ``Var()`` tests two bits instead of one. ``F_UniQual`` is
-  (:ref:`section 2.1 <sec-bits>`) the same bit as ``F_Var``, so a
-  variable is recognized by ``F_Nqual`` and ``F_Var`` together.
-- Every ``||`` calls ``uq_concat_propagate``, which returns at once
-  when neither operand is tagged.
+  word, so a length read pays an extra AND, and ``SetStrLen`` checks
+  that the length fits.
+- An operation on a string tests the tag of its operands once or
+  twice. The test looks at one bit, as the test for a variable does
+  (:ref:`section 2.1 <sec-bits>`).
 
-A tagged argument to ``map()`` is handled out of line, so a ``map()``
-of untagged strings sets up no extra descriptors.
+What an operation does for tagged text is in functions of its own.
+This matters most in the interpreter loop, where code for tagged text
+inside the loop would take registers from every instruction.
+
+The cset operations differ by the tag test of each operand and by the
+size of the block they allocate: 56 bytes instead of 48
+(:ref:`section 7.3 <sec-csets>`).
+
+In programs compiled by ``iconc``, too, calls and arithmetic cost the
+same, and most string operations are within 4%. ``iconc`` copies the
+body of a built-in function to each call of it, so the scanning
+functions keep only the tag test and one call for tagged text in the
+body. A loop over ``move()`` executes 4% more instructions there and
+one over ``tab(many(c))`` 8%.
 
 .. _sec-utf8-bench:
 
@@ -2269,7 +2267,7 @@ the programs are translated with ``unicon -b``, so the same bytes stay
 untagged, one character per byte, and the cset literals are byte
 csets. A tagged pass steps over 24 characters where a byte pass steps
 over 44, so the last column compares time per pass (or per
-operation), not per character. CPU milliseconds, mean of three runs.
+operation), not per character. CPU milliseconds, for the argument ``n``.
 
 .. list-table::
    :header-rows: 1
@@ -2280,64 +2278,64 @@ operation), not per character. CPU milliseconds, mean of three runs.
      - bytes
      - tagged / bytes
    * - ``*s``
-     - 100,000,000
-     - 2952
-     - 2935
+     - 3,000,000
+     - 86
+     - 87
      - 1.0
    * - ``s[i]``
-     - 40,000
-     - 1909
-     - 3089
-     - 0.6
+     - 1,500
+     - 66
+     - 97
+     - 0.7
    * - ``s[i:j]``
-     - 10,000,000
-     - 1586
-     - 844
-     - 1.9
+     - 600,000
+     - 94
+     - 43
+     - 2.2
    * - ``a || b``
-     - 20,000,000
-     - 1003
-     - 963
+     - 1,800,000
+     - 137
+     - 131
      - 1.0
    * - ``!s``
-     - 4,000
-     - 3136
-     - 5474
-     - 0.6
+     - 150
+     - 72
+     - 104
+     - 0.7
    * - ``find()``
-     - 100,000
-     - 4208
-     - 3184
-     - 1.3
+     - 2,500
+     - 89
+     - 90
+     - 1.0
    * - ``upto()``
-     - 1,000
-     - 164
-     - 290
+     - 600
+     - 113
+     - 197
      - 0.6
    * - cset ``++ ** --``
-     - 3,000,000
-     - 1195
-     - 599
-     - 2.0
+     - 220,000
+     - 85
+     - 50
+     - 1.7
    * - ``reverse()``
-     - 1,000,000
-     - 745
-     - 343
-     - 2.2
+     - 100,000
+     - 109
+     - 61
+     - 1.8
    * - ``move(1)``
-     - 4,000
-     - 1829
-     - 2801
-     - 0.7
+     - 200
+     - 112
+     - 149
+     - 0.8
    * - ``tab(&pos+1)``
-     - 4,000
-     - 2411
-     - 3608
+     - 150
+     - 115
+     - 164
      - 0.7
    * - ``tab(many(c))``
-     - 6,000
-     - 1487
-     - 863
+     - 350
+     - 112
+     - 64
      - 1.7
 
 Where the tagged string's codepoint count is cached and nothing needs
@@ -2345,21 +2343,21 @@ a byte offset, tagged text costs what bytes cost: ``*s`` and ``||``.
 ``s[i]``, ``!s``, ``upto()``, ``move()`` and ``tab()`` are faster on
 tagged text because they take one step per character, not per byte,
 and the position cache (:ref:`section 9.5 <sec-poscache>`) carries the
-byte offset from one access to the next. ``s[i:j]`` walks to both
-ends of the section and then scans the section to decide its tag, and
-``find()`` steps one character at a time to compare at each character
-boundary, so they cost more than bytes. ``many()`` tests each
-character by codepoint (1.7), the cset operations work on codepoint
-ranges as well as the bitmap (2.0), and ``reverse()`` finds the width
-of each character and copies it as a unit where the byte version
-copies single bytes (2.2).
+byte offset from one access to the next. ``find()`` steps one
+character at a time and compares the rest of the string only where the
+first byte matches, which costs the same as bytes. ``s[i:j]`` walks to
+both ends of the section (2.2). ``many()`` tests each character by
+codepoint (1.7), the cset operations work on codepoint ranges as well
+as the bitmap (1.7), and ``reverse()`` finds the width of each
+character and copies it as a unit where the byte version copies single
+bytes (1.8).
 
 These numbers depend on the cached count. A tagged literal gets its
 count the first time it runs (:ref:`section 3.1 <sec-compile>`), and
 strings built from it, such as ``repl()`` of it, carry the count on.
-A tagged string with no count makes ``*s`` walk the whole string on
-every call: on the 17,600-byte string here, about 1,000 times slower
-than the cached count.
+A tagged string with no count is walked at the first ``*s``; the
+count is then remembered until ``*s`` is asked of another such string
+(:ref:`section 9.5 <sec-poscache>`).
 
 .. _sec-coverage:
 
@@ -2372,7 +2370,7 @@ Automated tests specific to this feature live under
 ``bang``, ``many``, ``match``, ``find``, ``reverse``, ``strfuncs``,
 ``scanfns``, ``file_i``, ``pipe_i``, ``socket_i``, ``attrib_i``,
 ``malformed``, ``edges``, ``bytes``, ``bytelits``, ``libbytes``,
-``poscache``, ``patterns``, ``regex``, ``upackage``, the ``cset_*``
+``poscache``, ``counts``, ``patterns``, ``regex``, ``upackage``, the ``cset_*``
 programs, plus ``ascii_*``, ``languages`` and ``scripts``). A build
 without the feature runs only ``nounicode``, which checks the message
 of the ``unicode`` package. Compiled with ``iconc``, it

@@ -312,7 +312,7 @@ extern descriptor nulldesc;             /* null descriptor */
 #ifndef UqLenBits
 #define UqLenBits 32
 #endif
-#define StrTagged   0x4000000000000000
+#define StrTagged   0x0800000000000000
 #define StrLenMask  ((word)(((uword)1 << UqLenBits) - 1))
 #endif
 #define StringLen(d) \

@@ -1230,6 +1230,7 @@ int     uq_pad          (dptr s1, dptr s2, word a, word b, word n,
 void    uq_substr       (dptr s, word from, word cnt, dptr result);
 word    uq_count        (dptr s);
 word    uq_seek_pos     (dptr s, word cp);
+void    uq_section      (dptr s, word cp, word n, dptr d);
 void    uq_seek_note    (dptr s, word cp, word b);
 void    uq_tvlen        (dptr tv, word n);
 #endif                                  /* UniconUnicode */

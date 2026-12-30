@@ -808,6 +808,24 @@ word uq_seek_pos(dptr s, word cp)
    }
 
 /*
+ * uq_section - make d the n characters of the tagged string s after
+ *  position cp (0-based), pointing into s. d is tagged, with its count,
+ *  if it holds a multi-byte character.
+ */
+void uq_section(dptr s, word cp, word n, dptr d)
+   {
+   word start = uq_seek_pos(s, cp);
+   word end = uq_seek_pos(s, cp + n);
+
+   MakeStr(StrLoc(*s) + start, end - start, d);
+   if (end - start > n) {
+      SetUniQual(*d);
+      if ((uword)n <= CpCountMax)
+         SetCpCount(*d, n);
+      }
+   }
+
+/*
  * uq_seek_note - remember that 0-based codepoint index cp of the
  *  tagged string s begins at byte offset b, for a caller that walked
  *  there itself (many(), for one, before tab() goes there).

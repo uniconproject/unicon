@@ -35,15 +35,13 @@ function{0,1+} move(i)
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          uq_total = uq_count(&k_subject);
+         /* a character position past the end would seek outside &subject */
+         if (k_pos > uq_total + 1)
+            runerr(205, kywd_pos);
          }
       else
 #endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
-#ifdef UniconUnicode
-      /* a character position past the end would seek outside &subject */
-      if (IsUniQual(k_subject) && k_pos > uq_total + 1)
-         runerr(205, kywd_pos);
-#endif                                  /* UniconUnicode */
 
       /*
        * If attempted move is past either end of the string, fail.
@@ -73,18 +71,8 @@ function{0,1+} move(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
-         word uq_start = uq_seek_pos(&k_subject, j - 1);
-         word uq_end = uq_seek_pos(&k_subject, j - 1 + i);
-         struct descrip uq_res;          /* suspended at once, not tended */
-         MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
-         /* tagged, with its count, if it holds a multi-byte character */
-         if (uq_end - uq_start > i) {
-            SetUniQual(uq_res);
-            if ((uword)i <= CpCountMax)
-               SetCpCount(uq_res, i);
-            }
-         suspend uq_res;
+         uq_section(&k_subject, j - 1, i, &result);
+         suspend result;
          }
       else
 #endif                                  /* UniconUnicode */
@@ -176,15 +164,13 @@ function{0,1+} tab(i)
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          uq_total = uq_count(&k_subject);
+         /* a character position past the end would seek outside &subject */
+         if (k_pos > uq_total + 1)
+            runerr(205, kywd_pos);
          }
       else
 #endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
-#ifdef UniconUnicode
-      /* a character position past the end would seek outside &subject */
-      if (IsUniQual(k_subject) && k_pos > uq_total + 1)
-         runerr(205, kywd_pos);
-#endif                                  /* UniconUnicode */
 
       /*
        * Convert i to an absolute position.
@@ -220,18 +206,8 @@ function{0,1+} tab(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
-         word uq_start = uq_seek_pos(&k_subject, j - 1);
-         word uq_end = uq_seek_pos(&k_subject, j - 1 + i);
-         struct descrip uq_res;          /* suspended at once, not tended */
-         MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
-         /* tagged, with its count, if it holds a multi-byte character */
-         if (uq_end - uq_start > i) {
-            SetUniQual(uq_res);
-            if ((uword)i <= CpCountMax)
-               SetCpCount(uq_res, i);
-            }
-         suspend uq_res;
+         uq_section(&k_subject, j - 1, i, &result);
+         suspend result;
          }
       else
 #endif                                  /* UniconUnicode */

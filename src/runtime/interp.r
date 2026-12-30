@@ -758,6 +758,39 @@ static word fieldindex(union block *rd, word n)
 deliberate syntax error
 #endif
 
+/*
+ * What the threads build does rarely is kept out of interp(): the first
+ * run of an opcode that rewrites itself, initial clauses, and answering
+ * a collection.  Inline among the hot opcodes it makes gcc lay the loop
+ * out worse, and every program pays for it; a profile-guided build moves
+ * it out by itself.  gcc also takes a call to a cold function as the
+ * unlikely way of a branch.  The C stack check and the bad opcode error
+ * are kept out the same way in every build.
+ */
+#passthru #if defined(__GNUC__)
+#passthru #define ColdCode __attribute__((cold, noinline))
+#passthru #else
+#passthru #define ColdCode
+#passthru #endif
+#passthru static void cstack_check(char *mark) ColdCode;
+#passthru static void bad_opcode(word op) ColdCode;
+#ifdef UniconUnicode
+/*
+ * The work on tagged strings is kept out too, but it is not rare in a
+ *  program that uses them, so it is not compiled as cold code.
+ */
+#passthru #if defined(__GNUC__)
+#passthru #define OutOfLine __attribute__((noinline))
+#passthru #else
+#passthru #define OutOfLine
+#passthru #endif
+#passthru static void uq_lit_count(word *lenp, unsigned char *s) ColdCode;
+#ifdef InlineGenerators
+#passthru static void uq_step_str(dptr ap) OutOfLine;
+#passthru static int uq_step_subs(dptr ap, char *s, word len) OutOfLine;
+#endif                                  /* InlineGenerators */
+#endif                                  /* UniconUnicode */
+
 #ifdef UniconUnicode
 /*
  * uq_lit_count - a tagged string literal has no codepoint count yet;
@@ -778,24 +811,47 @@ static void uq_lit_count(word *lenp, unsigned char *s)
             (((uword)uq_ncps << CpCountShift) & CpCountMask));
       }
    }
-#endif                                  /* UniconUnicode */
+
+#ifdef InlineGenerators
+/*
+ * uq_step_str - Step_Str for a tagged string that has characters left.
+ *  ap[2] is the byte offset of the next character; a multi-byte one is
+ *  pointed into, tagged with count 1 as s[i] gives it.
+ */
+static void uq_step_str(dptr ap)
+   {
+   word i = IntVal(ap[2]);
+   word w = uq_char_width((unsigned char *)StrLoc(ap[1]) + i,
+                          StrLen(ap[1]) - i);
+
+   IntVal(ap[2]) = i + w;
+   SetStrLen(ap[0], w);
+   if (w == 1)
+      StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[i]) & 0xFF];
+   else {
+      StrLoc(ap[0]) = StrLoc(ap[1]) + i;
+      SetUniQual(ap[0]);
+      SetCpCount(ap[0], 1);
+      }
+   }
 
 /*
- * What the threads build does rarely is kept out of interp(): the first
- * run of an opcode that rewrites itself, initial clauses, and answering
- * a collection.  Inline among the hot opcodes it makes gcc lay the loop
- * out worse, and every program pays for it; a profile-guided build moves
- * it out by itself.  gcc also takes a call to a cold function as the
- * unlikely way of a branch.  The C stack check and the bad opcode error
- * are kept out the same way in every build.
+ * uq_step_subs - Step_Subs for a tagged string of len bytes at s: the
+ *  block of its character number ap[2] goes into ap[0].  Returns 0 past
+ *  the end of the string.
  */
-#passthru #if defined(__GNUC__)
-#passthru #define ColdCode __attribute__((cold, noinline))
-#passthru #else
-#passthru #define ColdCode
-#passthru #endif
-#passthru static void cstack_check(char *mark) ColdCode;
-#passthru static void bad_opcode(word op) ColdCode;
+static int uq_step_subs(dptr ap, char *s, word len)
+   {
+   word b = uq_seek_cp((unsigned char *)s, len, IntVal(ap[2]) - 1);
+
+   if (b >= len)
+      return 0;
+   BlkLoc(ap[0]) = (union block *)alcsubs(
+      (word)uq_char_width((unsigned char *)s + b, len - b), b + 1, &ap[1]);
+   return 1;
+   }
+#endif                                  /* InlineGenerators */
+#endif                                  /* UniconUnicode */
 
 /*
  * The C stack checks of interp(), for a call that is not well inside the
@@ -1289,43 +1345,23 @@ static void answer_call(void)
 #enddef                                 /* Step_Array */
 #endif                                  /* Arrays */
 
-#ifdef UniconUnicode
-/*
- * On a tagged string, ap[2] is the byte offset of the next character,
- *  and a multi-byte character is pointed into, tagged with count 1 as
- *  s[i] gives it.
- */
-#begdef Step_Str(ap, fail)
-   {
-   word r_i = IntVal(ap[2]), r_w = 1;
-   if (r_i >= StrLen(ap[1]))
-      fail;
-   if (IsUniQual(ap[1]))
-      r_w = uq_char_width((unsigned char *)StrLoc(ap[1]) + r_i,
-                          StrLen(ap[1]) - r_i);
-   IntVal(ap[2]) = r_i + r_w;
-   SetStrLen(ap[0], r_w);
-   if (r_w == 1)
-      StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
-   else {
-      StrLoc(ap[0]) = StrLoc(ap[1]) + r_i;
-      SetUniQual(ap[0]);
-      SetCpCount(ap[0], 1);
-      }
-   }
-#enddef                                 /* Step_Str */
-#else                                   /* UniconUnicode */
 #begdef Step_Str(ap, fail)
    {
    word r_i = IntVal(ap[2]);
    if (r_i >= StrLen(ap[1]))
       fail;
+#ifdef UniconUnicode
+   if (IsUniQual(ap[1]))
+      uq_step_str(ap);
+   else
+#endif                                  /* UniconUnicode */
+   {
    IntVal(ap[2]) = r_i + 1;
    SetStrLen(ap[0], 1);
    StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
    }
+   }
 #enddef                                 /* Step_Str */
-#endif                                  /* UniconUnicode */
 
 #begdef Step_Subs(ap, fail)
    {
@@ -1347,13 +1383,9 @@ static void answer_call(void)
     *  the iteration is sought from its start.
     */
    if (IsUniQual(r_d)) {
-      word r_b = uq_seek_cp((unsigned char *)StrLoc(r_d), StrLen(r_d), r_i - 1);
-      if (r_b >= StrLen(r_d))
-         fail;
       ExInterp_sp;
-      BlkLoc(ap[0]) = (union block *)alcsubs(
-         (word)uq_char_width((unsigned char *)StrLoc(r_d) + r_b,
-                             StrLen(r_d) - r_b), r_b + 1, &ap[1]);
+      if (!uq_step_subs(ap, StrLoc(r_d), StrLen(r_d)))
+         fail;
       }
    else
 #endif                                  /* UniconUnicode */

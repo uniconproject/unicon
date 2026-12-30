@@ -273,10 +273,16 @@ On 64-bit words (``WordBits == 64``), by default:
 
 .. code-block:: text
 
-   bit 63       F_Nqual        (existing -- qualifier vs. typed value)
-   bit 62       F_UniQual      (this string is UTF-8-tagged)
-   bits 32-61   cp_count       (30 bits, cached codepoint count)
+   bits 60-63   0              (the flags of other values, F_Nqual first)
+   bit 59       F_UniQual      (this string is UTF-8-tagged)
+   bits 32-58   cp_count       (27 bits, cached codepoint count)
    bits 0-31    byte length    (32 bits, ~4.3 GB maximum)
+
+Bits 60 to 63 are the flags that mark a descriptor as something other
+than a string (``F_Nqual``), a variable (``F_Var``), a typed value or a
+pointer. They are 0 in every string, tagged or not, and bit 59 is 0 in
+every other value. The test for a variable and the test for a tagged
+string therefore look at one bit each, whatever the descriptor holds.
 
 The count field holds the string's *codepoint count*, so ``*s`` is
 constant-time; zero means that no count is cached. A count answers
@@ -292,7 +298,7 @@ length does not fit, there is nothing to recover it from. The
 codepoint count can always be recomputed by walking the string, so it
 takes the bits that remain. A count too big for its field is not
 stored, and the string is walked when its count is needed; with the
-default layout that takes a string of more than 2^30-1 codepoints.
+default layout that takes a string of more than 2^27-1 codepoints.
 
 The byte length field sets the maximum string length (``MaxStrLen``)
 of the build: ``||`` and the functions that check the maximum
@@ -303,19 +309,19 @@ longer terminates the program with error 306; no length is truncated.
 
 The split between the two fields is one compile-time number,
 ``UqLenBits``, the bits kept for the byte length. It is 32 by default
-and can be set from 32 to 62 in the C flags given to ``configure``
+and can be set from 32 to 59 in the C flags given to ``configure``
 (``./configure --enable-unicode CFLAGS="-O2 -DUqLenBits=36"``). The
 masks follow from it:
 
 .. code-block:: text
 
-   bit 63                   F_Nqual
-   bit 62                   F_UniQual
-   bits UqLenBits to 61     cp_count      (62 - UqLenBits bits)
+   bits 60 to 63            0
+   bit 59                   F_UniQual
+   bits UqLenBits to 58     cp_count      (59 - UqLenBits bits)
    bits 0 to UqLenBits-1    byte length   (2^UqLenBits - 1 maximum)
 
 A larger ``UqLenBits`` allows longer strings and leaves fewer bits for
-the count: 36 gives strings up to 64 GB and counts up to 2^26-1. At 62
+the count: 36 gives strings up to 64 GB and counts up to 2^23-1. At 59
 there is no count field at all. A string whose count does not fit, or
 has no field to go in, is walked when its count is needed; the
 position cache remembers the count of the last such string, so a loop
@@ -334,8 +340,8 @@ On 32-bit words the qualifier has one flag bit, ``F_Nqual``, and a
 so the tag bit costs no string length. Every count is walked, with the
 position cache as above. ``UqLenBits`` does not apply.
 
-In both word sizes ``F_UniQual`` is the bit ``F_Var`` uses in a
-non-qualifier. ``F_Nqual`` tells the two apart, so the test for a
+Here ``F_UniQual`` is the bit ``F_Var`` uses in a non-qualifier.
+``F_Nqual`` tells the two apart, so on 32-bit words the test for a
 variable checks both bits.
 
 .. _sec-macros:
@@ -512,7 +518,7 @@ instruction to its resolved form (``Op_Str`` to ``Op_Astr``). Every
 later push of that literal carries the count, and so do strings built
 from it, such as ``repl()`` of it. Untagged literals are not scanned,
 so ASCII-only programs pay nothing. Where there is no count field
-(32-bit words, or ``UqLenBits`` of 62), or the count does not fit,
+(32-bit words, or ``UqLenBits`` of 59), or the count does not fit,
 this step is skipped and the count is walked when it is needed.
 
 ``iconc`` applies the same rules to string and cset literals and

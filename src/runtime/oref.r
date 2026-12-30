@@ -1174,7 +1174,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
                return tvsubs(&x, uq_bstart+1, uq_blen);
                }
             else {
-               tended struct descrip uq_result;
+               struct descrip uq_result;        /* returned at once */
                word uq_ncps;
                int uq_tagged = uq_scan(uq_bytes+uq_bstart, uq_blen, &uq_ncps);
                MakeStr((char *)(uq_bytes+uq_bstart), uq_blen, &uq_result);
@@ -1737,7 +1737,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
             word i;
 
 #ifdef UniconUnicode
-            if (is:string(dx) && IsUniQual(dx)) {
+            if (IsUniQual(dx)) {
                /*
                 * Tagged Unicon string: y is a codepoint index, not a
                 * byte index. A string from a variable or a value
@@ -1779,7 +1779,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                    */
                   int w = uq_char_width(bytes+bpos, blen-bpos);
                   char uq_ch[4], *uq_s;
-                  tended struct descrip uq_res;
+                  struct descrip uq_res;        /* returned at once */
                   if (w == 1)
                      return string(1, (char *)&allchars[bytes[bpos] & 0xFF]);
                   memcpy(uq_ch, bytes+bpos, w);

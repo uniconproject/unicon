@@ -613,16 +613,15 @@ static inline word uq_char_key(const unsigned char *p, int w)
 /*
  * Check for variable.
  */
-#ifdef UniconUnicode
+#if defined(UniconUnicode) && WordBits == 32
 /*
- * F_UniQual shares its bit with F_Var, so a tagged qualifier also needs
- * F_Nqual clear to rule it out. An empty tagged string has a dword of
- * F_UniQual alone and would otherwise pass as a variable at offset 0.
+ * F_UniQual shares its bit with F_Var (cpuconf.h), so a tagged qualifier
+ * also needs F_Nqual clear to rule it out.
  */
 #define Var(d)          (((d).dword & (F_Nqual | F_Var)) == (F_Nqual | F_Var))
-#else                                   /* UniconUnicode */
+#else                                   /* UniconUnicode && WordBits == 32 */
 #define Var(d)          ((d).dword & F_Var)
-#endif                                  /* UniconUnicode */
+#endif                                  /* UniconUnicode && WordBits == 32 */
 
 /*
  * Location of the value of a variable.

@@ -107,7 +107,7 @@ struct rentry {                 /* field table record list entry */
                                     in the Op_Str length word (lcode.c) */
 
 /*
- * Unicode: the runtime's F_UniQual bit (src/h/cpuconf.h), bit 62 of a
+ * Unicode: the runtime's F_UniQual bit (src/h/cpuconf.h), bit 59 of a
  * 64-bit qualifier's dword and bit 30 of a 32-bit one. cpuconf.h is not
  * included by the translator, so the value is repeated here and must
  * change with it. It is defined under the same condition as the
@@ -117,7 +117,7 @@ struct rentry {                 /* field table record list entry */
  */
 #if defined(UniconUnicode)
    #if WordBits == 64
-      #define ICONT_F_UniQual  0x4000000000000000ULL
+      #define ICONT_F_UniQual  0x0800000000000000ULL
    #else                                /* WordBits == 64 */
       #define ICONT_F_UniQual  0x40000000UL       /* bit 30 */
    #endif                               /* WordBits == 64 */

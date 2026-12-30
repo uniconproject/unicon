@@ -133,8 +133,7 @@ x%.$(O): %.r $(HDRS)
 	$(SLNT)$(CC) $(NTCONSOLE) $(CPPFLAGS) $(CFLAGS) $(PGO_CFLAGS) -c x$*.c
 	$(SLNT)$(RM) x$*.c
 
-# Pin the interpreter's opcode cases to 32-byte boundaries; see
-# INTERP_CFLAGS in configure.ac.
+# Align the interpreter's code; see INTERP_CFLAGS in configure.ac.
 xinterp.$(O): CFLAGS += $(INTERP_CFLAGS)
 
 xkeyword.$(O): keyword.r

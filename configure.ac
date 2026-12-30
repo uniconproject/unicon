@@ -558,11 +558,14 @@ AC_CXXFLAG([-fno-strict-aliasing])
 # interp_0's speed depends on where its opcode cases land: the CPU fetches
 # code and predicts branches by address, so an unrelated change elsewhere
 # in iconx can shift the interpreter and cost or win several percent.
-# Starting every case on a 32-byte boundary keeps the interpreter's timing
-# steady across builds.  Only interp.r gets it; clang ignores the flag
-# with a warning, so -Werror leaves it out there.
+# Starting every case on a 64-byte boundary, the size of a cache line on
+# most CPUs, keeps the interpreter's timing steady across builds.  Only
+# interp.r gets it.  clang has no -falign-labels and warns about it, which
+# -Werror turns into a failed test; it aligns the targets of loops instead.
 INTERP_CFLAGS=
-AC_CFLAG([-Werror -falign-labels=32], [], [INTERP_CFLAGS="-falign-labels=32"])
+AC_CFLAG([-Werror -falign-labels=64],
+   [AC_CFLAG([-Werror -falign-loops=64], [], [INTERP_CFLAGS="-falign-loops=64"])],
+   [INTERP_CFLAGS="-falign-labels=64"])
 AC_SUBST([INTERP_CFLAGS])
 
 if test x"$CC" = x"clang" || test x"$unicon_os" = x"macos" || test x"$unicon_os" = x"freebsd" || test x"$unicon_android" = x"yes" ; then

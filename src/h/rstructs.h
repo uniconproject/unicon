@@ -732,9 +732,14 @@ struct threadstate {
 #ifdef UniconUnicode
    /* used in fstr.r, uq_seek_pos() */
    struct descrip Uqpos_str;
+   struct descrip Uqlen_str;
+   word Uqlen_n;
    word Uqpos_n;
    word Uqpos_cp;
    word Uqpos_b;
+   word Uqsec_b;
+   word Uqsec_len;
+   word Uqsec_n;
 #endif                                  /* UniconUnicode */
 
    /* used in rposix.r */

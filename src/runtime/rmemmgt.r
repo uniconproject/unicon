@@ -1024,9 +1024,9 @@ static void openregions(struct region *rp)
 
 /*
  * markcaches - mark what a thread remembers between calls: the last s2
- *  and s3 of map(), and the last tagged string sought in. Without
- *  Concurrent these are globals. The name curtstate is the one that the
- *  macros maps2, maps3 and uqpos_str use.
+ *  and s3 of map(), and the last tagged strings sought in and counted.
+ *  Without Concurrent these are globals. The name curtstate is the one
+ *  that the macros maps2, maps3, uqpos_str and uqlen_str use.
  */
 static void markcaches(struct threadstate *curtstate)
 {
@@ -1034,6 +1034,7 @@ static void markcaches(struct threadstate *curtstate)
    PostDescrip(maps3);
 #ifdef UniconUnicode
    PostDescrip(uqpos_str);
+   PostDescrip(uqlen_str);
 #endif                                  /* UniconUnicode */
 }
 

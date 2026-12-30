@@ -1,0 +1,98 @@
+# Character counts that are remembered: of a section s[i:j] until its
+# value is taken, and of the last long string without a cached count.
+
+global junk
+
+# the characters of L from i up to j, joined
+procedure joined(L, i, j)
+   local s
+   s := ""
+   every s ||:= L[i to j - 1]
+   return s
+end
+
+procedure second(a, b, c)
+   return a
+end
+
+# every section of s, short and long, against its characters
+procedure sections(name, s)
+   local L, n, i, j, x, y, bad
+   L := []
+   every put(L, !s)
+   n := *s
+   bad := 0
+   every i := 1 to n + 1 do
+      every j := i to n + 1 do {
+         y := joined(L, i, j)
+         x := s[i:j]                    # a substring variable
+         if x ~== y | *x ~= j - i | *bytes(x) ~= *bytes(y) then bad +:= 1
+         x := (s || "")[j:i]            # a value
+         if x ~== y | *x ~= j - i | *bytes(x) ~= *bytes(y) then bad +:= 1
+         }
+   write(name, ": ", n, " characters, ", bad, " mismatches")
+end
+
+procedure main()
+   local s, t, u, long, longer, i, n, x
+
+   sections("arabic", "مرحبا بالعالم، hello")
+   sections("mixed", "aé∑😀b" || "日本語 x" || "naïve")
+   sections("strays", "a\x80é\xbf\xbfب" || "\xe2\x82" || "€z\xc3")
+
+   # the value of a section is taken after the arguments that follow it:
+   # by then the string moved, or the variable has another one
+   s := "السلام عليكم ورحمة الله"
+   write(second(s[2:14], collect()))
+   write(second(s[2:14], s[3:16], s[1:12]))
+   write(second(s[2:14], junk := "وبركاته يا عالم"[3:13]))
+   t := "abcdefghijklmnopqrstuvwxyz, more than enough of them here"
+   u := s
+   x := second(u[2:14], u := t)
+   write(*x, " ", x)
+   u := reverse(s)
+   x := second(u[2:14], u := copy(s))
+   write(*x, " ", x)
+   u := s
+   u[2:14] := "0123456789"
+   write(u[2:14], " ", *u)
+   u := s
+   u[2:14] :=: t[1:4]
+   write(*u, " ", *t, " ", u[1:6], " ", t[1:15])
+
+   # long joined strings have no cached count
+   long := "مرحبا " || repl("abcdefghij", 500)
+   longer := "عالم " || repl("0123456789", 900)
+   n := 0
+   every i := 1 to 50 do n +:= *long + *longer + *long
+   write(n)
+   collect()
+   write(*long, " ", *longer)
+   long ||:= "é"
+   write(*long)
+   long[1] := "ab"
+   write(*long, " ", *bytes(long))
+   write(*bytes(?long) < 3 & "random character")
+   write(*bytes(?(longer || "")) < 3 & "random character")
+
+   # the size of one while scanning the other
+   n := 0
+   long := "مرحبا " || repl("abc def é ", 500)
+   long ? while tab(upto(' ')) do {
+      n +:= *longer
+      if n % 7 = 0 then junk := repl("x", 5000)
+      n +:= *move(1)
+      }
+   write(n)
+
+   # &pos on a long &subject, and on the next one
+   long ? {
+      write(.(&pos := -3), " ", .(&pos := 0), " ", (&pos := *long + 2) | "fails")
+      write(.(&pos := *long + 1), " ", tab(-10))
+      &subject := longer
+      write(.(&pos := -3), " ", .(&pos := 0), " ", (&pos := *longer + 2) | "fails")
+      write(tab(-10))
+      &pos := 1
+      (="عالم" & write(&pos) & &fail) | write(&pos)
+      }
+end

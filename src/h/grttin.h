@@ -26,6 +26,18 @@
 #enddef                                 /* LibDcl */
 
 /*
+ * iconc copies the body of a built-in function to each call of it, so
+ * the part that only a tagged string needs is a C function of its own
+ * there (UqBodyPart). In the interpreter it has one caller and is static,
+ * for the C compiler to put back in place.
+ */
+#if COMPILER
+#define UqBodyPart word
+#else                                   /* COMPILER */
+#define UqBodyPart static word
+#endif                                  /* COMPILER */
+
+/*
  * Error exit from non top-level routines. Set tentative values for
  *   error number and error value; these errors will but put in
  *   effect if the run-time error routine is called.

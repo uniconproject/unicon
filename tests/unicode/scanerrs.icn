@@ -1,0 +1,47 @@
+# The errors of the scanning functions on tagged text, and positions
+#   given as strings and reals.
+procedure try(name, e)
+   errorclear()
+   &error := 1
+   if @e then writes(name, ": ok") else writes(name, ": ", &errornumber | "fails", " ", image(&errorvalue) | "")
+   &error := 0
+   write()
+end
+procedure main()
+   local s
+   s := "éλ∑abc"
+   try("any c", create any([], s))
+   try("any s", create any('a', []))
+   try("any both", create any([], []))
+   try("any i", create any('é', s, "x"))
+   try("any j", create any('é', s, 1, []))
+   try("any i big", create any('é', s, 2^70) | "f")
+   try("any real", create any('λ', s, 2.0, "3"))
+   try("many c", create many(&null, s))
+   try("many i", create many('é', s, 1.5))
+   try("many both", create many([], s, "x"))
+   try("many ok", create many('éλ', s, "1", 3.0) = 3)
+   try("move", create s ? move("x"))
+   try("move real", create s ? move(1.5))
+   try("move ok", create s ? (move("2") == "éλ"))
+   try("move big", create s ? (move(2^70) | "f"))
+   try("tab", create s ? tab([]))
+   try("tab ok", create s ? (tab(3.0) == "éλ"))
+   try("tab big", create s ? (tab(-2^70) | "f"))
+   try("upto", create upto([], s))
+   try("find", create find([], s))
+   try("match", create match(s, s, []))
+   try("=", create s ? =[])
+   try("sect", create s[1:[]])
+   try("sect2", create s["x":2])
+   try("pos", create s ? pos([]))
+   try("&pos", create s ? (&pos := "x"))
+   try("&pos ok", create s ? ((&pos := "3") & .&pos = 3))
+   # resumption after &subject shrank: error 205
+   try("205 move", create s ? (tab(4) & move(2) & (&subject := "é") & &fail))
+   try("205 tab", create s ? (tab(4) & tab(6) & (&subject := "é") & &fail))
+   try("205 =", create s ? (tab(4) & ="a" & (&subject := "é") & &fail))
+   try("205 untagged", create s ? (tab(4) & move(2) & (&subject := "x") & &fail))
+   try("205 from untagged", create "abcdef" ? (tab(4) & move(2) & (&subject := "é") & &fail))
+   try("no 205", create s ? ((move(2) & (&subject := "éλ∑") & &fail) | .&pos = 1))
+end

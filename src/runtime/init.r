@@ -176,8 +176,11 @@ struct descrip maps2;                   /* second cached argument of map */
 struct descrip maps3;                   /* third cached argument of map */
 #ifdef UniconUnicode
 struct descrip uqpos_str;               /* string of the last uq_seek_pos() */
+struct descrip uqlen_str;               /* string of the last uq_size() */
+word uqlen_n;                           /* its codepoint count */
 word uqpos_n = -1;                      /* its codepoint count, or -1 */
 word uqpos_cp, uqpos_b;                 /* codepoint and byte offset found */
+word uqsec_b, uqsec_len = -1, uqsec_n;  /* a section of it: see uq_sec_note() */
 #endif                                  /* UniconUnicode */
 #endif /* Concurrent */
 
@@ -730,8 +733,12 @@ void init_threadstate( struct threadstate *ts)
    ts->Maps3 = nulldesc;
 #ifdef UniconUnicode
    ts->Uqpos_str = nulldesc;
+   ts->Uqlen_str = nulldesc;
+   ts->Uqlen_n = 0;
    ts->Uqpos_n = -1;
    ts->Uqpos_cp = ts->Uqpos_b = 0;
+   ts->Uqsec_b = ts->Uqsec_n = 0;
+   ts->Uqsec_len = -1;
 #endif                                  /* UniconUnicode */
 
 #ifdef PosixFns

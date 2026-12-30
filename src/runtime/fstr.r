@@ -715,7 +715,8 @@ int uq_has_high(dptr s)
  *  word. The collector moves uqpos_str with the string it names, so no
  *  other string can take its place. A string given to uq_count() or
  *  uq_seek_pos() must live in the string region or be a literal, never
- *  in a temporary buffer whose bytes can change.
+ *  in a temporary buffer whose bytes can change. The count of one
+ *  section of the string is remembered with it (uq_sec_note).
  */
 #define UqPosSame(s) \
    (StrLoc(uqpos_str) == StrLoc(*(s)) && uqpos_str.dword == (s)->dword)
@@ -736,9 +737,33 @@ word uq_count(dptr s)
    uq_scan((unsigned char *)StrLoc(*s), StrLen(*s), &n);
    if (!UqPosSame(s)) {
       uqpos_str = *s;
+      uqsec_len = -1;
       uqpos_cp = uqpos_b = 0;
       }
    uqpos_n = n;
+   return n;
+   }
+
+/*
+ * uq_size - the number of codepoints in the tagged string s, as
+ *  uq_count(), for *s and ?s. A count made here is remembered apart
+ *  (uqlen_str, uqlen_n), so that taking the size of one string does not
+ *  lose the position in another. The same rule holds for s.
+ */
+word uq_size(dptr s)
+   {
+   word n;
+   CURTSTATE();
+
+   if (CpCount(*s) != CpCountSentinel)
+      return CpCount(*s);
+   if (UqPosSame(s) && uqpos_n >= 0)
+      return uqpos_n;
+   if (StrLoc(uqlen_str) == StrLoc(*s) && uqlen_str.dword == s->dword)
+      return uqlen_n;
+   uq_scan((unsigned char *)StrLoc(*s), StrLen(*s), &n);
+   uqlen_str = *s;
+   uqlen_n = n;
    return n;
    }
 
@@ -800,11 +825,33 @@ word uq_seek_pos(dptr s, word cp)
 
    if (!same) {
       uqpos_str = *s;
+      uqsec_len = -1;
       uqpos_n = ncps;
       }
    uqpos_cp = at;
    uqpos_b = bpos;
    return bpos;
+   }
+
+/*
+ * uq_seek_next - byte offset n characters after position cp (0-based)
+ *  of the tagged string s, where start is the byte offset of cp. A few
+ *  characters are walked from start; the end of the string is left to
+ *  uq_seek_pos(), which knows it without a walk.
+ */
+#define UqShortStep 8
+word uq_seek_next(dptr s, word cp, word n, word start)
+   {
+   unsigned char *b = (unsigned char *)StrLoc(*s);
+   word blen = StrLen(*s), k;
+
+   if (n > UqShortStep)
+      return uq_seek_pos(s, cp + n);
+   for (k = 0; k < n && start < blen; k++)
+      start += uq_char_width(b + start, blen - start);
+   if (n > 0 && start < blen)
+      uq_seek_note(s, cp + n, start);
+   return start;
    }
 
 /*
@@ -815,7 +862,7 @@ word uq_seek_pos(dptr s, word cp)
 void uq_section(dptr s, word cp, word n, dptr d)
    {
    word start = uq_seek_pos(s, cp);
-   word end = uq_seek_pos(s, cp + n);
+   word end = uq_seek_next(s, cp, n, start);
 
    MakeStr(StrLoc(*s) + start, end - start, d);
    if (end - start > n) {
@@ -836,10 +883,41 @@ void uq_seek_note(dptr s, word cp, word b)
 
    if (!UqPosSame(s)) {
       uqpos_str = *s;
+      uqsec_len = -1;
       uqpos_n = (CpCount(*s) != CpCountSentinel) ? CpCount(*s) : -1;
       }
    uqpos_cp = cp;
    uqpos_b = b;
+   }
+
+/*
+ * uq_sec_note - remember that the len bytes at byte offset b of the
+ *  tagged string s, the one last sought in, are n characters. A
+ *  substring variable keeps bytes only; when its value is taken next,
+ *  uq_sec_count() gives the count back without a walk.
+ */
+void uq_sec_note(dptr s, word b, word len, word n)
+   {
+   CURTSTATE();
+
+   if (UqPosSame(s)) {
+      uqsec_b = b;
+      uqsec_len = len;
+      uqsec_n = n;
+      }
+   }
+
+/*
+ * uq_sec_count - the number of characters in the len bytes at byte
+ *  offset b of the tagged string s: remembered, else walked.
+ */
+word uq_sec_count(dptr s, word b, word len)
+   {
+   CURTSTATE();
+
+   if (uqsec_len == len && uqsec_b == b && UqPosSame(s))
+      return uqsec_n;
+   return uq_walk_count((unsigned char *)StrLoc(*s) + b, len);
    }
 #endif                                  /* UniconUnicode */
 

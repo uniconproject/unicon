@@ -3824,9 +3824,9 @@ int rng_swap_kywd(dptr x, struct descrip dy, dptr y, struct descrip dx)
          }
       /* &subject is the descriptor after &pos, as in assignment */
 #if defined(MultiProgram) || ConcurrentCOMPILER
-      if (cvpos((long)i, UqPosLen(*(VarLoc(*x)+1))) == CvtFail)
+      if (cvpos((long)i, UqSubjLen(*(VarLoc(*x)+1))) == CvtFail)
 #else                                   /* MultiProgram || ConcurrentCOMPILER */
-      if (cvpos((long)i, UqPosLen(k_subject)) == CvtFail)
+      if (cvpos((long)i, UqSubjLen(k_subject)) == CvtFail)
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
          return RngSwapFail;
       }

@@ -56,8 +56,11 @@ extern struct descrip maps2;    /* second argument to map() */
 extern struct descrip maps3;    /* third argument to map() */
 #ifdef UniconUnicode
 extern struct descrip uqpos_str; /* string of the last uq_seek_pos() */
+extern struct descrip uqlen_str; /* string of the last uq_size() */
+extern word uqlen_n;            /* its codepoint count */
 extern word uqpos_n;            /* its codepoint count, or -1 */
 extern word uqpos_cp, uqpos_b;  /* codepoint and byte offset found */
+extern word uqsec_b, uqsec_len, uqsec_n; /* a section of it: see uq_sec_note() */
 #endif                                  /* UniconUnicode */
 #endif /* Concurrent */
 

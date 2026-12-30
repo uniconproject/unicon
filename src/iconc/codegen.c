@@ -776,17 +776,17 @@ static int uni_cset_blk(struct centry *cptr)
    /*
     * No commas in the type: data_def() passes it to the IcExtern macro.
     */
-#define UniCsetType "struct {word title; word blksize; word size; " \
-   "unsigned int bits[CsetSize]; unsigned int tag; unsigned int nranges; " \
+#define UniCsetType "struct {word title; word blksize; int size; " \
+   "unsigned int tag; unsigned int bits[CsetSize]; " \
    "struct b_csrange range[%ld];} BDC%s"
    data_def(UniCsetType, nr > 1 ? nr : 1, cptr->prefix);
    fprintf(inclfile, UniCsetType, nr > 1 ? nr : 1, cptr->prefix);
-   fprintf(inclfile, " = {T_Cset, sizeof(BDC%s), %ld,\n",
-      cptr->prefix, size);
+   fprintf(inclfile, " = {T_Cset, CsetBlkSize(%ld), %ld, Cs_Uni,\n",
+      nr, size);
    fprintf(inclfile, "   {");
    for (i = 0; i < 256 / 32; i++)
       fprintf(inclfile, "%s0x%xU", i ? "," : "", bits[i]);
-   fprintf(inclfile, "},\n   Cs_Uni, %ld, {", nr);
+   fprintf(inclfile, "},\n   {");
    for (i = 0; i < ncps; i++) {
       if (i == 0 || cps[i] > cps[i - 1] + 1)
          fprintf(inclfile, "%s{%uU,", i ? "}," : "", cps[i]);

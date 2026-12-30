@@ -1,0 +1,52 @@
+# ++, ** and -- of csets with up to 140 ranges together, against sets of
+#   their members.
+procedure mkset(n)
+   local S, base, k
+   S := set()
+   # isolated codepoints and short runs above 255, plus a few bytes
+   every 1 to n do {
+      base := 300 + 3 * ?400
+      insert(S, base)
+      if ?4 = 1 then insert(S, base + 1)
+      }
+   every 1 to ?5 do insert(S, 96 + ?26)
+   return S
+end
+procedure tocs(S)
+   local s
+   s := ""
+   every s ||:= uchar(!S)
+   return cset(s)
+end
+procedure uchar(cp)
+   # UTF-8 of a codepoint below 0x10000, as a tagged string
+   if cp < 128 then return char(cp)
+   if cp < 2048 then return unicode(char(192 + cp / 64) || char(128 + cp % 64))
+   return unicode(char(224 + cp / 4096) || char(128 + (cp / 64) % 64) || char(128 + cp % 64))
+end
+procedure same(c, S, what, na, nb)
+   local T, x
+   T := set()
+   every x := !c do insert(T, x)
+   if *T ~= *S | *c ~= *S then return write("MISMATCH ", what, " sizes ", *c, " ", *T, " ", *S, " ranges ", na, " ", nb)
+   every x := !S do if not member(T, uchar(x)) then return write("MISMATCH ", what, " lacks ", x)
+   return
+end
+procedure main(a)
+   local i, A, B, ca, cb, na, nb, n, bad
+   &random := integer(a[1]) | 1
+   n := integer(a[2]) | 150
+   every i := 1 to n do {
+      na := ?70; nb := if ?3 = 1 then 64 - na + ?3 - 2 else ?70
+      if nb < 0 then nb := 0
+      A := mkset(na); B := mkset(nb)
+      ca := tocs(A); cb := tocs(B)
+      same(ca ++ cb, A ++ B, "++", na, nb)
+      same(ca ** cb, A ** B, "**", na, nb)
+      same(ca -- cb, A -- B, "--", na, nb)
+      same(cb -- ca, B -- A, "--r", na, nb)
+      same(ca ++ ca, A, "self", na, nb)
+      if (ca -- ca) ~=== '' & *(ca -- ca) ~= 0 then write("MISMATCH empty")
+      }
+   write("done ", n)
+end

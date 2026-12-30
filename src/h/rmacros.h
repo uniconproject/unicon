@@ -784,13 +784,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
 /*
  * A cset block is variable size with UniconUnicode: after the bitmap
  * for 0-255 it holds a sorted list of codepoint ranges above 255.
- * CsetBlkSize(n) is the size of a block with room for n ranges; one
- * slot is always there, so a plain struct b_cset holds up to one.
- * Cs_Uni in tag means the members are codepoints, not bytes.
+ * CsetBlkSize(n) is the size of a block with n ranges, and CsRanges(b)
+ * the ranges a block has, from its size; a plain struct b_cset has room
+ * for one.
+ * Cs_Uni in tag means the members are codepoints, not bytes. Only a
+ * tagged cset has ranges.
  */
 #define CsetBlkSize(n) \
-   (sizeof(struct b_cset) + \
-    ((n) > 1 ? (n) - 1 : 0) * sizeof(struct b_csrange))
+   (offsetof(struct b_cset, range) + (n) * sizeof(struct b_csrange))
+#define CsRanges(b) \
+   (((b)->blksize - (word)CsetBlkSize(0)) / (word)sizeof(struct b_csrange))
 #define Cs_Uni          1
 #define CsMaxCp         0x10FFFF        /* largest codepoint */
 #endif                                  /* UniconUnicode */

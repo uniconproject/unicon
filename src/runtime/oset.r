@@ -24,7 +24,7 @@ operator{1} ~ compl(x)
        * A tagged cset is complemented over every codepoint; an untagged
        *  one keeps the 256-character complement.
        */
-      if (BlkD(x,Cset)->nranges || (BlkD(x,Cset)->tag & Cs_Uni)) {
+      if (BlkD(x,Cset)->tag & Cs_Uni) {
          tended struct descrip cs_res;
          if (!cs_compl(&x, &cs_res))
             runerr(0);
@@ -174,8 +174,7 @@ operator{1} -- diff(x,y)
          register int i;
 
 #ifdef UniconUnicode
-         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
-             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+         if ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni) {
             tended struct descrip cs_res;
             if (!cs_setop(&x, &y, '-', &cs_res))
                runerr(0);
@@ -334,8 +333,7 @@ operator{1} ** inter(x,y)
          register int i;
 
 #ifdef UniconUnicode
-         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
-             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+         if ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni) {
             tended struct descrip cs_res;
             if (!cs_setop(&x, &y, '*', &cs_res))
                runerr(0);
@@ -504,8 +502,7 @@ operator{1} ++ union(x,y)
          register int i;
 
 #ifdef UniconUnicode
-         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
-             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+         if ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni) {
             tended struct descrip cs_res;
             if (!cs_setop(&x, &y, '+', &cs_res))
                runerr(0);

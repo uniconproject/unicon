@@ -198,10 +198,10 @@
 /*
  * Header words of a static cset block, ahead of cset_display(). With
  * UniconUnicode the block has a variable size (it can carry codepoint
- * ranges), so the header also holds the block size.
+ * ranges), so the header also holds the block size, and the tag.
  */
 #ifdef UniconUnicode
-   #define CsetHdr(n)   T_Cset, sizeof(struct b_cset), (n)
+   #define CsetHdr(n)   T_Cset, CsetBlkSize(0), (n), 0
 #else                                   /* UniconUnicode */
    #define CsetHdr(n)   T_Cset, (n)
 #endif                                  /* UniconUnicode */

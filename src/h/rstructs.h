@@ -129,12 +129,13 @@ struct b_cset {                 /* cset block */
    word title;                  /*   T_Cset */
 #ifdef UniconUnicode
    word blksize;                /*   size of block (variable) */
-#endif                                  /* UniconUnicode */
+   int size;                    /*   size of cset */
+   unsigned int tag;            /*   Cs_Uni: members are codepoints */
+#else                                   /* UniconUnicode */
    word size;                   /*   size of cset */
+#endif                                  /* UniconUnicode */
    unsigned int bits[CsetSize];         /*   array of bits */
 #ifdef UniconUnicode
-   unsigned int tag;            /*   Cs_Uni: members are codepoints */
-   unsigned int nranges;        /*   entries used in range[] */
    struct b_csrange range[1];   /*   sorted, disjoint, non-adjacent */
 #endif                                  /* UniconUnicode */
    };

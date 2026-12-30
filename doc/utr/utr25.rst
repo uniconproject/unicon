@@ -840,12 +840,15 @@ whichever view ``s`` arrived in.
 ------------------
 
 A cset in the Unicode build holds codepoints, not only bytes. The
-block keeps the 256-bit bitmap for 0-255 in its usual place and adds
-a tag word, a range count, and a sorted list of codepoint ranges for
-members above 255. The ranges are disjoint and never adjacent, so a
-set of members has exactly one form. The block has no pointers, so
-the collector only needs its size, which it reads from the block the
-way it does for a large integer.
+block keeps the 256-bit bitmap for 0-255 and adds its own size, a tag,
+and a sorted list of codepoint ranges for members above 255. The
+ranges are disjoint and never adjacent, so a set of members has
+exactly one form. Only a tagged cset has ranges, and their number
+follows from the size of the block, so a byte cset is the bitmap and
+one word more than in a build without the feature: 56 bytes instead of
+48 on 64-bit words. The block has no pointers, so the collector only
+needs its size, which it reads from the block the way it does for a
+large integer.
 
 The tag (``Cs_Uni``) decides how a cset is presented, not what it
 contains. An untagged cset presents its bitmap as bytes, as a cset

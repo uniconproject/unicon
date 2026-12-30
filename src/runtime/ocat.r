@@ -70,11 +70,13 @@ operator{1} || cater(x, y)
       }
 
    body {
+      word n;                           /* length of the result */
       CURTSTATE();
 
+      n = StrLen(x) + StrLen(y);
 #ifdef UniconUnicode
       /* the byte length must fit its bits in the descriptor */
-      if ((uword)StrLen(x) + StrLen(y) > MaxStrLen)
+      if ((uword)n > MaxStrLen)
          runerr(306);
 #endif                                  /* UniconUnicode */
 
@@ -83,7 +85,7 @@ operator{1} || cater(x, y)
        *   adjacent in memory; no allocation is required.
        */
       if (StrLoc(x) + StrLen(x) == StrLoc(y)) {
-         MakeStr(StrLoc(x), StrLen(x) + StrLen(y), &result);
+         MakeStr(StrLoc(x), n, &result);
 #ifdef UniconUnicode
          uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
 #endif                                  /* UniconUnicode */
@@ -110,7 +112,7 @@ operator{1} || cater(x, y)
           *  has to be re-set here just like the other two paths, not
           *  assumed to have survived the copy.
           */
-         SetStrLen(result, StrLen(x) + StrLen(y));
+         SetStrLen(result, n);
 #ifdef UniconUnicode
          uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
 #endif                                  /* UniconUnicode */
@@ -128,7 +130,7 @@ operator{1} || cater(x, y)
          memcpy(strcatfree, StrLoc(y), StrLen(y));
          strcatfree += StrLen(y);
          result = x;
-         SetStrLen(result, StrLen(x) + StrLen(y));
+         SetStrLen(result, n);
 #ifdef UniconUnicode
          uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
 #endif                                  /* UniconUnicode */
@@ -145,7 +147,7 @@ operator{1} || cater(x, y)
        *  next collection, which forgets it (scollect).
        */
       {
-      word n = StrLen(x) + StrLen(y), room = 0;
+      word room = 0;
       if (StrLoc(x) + StrLen(x) == strcatfree &&
           DiffPtrs(strend, strfree) > n + n / 2)
          room = n / 2;
@@ -161,7 +163,7 @@ operator{1} || cater(x, y)
       /*
        *  Set the length of the result and return.
        */
-      SetStrLen(result, StrLen(x) + StrLen(y));
+      SetStrLen(result, n);
 #ifdef UniconUnicode
       uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
 #endif                                  /* UniconUnicode */

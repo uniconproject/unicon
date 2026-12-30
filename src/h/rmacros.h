@@ -369,36 +369,29 @@ static inline uword uq_lenbits(uword n)
                 ((uword)(n) <= CpCountMax ? \
                  (((uword)(n) << CpCountShift) & CpCountMask) : 0))
 
-/* Width of the UTF-8 character starting at this lead byte. */
-static inline int uq_lead_width(unsigned char b)
-   {
-   if ((b & 0x80) == 0) return 1;
-   if ((b & 0xE0) == 0xC0) return 2;
-   if ((b & 0xF0) == 0xE0) return 3;
-   if ((b & 0xF8) == 0xF0) return 4;
-   return 1;  /* malformed: lenient 1-byte fallback */
-   }
-
 /*
- * Width of the character at p, with avail bytes left in the string.
- * A sequence cut short by the end of the string, or whose continuation
- * bytes are not 10xxxxxx, counts as one byte, the same as a malformed
- * lead byte, so no walk reads past the end of the string.
+ * Width of the UTF-8 character at p, with avail bytes left in the
+ * string. A malformed lead byte counts as one byte, and so does a
+ * sequence cut short by the end of the string or whose continuation
+ * bytes are not 10xxxxxx, so no walk reads past the end of the string.
  */
 static inline int uq_char_width(const unsigned char *p, word avail)
    {
-   int w, k;
+   unsigned char c;
    if (avail <= 0)
       return 1;
-   w = uq_lead_width(p[0]);
-   if (w == 1)
+   c = p[0];
+   if (c < 0xC0)                        /* ASCII, or a stray continuation byte */
       return 1;
-   if (w > avail)
-      return 1;
-   for (k = 1; k < w; k++)
-      if ((p[k] & 0xC0) != 0x80)
-         return 1;
-   return w;
+   if (c < 0xE0)
+      return (avail >= 2 && (p[1] & 0xC0) == 0x80) ? 2 : 1;
+   if (c < 0xF0)
+      return (avail >= 3 && (p[1] & 0xC0) == 0x80 &&
+              (p[2] & 0xC0) == 0x80) ? 3 : 1;
+   if (c < 0xF8)
+      return (avail >= 4 && (p[1] & 0xC0) == 0x80 &&
+              (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) ? 4 : 1;
+   return 1;                            /* not a lead byte */
    }
 
 /*
@@ -516,6 +509,12 @@ static inline word uq_span(const unsigned char *bytes, word blen,
     uq_walk_count((unsigned char *)StrLoc(d), StrLen(d)))
 
 /*
+ * The same for &subject, whose count uq_count() remembers.
+ */
+#define UqSubjLen(d) \
+   (IsUniQual(d) ? uq_count(&(d)) : (word)StrLen(d))
+
+/*
  * Membership of the character at p (w bytes wide, from uq_char_width)
  * in the cset descriptor c. A one-byte character, a stray byte
  * included, tests its byte value in the bitmap; a multi-byte one
@@ -588,6 +587,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define FsNoUni(status)  (status)
 #define FsUniOf(status)  0
 #define UqPosLen(d)     ((word)StrLen(d))
+#define UqSubjLen(d)    ((word)StrLen(d))
 #endif                                  /* UniconUnicode */
 
 /*
@@ -613,16 +613,15 @@ static inline word uq_char_key(const unsigned char *p, int w)
 /*
  * Check for variable.
  */
-#ifdef UniconUnicode
+#if defined(UniconUnicode) && WordBits == 32
 /*
- * F_UniQual shares its bit with F_Var, so a tagged qualifier also needs
- * F_Nqual clear to rule it out. An empty tagged string has a dword of
- * F_UniQual alone and would otherwise pass as a variable at offset 0.
+ * F_UniQual shares its bit with F_Var (cpuconf.h), so a tagged qualifier
+ * also needs F_Nqual clear to rule it out.
  */
 #define Var(d)          (((d).dword & (F_Nqual | F_Var)) == (F_Nqual | F_Var))
-#else                                   /* UniconUnicode */
+#else                                   /* UniconUnicode && WordBits == 32 */
 #define Var(d)          ((d).dword & F_Var)
-#endif                                  /* UniconUnicode */
+#endif                                  /* UniconUnicode && WordBits == 32 */
 
 /*
  * Location of the value of a variable.
@@ -784,13 +783,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
 /*
  * A cset block is variable size with UniconUnicode: after the bitmap
  * for 0-255 it holds a sorted list of codepoint ranges above 255.
- * CsetBlkSize(n) is the size of a block with room for n ranges; one
- * slot is always there, so a plain struct b_cset holds up to one.
- * Cs_Uni in tag means the members are codepoints, not bytes.
+ * CsetBlkSize(n) is the size of a block with n ranges, and CsRanges(b)
+ * the ranges a block has, from its size; a plain struct b_cset has room
+ * for one.
+ * Cs_Uni in tag means the members are codepoints, not bytes. Only a
+ * tagged cset has ranges.
  */
 #define CsetBlkSize(n) \
-   (sizeof(struct b_cset) + \
-    ((n) > 1 ? (n) - 1 : 0) * sizeof(struct b_csrange))
+   (offsetof(struct b_cset, range) + (n) * sizeof(struct b_csrange))
+#define CsRanges(b) \
+   (((b)->blksize - (word)CsetBlkSize(0)) / (word)sizeof(struct b_csrange))
 #define Cs_Uni          1
 #define CsMaxCp         0x10FFFF        /* largest codepoint */
 #endif                                  /* UniconUnicode */
@@ -1343,9 +1345,14 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
    /* used in fstr.r, uq_seek_pos() */
    #define uqpos_str            (curtstate->Uqpos_str)
+   #define uqlen_str            (curtstate->Uqlen_str)
+   #define uqlen_n              (curtstate->Uqlen_n)
    #define uqpos_n              (curtstate->Uqpos_n)
    #define uqpos_cp             (curtstate->Uqpos_cp)
    #define uqpos_b              (curtstate->Uqpos_b)
+   #define uqsec_b              (curtstate->Uqsec_b)
+   #define uqsec_len            (curtstate->Uqsec_len)
+   #define uqsec_n              (curtstate->Uqsec_n)
 
    /* used in rposix.r */
 

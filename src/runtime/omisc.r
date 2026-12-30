@@ -69,17 +69,14 @@ operator{1} * size(x)
 #ifdef UniconUnicode
          /*
           * A tagged qualifier's size means codepoints, not bytes.
-          * Cached CpCount is O(1); otherwise walk with uq_scan.
+          * The cached count answers; without one, uq_size() counts
+          * the string once and remembers it.
           */
          if (IsUniQual(x)) {
             word uq_cnt = CpCount(x);
             if (uq_cnt != CpCountSentinel)
                return C_integer uq_cnt;
-            {
-            word uq_ncps;
-            uq_scan((unsigned char *)StrLoc(x), StrLen(x), &uq_ncps);
-            return C_integer uq_ncps;
-            }
+            return C_integer uq_size(&x);
             }
 #endif                                  /* UniconUnicode */
          return C_integer StrLen(x);
@@ -368,7 +365,7 @@ operator{*} = tabmat(x)
                   }
                suspend uq_res;
                }
-            if (oldpos > UqPosLen(k_subject) + 1)
+            if (oldpos > UqSubjLen(k_subject) + 1)
                runerr(205, kywd_pos);
             k_pos = oldpos;
             EVVal(k_pos, E_Spos);
@@ -452,8 +449,7 @@ operator{*} = tabmat(x)
             suspend x;
 
             /* &subject may have changed meanwhile, tagged or not */
-            if (i > (IsUniQual(k_subject) ? uq_count(&k_subject) :
-                     (word)StrLen(k_subject)) + 1)
+            if (i > UqSubjLen(k_subject) + 1)
                runerr(205, kywd_pos);
             else {
                k_pos = i;
@@ -497,7 +493,7 @@ operator{*} = tabmat(x)
           * tabmat has been resumed, restore &pos and fail. &subject may
           *  have changed meanwhile, and a tagged one counts characters.
           */
-         if (i > UqPosLen(k_subject) + 1)
+         if (i > UqSubjLen(k_subject) + 1)
             runerr(205, kywd_pos);
          else {
             k_pos = i;

@@ -38,6 +38,56 @@ uword uq_toolong(uword n)
    fatalerr(306, NULL);
    return n;
    }
+
+/*
+ * uq_known_cps - the cached codepoint count of d, if it has one.
+ */
+static int uq_known_cps(struct descrip *d, word *out)
+   {
+   /*
+    * An untagged string is not always ASCII: char() bytes and reads
+    * without "i" can hold UTF-8, which the joined, tagged result then
+    * counts by codepoint. So only a cached count on a tagged side is
+    * known; an untagged side counts as unknown and is walked if short.
+    */
+   if (IsUniQual(*d) && CpCount(*d) != CpCountSentinel) {
+      *out = CpCount(*d);
+      return 1;
+      }
+   return 0;
+   }
+
+/*
+ * uq_concat_tag - tag result, the join of x and y of which one at least is
+ *  tagged, and store its codepoint count when it can be known cheaply.
+ */
+void uq_concat_tag(struct descrip *x, struct descrip *y,
+                   struct descrip *result)
+   {
+   word xcnt = 0, ycnt = 0;
+   int xok, yok;
+   SetUniQual(*result);
+   /*
+    * If y starts with a continuation byte, it may complete a sequence
+    * cut short at the end of x, so the two counts do not add up.
+    * Leave the result uncounted; the next use walks it.
+    */
+   if (StrLen(*x) > 0 && StrLen(*y) > 0 &&
+       (*(unsigned char *)StrLoc(*y) & 0xC0) == 0x80)
+      return;
+   xok = uq_known_cps(x, &xcnt);
+   yok = uq_known_cps(y, &ycnt);
+   if (!xok && StrLen(*x) <= UqConcatScanMax) {
+      uq_scan((unsigned char *)StrLoc(*x), StrLen(*x), &xcnt);
+      xok = 1;
+      }
+   if (!yok && StrLen(*y) <= UqConcatScanMax) {
+      uq_scan((unsigned char *)StrLoc(*y), StrLen(*y), &ycnt);
+      yok = 1;
+      }
+   if (xok && yok && (uword)(xcnt + ycnt) <= CpCountMax)
+      SetCpCount(*result, xcnt + ycnt);
+   }
 #endif                                  /* UniconUnicode */
 
 
@@ -3140,7 +3190,7 @@ int cssize(dptr dp)
 #ifdef UniconUnicode
    /* only a tagged cset presents its codepoints above 255 */
    if (cs->tag & Cs_Uni)
-      for (i = 0; i < (int)cs->nranges; i++)
+      for (i = 0; i < CsRanges(cs); i++)
          n += cs->range[i].to - cs->range[i].from + 1;
 #endif                                  /* UniconUnicode */
    cs->size = n;
@@ -3774,9 +3824,9 @@ int rng_swap_kywd(dptr x, struct descrip dy, dptr y, struct descrip dx)
          }
       /* &subject is the descriptor after &pos, as in assignment */
 #if defined(MultiProgram) || ConcurrentCOMPILER
-      if (cvpos((long)i, UqPosLen(*(VarLoc(*x)+1))) == CvtFail)
+      if (cvpos((long)i, UqSubjLen(*(VarLoc(*x)+1))) == CvtFail)
 #else                                   /* MultiProgram || ConcurrentCOMPILER */
-      if (cvpos((long)i, UqPosLen(k_subject)) == CvtFail)
+      if (cvpos((long)i, UqSubjLen(k_subject)) == CvtFail)
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
          return RngSwapFail;
       }
@@ -3875,7 +3925,7 @@ int rng_peek(dptr x, dptr y, dptr rv)
  */
 int cs_hi_member(struct b_cset *b, unsigned int cp)
    {
-   word lo = 0, hi = (word)b->nranges - 1, mid;
+   word lo = 0, hi = CsRanges(b) - 1, mid;
 
    while (lo <= hi) {
       mid = (lo + hi) / 2;
@@ -3998,7 +4048,7 @@ int cs_from_str(dptr s, struct b_cset *cbuf, dptr d)
    if (cbuf != NULL && nr <= 1) {
       b = cbuf;
       b->title = T_Cset;
-      b->blksize = sizeof(struct b_cset);
+      b->blksize = CsetBlkSize(nr);
       }
    else {
       b = alccset_n(nr);
@@ -4020,9 +4070,6 @@ int cs_from_str(dptr s, struct b_cset *cbuf, dptr d)
       }
    for (i = 0; i < nr; i++)
       size += b->range[i].to - b->range[i].from + 1;
-   if (nr == 0)
-      b->range[0].from = b->range[0].to = 0;
-   b->nranges = nr;
    b->tag = multi ? Cs_Uni : 0;
    b->size = size;
    if (cps != stk)
@@ -4075,7 +4122,7 @@ int cs_tostr(dptr c, char *sbuf, dptr d)
          n++;
          if (cp >= 0x80) high = 1;
          }
-   for (i = 0; i < (word)b->nranges; i++) {
+   for (i = 0; i < CsRanges(b); i++) {
       len += cs_rangebytes(b->range[i].from, b->range[i].to);
       n += b->range[i].to - b->range[i].from + 1;
       high = 1;
@@ -4090,7 +4137,7 @@ int cs_tostr(dptr c, char *sbuf, dptr d)
    for (cp = 0; cp < 256; cp++)
       if (Testb(cp, *c))
          q += uq_encode(cp, q);
-   for (i = 0; i < (word)b->nranges; i++)
+   for (i = 0; i < CsRanges(b); i++)
       for (cp = b->range[i].from; ; cp++) {
          q += uq_encode(cp, q);
          if (cp == b->range[i].to)
@@ -4122,7 +4169,7 @@ int cs_nth(struct b_cset *b, word k, unsigned int *cp)
             return 1;
             }
          }
-   for (i = 0; i < (word)b->nranges; i++) {
+   for (i = 0; i < CsRanges(b); i++) {
       len = b->range[i].to - b->range[i].from + 1;
       if (k < len) {
          *cp = b->range[i].from + (unsigned int)k;
@@ -4153,7 +4200,7 @@ static int cs_next(struct cs_iter *it, unsigned int *cp)
          }
       /* ranges are non-adjacent, so c only ever meets one at its start */
       while (it->c <= CsMaxCp) {
-         if (it->r < (word)b->nranges && it->c == b->range[it->r].from) {
+         if (it->r < CsRanges(b) && it->c == b->range[it->r].from) {
             it->c = b->range[it->r].to + 1;
             it->r++;
             continue;
@@ -4171,15 +4218,15 @@ static int cs_next(struct cs_iter *it, unsigned int *cp)
             return 1;
             }
       it->r = 0;
-      if (b->nranges == 0)
+      if (CsRanges(b) == 0)
          return 0;
       it->c = b->range[0].from;
       }
-   if (it->r >= (word)b->nranges)
+   if (it->r >= CsRanges(b))
       return 0;
    *cp = it->c;
    if (it->c == b->range[it->r].to) {
-      if (++it->r < (word)b->nranges)
+      if (++it->r < CsRanges(b))
          it->c = b->range[it->r].from;
       }
    else
@@ -4202,7 +4249,7 @@ int cs_unicode(dptr c, dptr d)
       *d = *c;
       return 1;
       }
-   nr = b->nranges;
+   nr = CsRanges(b);
    if ((nb = alccset_n(nr)) == NULL)
       return 0;
    b = BlkD(*c,Cset);
@@ -4210,7 +4257,6 @@ int cs_unicode(dptr c, dptr d)
       nb->bits[i] = b->bits[i];
    for (i = 0; i < nr; i++)
       nb->range[i] = b->range[i];
-   nb->nranges = nr;
    nb->tag = Cs_Uni;
    nb->size = -1;
    d->dword = D_Cset;
@@ -4235,14 +4281,13 @@ int cs_bytes(dptr c, dptr d)
       *d = *c;
       return 1;
       }
-   if (b->nranges > 0)
+   if (CsRanges(b) > 0)
       return -1;
    if ((nb = alccset_n(0)) == NULL)
       return 0;
    b = BlkD(*c,Cset);
    for (i = 0; i < CsetSize; i++)
       nb->bits[i] = b->bits[i];
-   nb->nranges = 0;
    nb->tag = 0;
    nb->size = -1;
    d->dword = D_Cset;
@@ -4262,9 +4307,9 @@ int cs_equal(struct b_cset *b1, struct b_cset *b2)
    for (i = 0; i < CsetSize; i++)
       if (b1->bits[i] != b2->bits[i])
          return 0;
-   if (b1->nranges != b2->nranges)
+   if (CsRanges(b1) != CsRanges(b2))
       return 0;
-   for (i = 0; i < (word)b1->nranges; i++)
+   for (i = 0; i < CsRanges(b1); i++)
       if (b1->range[i].from != b2->range[i].from ||
           b1->range[i].to != b2->range[i].to)
          return 0;
@@ -4295,7 +4340,7 @@ int cs_cmp(struct b_cset *b1, struct b_cset *b2)
       if (m1 != m2) {
          struct b_cset *other = m1 ? b2 : b1;
          unsigned int c2;
-         int later = other->nranges > 0;
+         int later = CsRanges(other) > 0;
          for (c2 = c + 1; !later && c2 < 256; c2++)
             if ((other->bits[c2 >> LogIntBits] >> (c2 & BitOffMask)) & 1u)
                later = 1;
@@ -4309,7 +4354,7 @@ int cs_cmp(struct b_cset *b1, struct b_cset *b2)
    /*
     * Same bitmap: compare the range lists the same way.
     */
-   n = b1->nranges < b2->nranges ? b1->nranges : b2->nranges;
+   n = CsRanges(b1) < CsRanges(b2) ? CsRanges(b1) : CsRanges(b2);
    for (i = 0; i < n; i++) {
       struct b_csrange *r1 = &b1->range[i], *r2 = &b2->range[i];
       if (r1->from != r2->from)
@@ -4320,14 +4365,14 @@ int cs_cmp(struct b_cset *b1, struct b_cset *b2)
          /* the shorter range ends first; the longer one's next member
             is compared with what follows the shorter one */
          if (r1->to < r2->to)
-            return (i + 1 < (word)b1->nranges) ? Greater : Less;
+            return (i + 1 < CsRanges(b1)) ? Greater : Less;
          else
-            return (i + 1 < (word)b2->nranges) ? Less : Greater;
+            return (i + 1 < CsRanges(b2)) ? Less : Greater;
          }
       }
-   if (b1->nranges == b2->nranges)
+   if (CsRanges(b1) == CsRanges(b2))
       return Equal;
-   return b1->nranges < b2->nranges ? Less : Greater;
+   return CsRanges(b1) < CsRanges(b2) ? Less : Greater;
    }
 
 /*
@@ -4377,6 +4422,8 @@ static word cs_merge(int op, struct b_csrange *a, word na,
    return n;
    }
 
+#define CsFewRanges 64
+
 /*
  * cs_setop - make d the cset x op y, op being '+' (++), '*' (**) or
  *  '-' (--), for csets that have ranges or a tag. The result is tagged
@@ -4386,9 +4433,16 @@ static word cs_merge(int op, struct b_csrange *a, word na,
 int cs_setop(dptr x, dptr y, int op, dptr d)
    {
    struct b_cset *bx = BlkD(*x,Cset), *by = BlkD(*y,Cset), *b;
+   struct b_csrange few[CsFewRanges];
    word nr, i;
+   int isfew = CsRanges(bx) + CsRanges(by) <= CsFewRanges;
 
-   nr = cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, NULL);
+   /*
+    * The block needs the number of ranges, at most the sum of the two.
+    *  Few ranges are merged into few while counting, and copied.
+    */
+   nr = cs_merge(op, bx->range, CsRanges(bx), by->range, CsRanges(by),
+                 isfew ? few : NULL);
    if ((b = alccset_n(nr)) == NULL)
       return 0;
    bx = BlkD(*x,Cset);          /* may have moved */
@@ -4399,8 +4453,10 @@ int cs_setop(dptr x, dptr y, int op, dptr d)
          case '*': b->bits[i] = bx->bits[i] & by->bits[i]; break;
          default:  b->bits[i] = bx->bits[i] & ~by->bits[i]; break;
          }
-   cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, b->range);
-   b->nranges = nr;
+   if (isfew)
+      memcpy(b->range, few, nr * sizeof(struct b_csrange));
+   else
+      cs_merge(op, bx->range, CsRanges(bx), by->range, CsRanges(by), b->range);
    b->tag = (bx->tag | by->tag) & Cs_Uni;
    d->dword = D_Cset;
    BlkLoc(*d) = (union block *)b;
@@ -4420,14 +4476,13 @@ int cs_compl(dptr x, dptr d)
 
    all.from = 256;
    all.to = CsMaxCp;
-   nr = cs_merge('-', &all, 1, bx->range, bx->nranges, NULL);
+   nr = cs_merge('-', &all, 1, bx->range, CsRanges(bx), NULL);
    if ((b = alccset_n(nr)) == NULL)
       return 0;
    bx = BlkD(*x,Cset);          /* may have moved */
    for (i = 0; i < CsetSize; i++)
       b->bits[i] = ~bx->bits[i];
-   cs_merge('-', &all, 1, bx->range, bx->nranges, b->range);
-   b->nranges = nr;
+   cs_merge('-', &all, 1, bx->range, CsRanges(bx), b->range);
    b->tag = bx->tag & Cs_Uni;
    d->dword = D_Cset;
    BlkLoc(*d) = (union block *)b;

@@ -106,9 +106,10 @@
        #ifdef UniconUnicode
           /*
            * Tagged string lengths and the cset block layout differ, so
-           * Unicode icode has its own version and no previous one.
+           * Unicode icode has a version number of its own and no previous
+           * one.  It changes with the bits of a string's length word too.
            */
-          #define IVersion "I12.U.32u" IVerSizes
+          #define IVersion "I12.U.33u" IVerSizes
           #define IPrevVersion IVersion
           #define IPrevVersion2 IVersion
        #else                            /* UniconUnicode */

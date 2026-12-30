@@ -820,32 +820,26 @@ static void lemitcon(register int k)
 #ifdef UniconUnicode
       {
       /*
-       * Variable-size cset block: header with the block size, the
-       * bitmap, then tag, range count and the ranges (at least one
-       * slot, zero when unused).
+       * Variable-size cset block (struct b_cset): title, block size,
+       * cset size and tag, the bitmap, then the ranges.
        */
       unsigned int cshead[2], csr[2];
-      word slots = nr > 1 ? nr : 1, n;
-      cshead[0] = cstag;
-      cshead[1] = (unsigned int)nr;
-      outword(3 * sizeof(word) + sizeof(csbuf) + sizeof(cshead) +
-              slots * sizeof(csr));
-      outword(j);                  /* cset size */
-      outblock((char *)csbuf,sizeof(csbuf));
+      cshead[0] = (unsigned int)j;      /* cset size */
+      cshead[1] = cstag;
+      outword(2 * sizeof(word) + sizeof(cshead) + sizeof(csbuf) +
+              nr * sizeof(csr));
       outblock((char *)cshead,sizeof(cshead));
-      n = 0;
+      outblock((char *)csbuf,sizeof(csbuf));
       for (i = 0; i < ncps; i++) {
          if (i == 0 || cps[i] > cps[i - 1] + 1) {
             if (i > 0)
                outblock((char *)csr,sizeof(csr));
             csr[0] = cps[i];
-            n++;
             }
          csr[1] = cps[i];
          }
-      if (n == 0)
-         csr[0] = csr[1] = 0;
-      outblock((char *)csr,sizeof(csr));
+      if (nr > 0)
+         outblock((char *)csr,sizeof(csr));
       if (cps != NULL)
          free(cps);
       }

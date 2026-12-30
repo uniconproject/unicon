@@ -1108,6 +1108,14 @@ getenv_r(const char *name, char *buf, size_t len)
 }
 
 /* dummy functions to get unicon built on Windows */
+#ifdef UniconUnicode
+uword uq_toolong(uword n)
+{
+   fatalerr(306, NULL);
+   return n;
+}
+#endif                                  /* UniconUnicode */
+
 struct b_list *alclisthdr(uword size, union block *bptr)
 {return NULL;}
 

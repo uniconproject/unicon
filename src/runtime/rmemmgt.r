@@ -9,6 +9,7 @@
  */
 static void postqual            (dptr dp);
 static void markblock   (dptr dp);
+static void markcaches  (struct threadstate *curtstate);
 static void markblock1  (dptr dp);
 static void markptr             (union block **ptr);
 static void markptr1            (union block **ptr);
@@ -883,31 +884,27 @@ static void openregions(struct region *rp)
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */
 
+   /*
+    * Mark what each thread remembers between calls. The thread state of a
+    * loaded program is left to markprogram().
+    */
 #ifdef Concurrent
-   /* turn the non-concurrent maps2 and maps3 code into a loop over all threads */
    {
-   struct threadstate *curtstate;     /* do NOT change this name, the maps[23] macros depend on it */
+   struct threadstate *t;
    word n = 0;
-   for (curtstate = &roottstate; curtstate != NULL; curtstate = curtstate->next) {
-        n++;
-#endif
-        if (Qual(maps2))                     /*  caution: the cached arguments of */
-           postqual(&maps2);                 /*  map may not be strings. */
-        else if (Pointer(maps2))
-           markblock(&maps2);
-        if (Qual(maps3))
-           postqual(&maps3);
-        else if (Pointer(maps3))
-           markblock(&maps3);
-#ifdef UniconUnicode
-        if (Qual(uqpos_str))                 /* the last uq_seek_pos() string */
-           postqual(&uqpos_str);
-#endif                                  /* UniconUnicode */
-#ifdef Concurrent
-       }                /* These two braces match the curtstate loop */
+   for (t = &roottstate; t != NULL; t = t->next) {
+      n++;
+#ifdef MultiProgram
+      if (findprogram((char *)t) != NULL)
+         continue;
+#endif                                  /* MultiProgram */
+      markcaches(t);
+      }
    ATOMIC_STORE(gcthreads, n);
-   }            /* and struct threadstate declaration above */
-#endif /* Concurrent */
+   }
+#else                                   /* Concurrent */
+   markcaches(NULL);
+#endif                                  /* Concurrent */
 
 #ifdef Graphics
    /*
@@ -1024,6 +1021,22 @@ static void openregions(struct region *rp)
 
    return 1;
    }
+
+/*
+ * markcaches - mark what a thread remembers between calls: the last s2
+ *  and s3 of map(), and the last tagged strings sought in and counted.
+ *  Without Concurrent these are globals. The name curtstate is the one
+ *  that the macros maps2, maps3, uqpos_str and uqlen_str use.
+ */
+static void markcaches(struct threadstate *curtstate)
+{
+   PostDescrip(maps2);          /* may not be strings */
+   PostDescrip(maps3);
+#ifdef UniconUnicode
+   PostDescrip(uqpos_str);
+   PostDescrip(uqlen_str);
+#endif                                  /* UniconUnicode */
+}
 
 #if defined(MultiProgram) || ConcurrentCOMPILER
 /*
@@ -1182,8 +1195,10 @@ static void markprogram(struct progstate *pstate)
     */
    if (pstate == &rootpstate)
       markthreads();
-   else
+   else {
       markthread(pstate->tstate);
+      markcaches(pstate->tstate);
+      }
 #else                                   /* Concurrent */
    markthread(pstate->tstate);
 #endif                                  /* Concurrent */

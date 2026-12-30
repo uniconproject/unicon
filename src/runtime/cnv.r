@@ -621,10 +621,9 @@ int f(struct b_cset *cbuf, dptr s, dptr d)
           cbuf->bits[l] = 0;
 #ifdef UniconUnicode
       cbuf->title = T_Cset;
-      cbuf->blksize = sizeof(struct b_cset);
+      cbuf->blksize = CsetBlkSize(0);
       cbuf->size = -1;
       cbuf->tag = 0;
-      cbuf->nranges = 0;
 #endif                                  /* UniconUnicode */
       d->dword = D_Cset;
       BlkLoc(*d) = (union block *)cbuf;
@@ -726,12 +725,14 @@ void f(dptr s, dptr d)
           * Unicode: a substring of a named variable is a trapped
           * variable, and this is where it becomes a value, so this is
           * where its tag is set. sspos and sslen are byte offsets; the
-          * extracted range is scanned, as subs_asgn and sect do.
+          * characters are counted, unless sect() just did, and more
+          * bytes than characters means a multi-byte one.
           */
 #ifdef UniconUnicode
          if (IsUniQual(v)) {
-            word uq_ncps;
-            if (uq_scan((unsigned char *)StrLoc(*d), StrLen(*d), &uq_ncps)) {
+            word uq_blen = Blk(bp,Tvsubs)->sslen;
+            word uq_ncps = uq_sec_count(&v, Blk(bp,Tvsubs)->sspos - 1, uq_blen);
+            if (uq_blen > uq_ncps) {
                SetUniQual(*d);
                if ((uword)uq_ncps <= CpCountMax)
                   SetCpCount(*d, uq_ncps);

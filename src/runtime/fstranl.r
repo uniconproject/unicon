@@ -70,35 +70,77 @@
 
 #ifdef UniconUnicode
 /*
- * Codepoint bounds for a tagged subject s. str_anal has already set
+ * Codepoint bounds for the tagged string *s. str_anal has already set
  * cnv_i to the default (&pos when s defaulted to &subject, otherwise
- * 1) when i is null; given positions are converted again against the
- * codepoint count. Declares uq_ncps, uq_ii, uq_jj and fails like
- * str_anal on a position out of range.
+ * 1) when *i is null; given positions are converted again against the
+ * codepoint count. Declares uq_ncps, uq_ii, uq_jj and leaves by Fail,
+ * like str_anal, on a position out of range.
  */
-#begdef UqBounds(s, i, j)
+#begdef UqBounds(s, i, j, cnv_i, Fail)
    word uq_ncps, uq_ii, uq_jj;
-   uq_ncps = uq_count(&s);
-   if (is:null(i)) {
-      uq_ii = cnv_ ## i;
+   uq_ncps = uq_count(s);
+   if (is:null(*(i))) {
+      uq_ii = cnv_i;
       if (uq_ii > uq_ncps + 1)
-         fail;
+         Fail;
       }
    else {
       C_integer uq_praw;
-      if (!cnv_c_int(&i, &uq_praw)) fail;
+      if (!cnv_c_int(i, &uq_praw)) Fail;
       uq_ii = cvpos(uq_praw, uq_ncps);
-      if (uq_ii == CvtFail) fail;
+      if (uq_ii == CvtFail) Fail;
       }
-   if (is:null(j)) uq_jj = uq_ncps + 1;
+   if (is:null(*(j))) uq_jj = uq_ncps + 1;
    else {
       C_integer uq_praw;
-      if (!cnv_c_int(&j, &uq_praw)) fail;
+      if (!cnv_c_int(j, &uq_praw)) Fail;
       uq_jj = cvpos(uq_praw, uq_ncps);
-      if (uq_jj == CvtFail) fail;
+      if (uq_jj == CvtFail) Fail;
       }
    if (uq_ii > uq_jj) { word uq_t = uq_ii; uq_ii = uq_jj; uq_jj = uq_t; }
 #enddef
+
+/*
+ * uq_any, uq_many - any() and many() on the tagged string *s: the new
+ *  position, or 0 to fail. *i and *j are the positions as given, cnv_i
+ *  the default for a null *i.
+ */
+UqBodyPart uq_any(dptr c, dptr s, dptr i, dptr j, word cnv_i)
+   {
+   unsigned char *uq_b;
+   word uq_bpos;
+   UqBounds(s, i, j, cnv_i, return 0)
+
+   if (uq_ii == uq_jj)
+      return 0;
+   uq_b = (unsigned char *)StrLoc(*s);
+   uq_bpos = uq_seek_pos(s, uq_ii - 1);
+   if (!UqInCset(uq_b + uq_bpos,
+                 uq_char_width(uq_b + uq_bpos, StrLen(*s) - uq_bpos), *c))
+      return 0;
+   return uq_ii + 1;
+   }
+
+UqBodyPart uq_many(dptr c, dptr s, dptr i, dptr j, word cnv_i)
+   {
+   unsigned char *uq_bytes = (unsigned char *)StrLoc(*s);
+   word uq_blen = StrLen(*s), uq_bpos, start_i;
+   UqBounds(s, i, j, cnv_i, return 0)
+
+   start_i = uq_ii;
+   uq_bpos = uq_seek_pos(s, uq_ii - 1);
+   while (uq_ii < uq_jj) {
+      int uq_w = uq_char_width(uq_bytes + uq_bpos, uq_blen - uq_bpos);
+      if (!UqInCset(uq_bytes + uq_bpos, uq_w, *c))
+         break;
+      uq_bpos += uq_w;
+      uq_ii++;
+      }
+   if (uq_ii == start_i)
+      return 0;
+   uq_seek_note(s, uq_ii - 1, uq_bpos);         /* for the tab() to come */
+   return uq_ii;
+   }
 #endif                                  /* UniconUnicode */
 
 
@@ -112,17 +154,10 @@ function{0,1} any(c,s,i,j)
    body {
 #ifdef UniconUnicode
       if (IsUniQual(s)) {
-         unsigned char *uq_b;
-         word uq_bpos;
-         UqBounds(s, i, j)
-         if (uq_ii == uq_jj)
+         word uq_pos = uq_any(&c, &s, &i, &j, cnv_i);
+         if (uq_pos == 0)
             fail;
-         uq_b = (unsigned char *)StrLoc(s);
-         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
-         if (!UqInCset(uq_b + uq_bpos,
-                       uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos), c))
-            fail;
-         return C_integer uq_ii + 1;
+         return C_integer uq_pos;
          }
 #endif                                  /* UniconUnicode */
       if (cnv_i == cnv_j)
@@ -171,7 +206,7 @@ function{*} bal(c1,c2,c3,s,i,j)
          unsigned char *uq_b;
          word uq_bpos;
          int uq_w;
-         UqBounds(s, i, j)
+         UqBounds(&s, &i, &j, cnv_i, fail)
          uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          cnt = 0;
          while (uq_ii < uq_jj) {
@@ -257,8 +292,8 @@ function{*} find(s1,s2,i,j)
 #ifdef UniconUnicode
       if (IsUniQual(s2)) {
          word uq_bpos, uq_bend;
-         unsigned char *uq_bytes;
-         UqBounds(s2, i, j)
+         unsigned char *uq_bytes, uq_first;
+         UqBounds(&s2, &i, &j, cnv_i, fail)
 
          uq_bytes = (unsigned char *)StrLoc(s2);
          uq_bpos = uq_seek_pos(&s2, uq_ii - 1);
@@ -267,12 +302,15 @@ function{*} find(s1,s2,i,j)
          /*
           * Test each character boundary up to and including j, so an
           * empty s1 is found at j too. A match must also end on a
-          * boundary, not inside a multi-byte character.
+          * boundary, not inside a multi-byte character. Most positions
+          * are ruled out by the first byte of s1 alone.
           */
+         uq_first = s1_len > 0 ? *(unsigned char *)StrLoc(s1) : 0;
          for (;;) {
             /* refetch: a collection during suspend can move s2 */
             uq_bytes = (unsigned char *)StrLoc(s2);
             if (uq_bpos + s1_len <= uq_bend &&
+                (s1_len == 0 || uq_bytes[uq_bpos] == uq_first) &&
                 memcmp(StrLoc(s1), uq_bytes + uq_bpos, s1_len) == 0 &&
                 uq_span(uq_bytes, StrLen(s2), uq_bpos,
                         uq_bpos + s1_len) >= 0)
@@ -329,36 +367,17 @@ function{0,1} many(c,s,i,j)
 
       /*
        * Unicode: str_anal (above) computed cnv_i/cnv_j using
-       * StrLen(s) -- byte semantics. str_anal is an RTT-native
-       * construct (not something in this file to edit directly), so
-       * rather than touch it, a tagged s recomputes its own
-       * codepoint-based bounds here from the original i/j parameters,
-       * discarding str_anal's byte-based cnv_i/cnv_j, then walks
-       * codepoint-by-codepoint via uq_count/uq_seek_pos (fstr.r) and
-       * uq_char_width (rmacros.h) instead of raw byte indexing. Each
-       * character is tested by codepoint (UqInCset): 0-255 in the
-       * cset's bitmap, above that in its ranges.
+       * StrLen(s) -- byte semantics. For a tagged s, uq_many()
+       * computes codepoint bounds from the original i/j parameters and
+       * walks by character, testing each by codepoint (UqInCset):
+       * 0-255 in the cset's bitmap, above that in its ranges.
        */
 #ifdef UniconUnicode
       if (IsUniQual(s)) {
-         unsigned char *uq_bytes = (unsigned char *)StrLoc(s);
-         word uq_blen = StrLen(s);
-         word uq_bpos;
-         UqBounds(s, i, j)
-
-         start_i = uq_ii;
-         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
-         while (uq_ii < uq_jj) {
-            int uq_w = uq_char_width(uq_bytes + uq_bpos, uq_blen - uq_bpos);
-            if (!UqInCset(uq_bytes + uq_bpos, uq_w, c))
-               break;
-            uq_bpos += uq_w;
-            uq_ii++;
-            }
-         if (uq_ii == start_i)
+         word uq_pos = uq_many(&c, &s, &i, &j, cnv_i);
+         if (uq_pos == 0)
             fail;
-         uq_seek_note(&s, uq_ii - 1, uq_bpos);
-         return C_integer uq_ii;
+         return C_integer uq_pos;
          }
 #endif                                  /* UniconUnicode */
 
@@ -406,7 +425,7 @@ function{0,1} match(s1,s2,i,j)
       if (IsUniQual(s2)) {
          word uq_bstart, uq_bend, uq_s1cp;
          unsigned char *uq_bytes;
-         UqBounds(s2, i, j)
+         UqBounds(&s2, &i, &j, cnv_i, fail)
 
          uq_bytes = (unsigned char *)StrLoc(s2);
          uq_bstart = uq_seek_pos(&s2, uq_ii - 1);
@@ -469,7 +488,7 @@ function{*} upto(c,s,i,j)
          unsigned char *uq_b;
          word uq_bpos;
          int uq_w;
-         UqBounds(s, i, j)
+         UqBounds(&s, &i, &j, cnv_i, fail)
          uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          while (uq_ii < uq_jj) {
             uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */

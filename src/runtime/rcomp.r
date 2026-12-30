@@ -118,7 +118,7 @@ int anycmpBase(dptr dp1,dptr dp2,int sortType)
 
       case T_Cset:
 #ifdef UniconUnicode
-         if (BlkD(*dp1,Cset)->nranges || BlkD(*dp2,Cset)->nranges)
+         if (CsRanges(BlkD(*dp1,Cset)) || CsRanges(BlkD(*dp2,Cset)))
             return cs_cmp(BlkD(*dp1,Cset), BlkD(*dp2,Cset));
 #endif                                  /* UniconUnicode */
          return csetcmp((unsigned int *)BlkD(*dp1,Cset)->bits,

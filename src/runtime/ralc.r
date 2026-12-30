@@ -594,15 +594,16 @@ struct b_cset *f()
    register int i;
    CURTSTATE();
 
+#ifdef UniconUnicode
+   EVVal(CsetBlkSize(0), e_cset);
+   AlcBlk(blk, b_cset, T_Cset, CsetBlkSize(0));
+   blk->blksize = CsetBlkSize(0);
+   blk->tag = 0;
+#else                                   /* UniconUnicode */
    EVVal(sizeof (struct b_cset), e_cset);
    AlcFixBlk(blk, b_cset, T_Cset)
-   blk->size = -1;              /* flag size as not yet computed */
-#ifdef UniconUnicode
-   blk->blksize = sizeof(struct b_cset);
-   blk->tag = 0;
-   blk->nranges = 0;
-   blk->range[0].from = blk->range[0].to = 0;
 #endif                                  /* UniconUnicode */
+   blk->size = -1;              /* flag size as not yet computed */
 
    /*
     * Zero the bit array.
@@ -622,8 +623,8 @@ alccset_macro(alccset,0)
 #ifdef UniconUnicode
 #begdef alccset_n_macro(f, e_cset)
 /*
- * alccset_n - allocate a cset with room for n codepoint ranges. The
- * bitmap and the ranges are zero, nranges is 0 and the tag is clear.
+ * alccset_n - allocate a cset with n codepoint ranges. The
+ * bitmap and the ranges are zero and the tag is clear.
  */
 
 struct b_cset *f(word n)
@@ -641,8 +642,7 @@ struct b_cset *f(word n)
    for (i = 0; i < CsetSize; i++)
       blk->bits[i] = 0;
    blk->tag = 0;
-   blk->nranges = 0;
-   for (i = 0; i < (n > 1 ? n : 1); i++)
+   for (i = 0; i < n; i++)
       blk->range[i].from = blk->range[i].to = 0;
    return blk;
    }

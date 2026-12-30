@@ -5,7 +5,7 @@ include $(srcdir)/../Makedefs
 
 CON=$(shell $(UC) -features | grep -o "multiple programs")
 EVM=$(shell $(UC) -features | grep -o "event monitoring")
-MTTST=level load loaderr loadglobal loadgc loadgc2 loadgc3 loadfield source evself evmon evexit evconv evmore evgen errexit
+MTTST=level load loaderr loadglobal loadgc loadgc2 loadgc3 loadcache loadfield source evself evmon evexit evconv evmore evgen errexit
 
 # evmon needs event monitoring as well
 ifneq ($(EVM),event monitoring)
@@ -58,6 +58,12 @@ loadgc3_tp : loadgc3_tp.icn
 	@rm -f loadgc3_tp
 	@$(UC) $(UFLAGS) $<
 
+loadcache : loadcache_tp
+
+loadcache_tp : loadcache_tp.icn
+	@rm -f loadcache_tp
+	@$(UC) $(UFLAGS) $<
+
 # Small regions, for collections during load().
 loadgc2: TEST_ENV := BLKSIZE=20000 STRSIZE=20000
 
@@ -107,8 +113,8 @@ clean :  pure
 include $(srcdir)/../Makefile.test
 
 Pure :
-	rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp errexit errexit_tp loadfield loadfield_tp loadgc2 loadgc2_tp loadgc2.tmp loadgc3 loadgc3_tp loadgc3.tmp *.out load local/*.out
+	rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp errexit errexit_tp loadfield loadfield_tp loadgc2 loadgc2_tp loadgc2.tmp loadgc3 loadgc3_tp loadgc3.tmp loadcache loadcache_tp *.out load local/*.out
 # still clean if no multiple programs
 
 pure :
-	@rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp errexit errexit_tp loadfield loadfield_tp loadgc2 loadgc2_tp loadgc2.tmp loadgc3 loadgc3_tp loadgc3.tmp *.out load local/*.out
+	@rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp errexit errexit_tp loadfield loadfield_tp loadgc2 loadgc2_tp loadgc2.tmp loadgc3 loadgc3_tp loadgc3.tmp loadcache loadcache_tp *.out load local/*.out

@@ -423,12 +423,12 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                ly = *VarLoc(ly);
 #enddef
 
-#begdef SlowBinOp()
-            Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
+#begdef SlowBinOp(e, efail, eret, erem)
+            Setup_Op(2, e, efail, eret, erem);
             HandleOVLD(2);
             DerefArg(1);
             DerefArg(2);
-            Call_Cond(e_ofail);
+            Call_Cond(efail);
 #enddef
 
 #ifdef DescriptorDouble
@@ -506,7 +506,6 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 #endif                                  /* DescriptorDouble */
 
 #begdef FastArith(op, c_op)
-#if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
 #endif                                  /* MultiProgram */
@@ -531,12 +530,9 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
             if (lx.dword == D_Tvtbl)
                goto aug_table_op;
             }
-#endif                                  /* !e_ocall */
-            SlowBinOp();
 #enddef
 
 #begdef FastComp(c_op)
-#if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
 #endif                                  /* MultiProgram */
@@ -552,8 +548,6 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                }
             FastRealComp(c_op)
             }
-#endif                                  /* !e_ocall */
-            SlowBinOp();
 #enddef
 
 /*
@@ -563,7 +557,6 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
  *  MinLong % -1 is undefined in C.
  */
 #begdef FastDiv()
-#if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
 #endif                                  /* MultiProgram */
@@ -582,12 +575,9 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
             if (lx.dword == D_Tvtbl)
                goto aug_table_op;
             }
-#endif                                  /* !e_ocall */
-            SlowBinOp();
 #enddef
 
 #begdef FastMod()
-#if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
 #endif                                  /* MultiProgram */
@@ -626,8 +616,6 @@ aug_table_op:
                   }
                }
             }
-#endif                                  /* !e_ocall */
-            SlowBinOp();
 #enddef
 
 
@@ -1201,7 +1189,6 @@ L_Invoke:
  *  have, and the methods of a superclass.
  */
 #begdef FastField(method_only)
-#if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
 #endif                                  /* MultiProgram */
@@ -1252,7 +1239,6 @@ L_Invoke:
                   }
                }
             }
-#endif                                  /* !e_ocall */
 #enddef
 
 /*
@@ -2947,58 +2933,69 @@ L_astatic:
          case Op_Plus:          /* e1 + e2 */
 #if !e_ocall
             NumericForms(Plus, IntArith(add), RealForm(Plus, RealArith(+)), 1)
-#endif                                  /* !e_ocall */
             FastArith(add, +)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Minus:         /* e1 - e2 */
 #if !e_ocall
             NumericForms(Minus, IntArith(sub), RealForm(Minus, RealArith(-)), 1)
-#endif                                  /* !e_ocall */
             FastArith(sub, -)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Mult:          /* e1 * e2 */
 #if !e_ocall
             NumericForms(Mult, IntArith(mul), RealForm(Mult, RealArith(*)), 1)
-#endif                                  /* !e_ocall */
             FastArith(mul, *)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Div:           /* e1 / e2 */
 #if !e_ocall
             NumericForms(Div, IntDiv(), RealForm(Div, RealDiv()), 1)
-#endif                                  /* !e_ocall */
             FastDiv()
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Mod:           /* e1 % e2 */
 #if !e_ocall
             NumericForms(Mod, IntMod(), , 1)
-#endif                                  /* !e_ocall */
             FastMod()
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numeq:         /* e1 = e2 */
 #if !e_ocall
             NumericForms(Numeq, IntComp(==), RealForm(Numeq, RealComp(==)), 0)
-#endif                                  /* !e_ocall */
             FastComp(==)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numne:         /* e1 ~= e2 */
 #if !e_ocall
             NumericForms(Numne, IntComp(!=), RealForm(Numne, RealComp(!=)), 0)
-#endif                                  /* !e_ocall */
             FastComp(!=)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numlt:         /* e1 < e2 */
 #if !e_ocall
             NumericForms(Numlt, IntComp(<), RealForm(Numlt, RealComp(<)), 0)
-#endif                                  /* !e_ocall */
             FastComp(<)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numle:         /* e1 <= e2 */
 #if !e_ocall
             NumericForms(Numle, IntComp(<=), RealForm(Numle, RealComp(<=)), 0)
-#endif                                  /* !e_ocall */
             FastComp(<=)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numgt:         /* e1 > e2 */
 #if !e_ocall
             NumericForms(Numgt, IntComp(>), RealForm(Numgt, RealComp(>)), 0)
-#endif                                  /* !e_ocall */
             FastComp(>)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
          case Op_Numge:         /* e1 >= e2 */
 #if !e_ocall
             NumericForms(Numge, IntComp(>=), RealForm(Numge, RealComp(>=)), 0)
-#endif                                  /* !e_ocall */
             FastComp(>=)
+#endif                                  /* !e_ocall */
+            SlowBinOp(e_ocall, e_ofail, e_oret, e_orem);
 
          case Op_Rcv:           /* e1 <@ e2 */
          case Op_RcvBk:         /* e1 <<@ e2 */
@@ -4131,7 +4128,9 @@ Pfail_uw:
             break;
 
          case Op_Field:         /* e1.e2 */
+#if !e_ocall
             FastField(0)
+#endif                                  /* !e_ocall */
             PushVal(D_Integer);
             PushVal(GetWord);
             Setup_Arg(2);
@@ -4144,7 +4143,9 @@ EntInterp_sp;
             goto C_rtn_term;
 
          case Op_Vfield:        /* e1.e2 not invoked */
+#if !e_ocall
             FastField(1)
+#endif                                  /* !e_ocall */
             PushVal(D_Integer);
             PushVal(GetWord);
             Setup_Arg(2);

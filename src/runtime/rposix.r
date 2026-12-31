@@ -490,61 +490,31 @@ static int newmode(char *mode, int oldmode)
     * A little extra hook: if there's a leading -ldcb|s i.e. it came
     * directly from stat(), then we allow that.
     */
-   do {
-      char allperms[10];
-      int cmode;
-      int highbits = 0;
-      int mlen;
+   {
+      static const char allperms[] = "rwxrwxrwx";
+      int bits = 0, high = 0, mlen = strlen(mode);
 
-      mlen = strlen(mode);
-      if (mlen != 9 && (mlen != 10 || !strchr("-ldcb|s", mode[0])))
-         break;
-
-      if (mlen == 10)
-         /* We know there's a leading char we're not interested in */
-         mode++;
-
-      strcpy(allperms, "rwxrwxrwx");
-
-      if (mode[2] == 's' || mode[2] == 'S') {
-          highbits |= 1;
-          if (mode[2] == 's')
-              mode[2] = 'x';
-          else
-              mode[2] = '-';
-      }
-      highbits <<= 1;
-      if (mode[5] == 's' || mode[5] == 'S') {
-          highbits |= 1;
-          if (mode[5] == 's')
-              mode[5] = 'x';
-          else
-              mode[5] = '-';
-      }
-      highbits <<= 1;
-      if (mode[8] == 't' || mode[8] == 'T') {
-          highbits |= 1;
-          if (mode[8] == 't')
-              mode[8] = 'x';
-          else
-              mode[8] = '-';
-      }
-
-      cmode = 0;
-      for(i = 0; i < 9; i++) {
-         cmode = cmode << 1;
-         if (mode[i] == '-') {
-            cmode |= 1;
-         } else if (mode[i] != allperms[i]) {
-            cmode = -1;
-            break;
+      if (mlen == 9 || (mlen == 10 && strchr("-ldcb|s", mode[0]))) {
+         q = mode + (mlen - 9);
+         for (i = 0; i < 9; i++) {
+            bits <<= 1;
+            if (q[i] == allperms[i])
+               bits |= 1;
+            else if (q[i] == '-')
+               continue;
+            else if (i % 3 == 2 && strchr(i == 8 ? "tT" : "sS", q[i])) {
+               /* setuid, setgid or sticky; in lower case, with execute */
+               high |= 04000 >> (i / 3);
+               if (q[i] == 's' || q[i] == 't')
+                  bits |= 1;
+               }
+            else
+               break;
+            }
+         if (i == 9)
+            return high | bits;
          }
       }
-      if (cmode < 0)
-         break;
-      cmode |= highbits << 9;
-      return cmode;
-   } while(0);
 
    while ((q = strchr(fields, *p))) {
       if (!*p)

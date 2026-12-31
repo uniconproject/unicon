@@ -1,0 +1,35 @@
+#
+# chmod() and mkdir() with all the permissions in one string, as in
+# rwxr-xr-x or the mode field of stat().
+#
+procedure main()
+   local s, t
+
+   close(open("modestr.tmp", "w"))
+   every s := "rw-r-----" | "rwxr-xr-x" | "-rw-rw-r--" | "rwsr-x--x" |
+              "rwSr--r--" | "r--------" | "rw-r--r--" do {
+      t := reverse(reverse(s))
+      chmod("modestr.tmp", t) | write("chmod ", s, ": ", &errortext)
+      write(s, " ", stat("modestr.tmp").mode)
+      if s ~== t then write("the string is now ", t)
+      }
+
+   # the mode of one file for another
+   close(open("modestr2.tmp", "w"))
+   chmod("modestr2.tmp", 8r640)
+   chmod("modestr.tmp", stat("modestr2.tmp").mode)
+   write("copied ", stat("modestr.tmp").mode)
+   every remove("modestr.tmp" | "modestr2.tmp")
+
+   umask(0)
+   every s := "rwxr-x---" | "rwx------" do {
+      mkdir("modestr.dir", s) | write("mkdir ", s, ": ", &errortext)
+      write(s, " ", stat("modestr.dir").mode)
+      rmdir("modestr.dir")
+      }
+
+   # neither all the permissions nor a change to them
+   &error := 1
+   chmod(".", "rwxr-xr-y")
+   write("error ", &errornumber)
+end

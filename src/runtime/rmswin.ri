@@ -3086,6 +3086,40 @@ XPoint *pp;
    return Failed;
    }
 
+int query_keys(wbp w, int *codes, int max)
+   {
+   static struct { int vk, sym; } named[] = {
+      {VK_SHIFT, 0xFFE1}, {VK_CONTROL, 0xFFE3}, {VK_MENU, 0xFFE9},
+      {VK_LEFT, 0xFF51}, {VK_UP, 0xFF52}, {VK_RIGHT, 0xFF53},
+      {VK_DOWN, 0xFF54}, {VK_PRIOR, 0xFF55}, {VK_NEXT, 0xFF56},
+      {VK_END, 0xFF57}, {VK_HOME, 0xFF50}, {VK_INSERT, 0xFF63},
+      {VK_DELETE, 0xFFFF}
+      };
+   wsp ws = w->window;
+   HWND f = GetFocus();
+   int vk, i, c, n = 0;
+
+   while (ws->parent)
+      ws = ws->parent->window;
+   if (ws->win == NULL || f == NULL || (f != ws->win && !IsChild(ws->win, f)))
+      return 0;
+   /* from 160 on are the left and the right Shift, Control and Alt */
+   for (vk = 8; vk < 256 && n < max; vk++) {
+      if ((vk >= 160 && vk <= 165) || !(GetAsyncKeyState(vk) & 0x8000))
+         continue;
+      for (i = 0; i < 13 && named[i].vk != vk; i++)
+         ;
+      if (i < 13)
+         c = named[i].sym;
+      else if (vk >= VK_F1 && vk <= VK_F12)
+         c = 0xFFBE + vk - VK_F1;
+      else                              /* the character without Shift */
+         c = (int)(MapVirtualKey(vk, 2) & 0x7FFF);
+      if (c != 0) codes[n++] = c;
+      }
+   return n;
+   }
+
 int query_rootpointer(pp)
 XPoint *pp;
    {

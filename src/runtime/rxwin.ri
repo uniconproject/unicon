@@ -4911,6 +4911,16 @@ int query_pointer(wbp w, XPoint *pp)
    return Succeeded;
    }
 
+int query_keys(wbp w, int *codes, int max)
+   {
+   wsp ws = w->window;
+
+   while (ws->parent)
+      ws = ws->parent->window;
+   if (ws->win == (Window) NULL) return 0;
+   return xkeys_down(ws->display->display, ws->win, codes, max);
+   }
+
 int query_rootpointer(XPoint *pp)
    {
    Display *theDisplay;

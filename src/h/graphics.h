@@ -360,6 +360,8 @@ struct u3d_shadowparams {
 #define EQ_FINGER_SHIFT 19
 #define EQ_FINGER_MASK  0xFF
 
+#define MAXKEYSDOWN 64                  /* that KeyPressed() tells of */
+
 #define EVQUESUB(w,i) *evquesub(w,i)
 #define EQUEUELEN 256
 

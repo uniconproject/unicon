@@ -1277,6 +1277,107 @@ int touch_list(wbp w, dptr d)
    }
 
 /*
+ * The names of keys that type no character of their own, by the codes that
+ * query_keys() gives.  Every other key is named by its character without
+ * modifiers.
+ */
+static struct { int kc; char *name; } keynames[] = {
+   {' ', "space"}, {'\r', "enter"}, {'\n', "enter"}, {'\t', "tab"},
+   {'\b', "backspace"}, {27, "escape"}, {127, "delete"},
+   {0xFFFF, "delete"}, {0xFF9F, "delete"}, {0xFF1B, "escape"},
+   {0xFF08, "backspace"}, {0xFF09, "tab"}, {0xFE20, "tab"},
+   {0xFF0D, "enter"}, {0xFF8D, "enter"},
+   {0xFF50, "home"}, {0xFF95, "home"}, {0xFF51, "left"}, {0xFF96, "left"},
+   {0xFF52, "up"}, {0xFF97, "up"}, {0xFF53, "right"}, {0xFF98, "right"},
+   {0xFF54, "down"}, {0xFF99, "down"}, {0xFF55, "pageup"},
+   {0xFF9A, "pageup"}, {0xFF56, "pagedown"}, {0xFF9B, "pagedown"},
+   {0xFF57, "end"}, {0xFF9C, "end"}, {0xFF63, "insert"},
+   {0xFF9E, "insert"}, {0xFFE1, "shift"}, {0xFFE2, "shift"},
+   {0xFFE3, "control"}, {0xFFE4, "control"}, {0xFFE7, "meta"},
+   {0xFFE8, "meta"}, {0xFFE9, "meta"}, {0xFFEA, "meta"},
+   {0xFFBE, "f1"}, {0xFFBF, "f2"}, {0xFFC0, "f3"}, {0xFFC1, "f4"},
+   {0xFFC2, "f5"}, {0xFFC3, "f6"}, {0xFFC4, "f7"}, {0xFFC5, "f8"},
+   {0xFFC6, "f9"}, {0xFFC7, "f10"}, {0xFFC8, "f11"}, {0xFFC9, "f12"},
+   };
+
+#define NKEYNAMES ((int)(sizeof(keynames) / sizeof(keynames[0])))
+
+static int key_named(int kc)
+   {
+   int i;
+
+   for (i = 0; i < NKEYNAMES && keynames[i].kc != kc; i++)
+      ;
+   return i;
+   }
+
+/* make *d the name of the key with this code */
+void key_name(int kc, dptr d)
+   {
+   int i = key_named(kc);
+
+   if (i < NKEYNAMES) {
+      StrLoc(*d) = keynames[i].name;
+      SetStrLen(*d, strlen(keynames[i].name));
+      }
+   else
+      charkey(kc, d);
+   }
+
+/*
+ * Make *k, a string, the name that key_name() gives for that key.  Returns 0
+ * if no key can have it: a name that is not in the table, or more than one
+ * character.
+ */
+int key_canonical(dptr k)
+   {
+   char *s = StrLoc(*k);
+   word n = StrLen(*k);
+   int i;
+
+   if (n == 1) {
+      i = *s & 0xFF;
+      key_name((i >= 'A' && i <= 'Z') ? i + 32 : i, k);
+      return 1;
+      }
+   for (i = 0; i < NKEYNAMES; i++)
+      if (n == (word)strlen(keynames[i].name) &&
+          !strncasecmp(s, keynames[i].name, n)) {
+         StrLoc(*k) = keynames[i].name;
+         return 1;
+         }
+   for (i = 1; i < n && (s[i] & 0xC0) == 0x80; i++)
+      ;
+   return n > 1 && n <= 4 && i == n && (s[0] & 0xC0) == 0xC0;
+   }
+
+/*
+ * The codes of the keys that are held down in window w now, each name once.
+ */
+int keys_down(wbp w, int *codes, int max)
+   {
+   int i, j, k, m, n = query_keys(w, codes, max);
+
+   for (i = m = 0; i < n; i++) {
+      if (codes[i] >= 'A' && codes[i] <= 'Z') codes[i] += 32;
+      k = key_named(codes[i]);
+      if (k == NKEYNAMES && codes[i] >= 0xFE00 && codes[i] <= 0xFFFF)
+         continue;                      /* a key such as Num Lock */
+      /* the first code of that name, for one of two Shift keys */
+      if (k < NKEYNAMES)
+         for (j = 0; j < k; j++)
+            if (!strcmp(keynames[j].name, keynames[k].name)) {
+               codes[i] = keynames[j].kc;
+               break;
+               }
+      for (j = 0; j < m && codes[j] != codes[i]; j++)
+         ;
+      if (j == m) codes[m++] = codes[i];
+      }
+   return m;
+   }
+
+/*
  * Enqueue an event, encoding time interval and key state with x and y values.
  */
 void qevent( wsp ws,         /* canvas */

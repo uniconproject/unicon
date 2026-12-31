@@ -4476,6 +4476,13 @@ int query_pointer(wbp w, XPoint *pp)
    return Succeeded;
    }
 
+int query_keys(wbp w, int *codes, int max)
+   {
+   struct usdlwin *win = sdl_topwin(w->window);
+
+   return (win == NULL) ? 0 : usdl_keys(win, codes, max);
+   }
+
 int query_rootpointer(XPoint *pp)
    {
    int x, y;

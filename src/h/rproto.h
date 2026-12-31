@@ -618,6 +618,9 @@ int checkOpenConsole( FILE *w, char *s );
    void touch_pinch     (wsp ws, struct touchinfo *ti, uword t, long f);
    void touch_free      (wsp ws);
    int  touch_list      (wbp w, dptr d);
+   int  key_canonical   (dptr k);
+   void key_name        (int c, dptr d);
+   int  keys_down       (wbp w, int *codes, int max);
    int  touch_last      (struct touchinfo *ti, dptr made, dptr d);
    double touch_ppmm    (wsp ws);
    int  evq_get         (wsp ws, dptr d, struct touchinfo *ti);
@@ -727,6 +730,7 @@ int checkOpenConsole( FILE *w, char *s );
       void wflush       (wbp w);
 #endif
 
+   int  query_keys      (wbp w, int *codes, int max);
    int  query_pointer   (wbp w, XPoint *pp);
    int  query_rootpointer (XPoint *pp);
    int  raiseWindow     (wbp w);
@@ -812,6 +816,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      makeIcon                (wbp w, int x, int y);
       int       translate_key_event     (XKeyEvent *k1, char *s, KeySym *k2);
       int       keysym_char     (KeySym k);
+      int       xkeys_down      (Display *d, Window w, int *codes, int max);
       int       handle_misc             (wdp display, wbp w);
       int       wait_destroyed          (wsp ws);
       wdp       alc_display             (char *s);

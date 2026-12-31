@@ -3049,6 +3049,56 @@ void usdl_global_pointer(int *x, int *y)
    UNLOCK();
 }
 
+/*
+ * What is held down now while win has the keyboard focus: a character
+ * without modifiers, or an X11 keysym for a key that types none.
+ */
+static int keys_l(struct usdlwin *win, int *codes, int max)
+{
+   SDL_Window *f = SDL_GetKeyboardFocus();
+   const bool *st;
+   SDL_Keycode k;
+   int sc, count, n = 0, c, num = (SDL_GetModState() & SDL_KMOD_NUM) != 0;
+
+   if (f == NULL || lookup(SDL_GetWindowID(f)) != win) return 0;
+   st = SDL_GetKeyboardState(&count);
+   for (sc = 0; sc < count && n < max; sc++) {
+      if (!st[sc]) continue;
+      k = SDL_GetKeyFromScancode((SDL_Scancode)sc, SDL_KMOD_NONE, false);
+      switch (k) {
+         case SDLK_LSHIFT: case SDLK_RSHIFT: c = 0xFFE1; break;
+         case SDLK_LCTRL: case SDLK_RCTRL:   c = 0xFFE3; break;
+         case SDLK_LALT: case SDLK_RALT:
+         case SDLK_LGUI: case SDLK_RGUI:     c = 0xFFE9; break;
+         case SDLK_KP_ENTER:                 c = '\r'; break;
+         case SDLK_KP_PERIOD:                c = num ? '.' : 0xFF9F; break;
+         case SDLK_KP_DIVIDE:                c = '/'; break;
+         case SDLK_KP_MULTIPLY:              c = '*'; break;
+         case SDLK_KP_MINUS:                 c = '-'; break;
+         case SDLK_KP_PLUS:                  c = '+'; break;
+         default:
+            if ((c = keysym_of(k, 0, num)) != 0) break;
+            if (k >= SDLK_KP_1 && k <= SDLK_KP_9)
+               c = '1' + (int)(k - SDLK_KP_1);
+            else if (k == SDLK_KP_0)
+               c = '0';
+            else if (k > 0 && k <= 0x10FFFF)
+               c = (int)k;
+         }
+      if (c != 0) codes[n++] = c;
+      }
+   return n;
+}
+
+int usdl_keys(struct usdlwin *win, int *codes, int max)
+{
+   int r;
+   LOCK();
+   r = is_open(win) ? keys_l(win, codes, max) : 0;
+   UNLOCK();
+   return r;
+}
+
 char *usdl_get_clipboard(int utf8)
 {
    char *r;

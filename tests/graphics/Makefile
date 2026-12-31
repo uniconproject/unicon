@@ -45,8 +45,9 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
-# Event(w, t) timing out, and &touch with events put on the queue
-EVTESTS = evtimeout touchq
+# Event(w, t) timing out, &touch with events put on the queue, and the
+# names of keys
+EVTESTS = evtimeout touchq keypressed
 
 # finger events put on SDL's queue through the foreign function interface
 ifneq ($(findstring ;foreign function interface;,$(UCFEAT)),)
@@ -86,9 +87,9 @@ ifneq ($(XVFB),)
 # closewin asks every window on the screen to close, so not on a desktop,
 # where clippeer could meet a clipboard manager
 GFXTESTS += closewin clippeer
-# keyfocus types and moves the focus with xdotool, where there is one
+# these type and move the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)
-KEYTESTS = keyfocus
+KEYTESTS = keyfocus keysdown
 # keylayout changes the keyboard layout too
 ifneq ($(shell command -v setxkbmap 2>/dev/null),)
 KEYTESTS += keylayout

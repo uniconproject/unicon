@@ -129,6 +129,7 @@ void usdl_set_cursor(struct usdlwin *win, int shape);
 void usdl_warp_pointer(struct usdlwin *win, int x, int y);
 int  usdl_pointer(struct usdlwin *win, int *x, int *y);
 void usdl_global_pointer(int *x, int *y);
+int  usdl_keys(struct usdlwin *win, int *codes, int max);
 char *usdl_get_clipboard(int utf8);
 int  usdl_set_clipboard(char *s, int len, int utf8);
 

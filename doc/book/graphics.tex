@@ -554,17 +554,21 @@ WAttrib("linewidth=" {\textbar}{\textbar} integer({\textbackslash}\&touch.size {
 }
 
 \noindent
-\index{Touches}Events tell what happened. A program that
+\index{Touches}\index{KeyPressed}Events tell what happened. A program that
 draws continuously, such as a game, asks at every picture what is down at
 that time. \texttt{Touches(w)} generates a record like \texttt{\&touch} for
-each finger that is down in the window:
+each finger that is down in the window, and \texttt{KeyPressed(w, k)}
+succeeds if the key \texttt{k} is held down:
 
 \iconcode{
-every t := Touches(w) do FillCircle(w, t.x, t.y, 40)
+every t := Touches(w) do FillCircle(w, t.x, t.y, 40)\\
+if KeyPressed(w, "a" {\textbar} "left") then turn(-1)
 }
 
 \noindent
-It takes no event off the queue.
+Neither takes an event off the queue. What has to happen once for each
+press belongs to an event, since a key that is pressed and let go between
+two calls is not seen.
 
 \index{gesture}\index{tap}\index{swipe}\index{pinch}A \texttt{"g"} in
 the inputmask requests gestures, as events of their own:

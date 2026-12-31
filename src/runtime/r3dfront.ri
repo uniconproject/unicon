@@ -2441,17 +2441,76 @@ static int u3d_casts(int n)
 static void u3d_eyeview(wbp w, double *m);
 
 /*
+ * u3d_lightaxes(l, s, t) - two directions s and t across the light that
+ * comes from the direction l, for the sides of its map.  They depend on l
+ * alone and turn as smoothly as it does, but for light from right below.
+ */
+static void u3d_lightaxes(double *l, double *s, double *t)
+{
+   double a = 1.0 + l[1];
+
+   if (a < 1e-9) {
+      s[0] = 1.0; s[1] = s[2] = 0.0;
+      t[2] = -1.0; t[0] = t[1] = 0.0;
+      return;
+      }
+   s[0] = 1.0 - l[0] * l[0] / a;
+   s[1] = -l[0];
+   s[2] = t[0] = -l[0] * l[2] / a;
+   t[1] = -l[2];
+   t[2] = 1.0 - l[2] * l[2] / a;
+}
+
+/*
+ * u3d_seen(m, p, w, q) - q is where the eye with the view matrix m sees the
+ * place p of the scene if w is 1, and with 0 where it sees that direction.
+ */
+static void u3d_seen(double *m, double *p, double w, double *q)
+{
+   int i;
+   for (i = 0; i < 3; i++)
+      q[i] = m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i] * w;
+}
+
+/*
+ * u3d_covered(room) - whether shadow maps around st->shadowc, shadowr to
+ * each side, take in what the last walk drew, and room more for each unit
+ * of its radius.
+ */
+static int u3d_covered(double room)
+{
+   struct u3d_state *st = u3d_cur;
+   double d = 0.0, h = 0.0, f;
+   int i;
+
+   for (i = 0; i < 3; i++) {
+      f = (st->lastmin[i] + st->lastmax[i]) / 2.0 - st->shadowc[i];
+      d += f * f;
+      f = (st->lastmax[i] - st->lastmin[i]) / 2.0;
+      h += f * f;
+      }
+   return sqrt(d) + sqrt(h) * (1.0 + room) <= st->shadowr;
+}
+
+/*
  * u3d_lightview() - work out the lights' views for the shadow maps made
  * for st->shadowmap, one for each light that casts shadows.  Returns how
  * many there are: none if no light casts them, or if nothing is known
  * of what will be drawn.
+ *
+ * The texels of a map lie still in the scene while only the eye moves, or
+ * the edges of shadows, which follow them, would be seen to shake.  So the
+ * sides of a map go by the light's direction in the scene, a sun's map moves
+ * by whole texels, and what the maps take in stays as it was while that will
+ * do.
  */
 static int u3d_lightview(wbp w)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_shadowparams *sh = &st->shadowmap;
-   double l[3], c[3], e[3], up[3], o[16], b[16], r, f, *lp;
-   int i, k, n, nl = sh->nlights, lights[U3D_MAXSHADOWS];
+   double l[3], c[3], e[3], up[3], o[16], b[16], view[16], r, f, *lp;
+   double mid[3], from[3], side[2][3];  /* in the scene */
+   int i, j, k, n, nl = sh->nlights, lights[U3D_MAXSHADOWS];
 
    memcpy(lights, sh->light, sizeof(lights));
    if (nl == 0)                         /* the first one that can */
@@ -2460,10 +2519,9 @@ static int u3d_lightview(wbp w)
             lights[nl++] = i;
 
    if (sh->size > 0.0) {                /* around where the eye looks */
-      double dx = w->window->eyedirx - w->window->eyeposx, dy = w->window->eyediry - w->window->eyeposy,
-             dz = w->window->eyedirz - w->window->eyeposz;
-      c[0] = c[1] = 0.0;
-      c[2] = -sqrt(dx * dx + dy * dy + dz * dz);
+      mid[0] = w->window->eyedirx;
+      mid[1] = w->window->eyediry;
+      mid[2] = w->window->eyedirz;
       r = sh->size;
       }
    else {                               /* around what was drawn */
@@ -2473,21 +2531,22 @@ static int u3d_lightview(wbp w)
          }
       r = 0.0;
       for (i = 0; i < 3; i++) {
-         c[i] = (st->lastmin[i] + st->lastmax[i]) / 2.0;
          f = st->lastmax[i] - st->lastmin[i];
          r += f * f;
          }
       r = sqrt(r) / 2.0 * 1.1;          /* with room for what moves */
       if (r <= 0.0)
          r = 1.0;
-      memcpy(st->shadowc, c, sizeof(st->shadowc));
-      st->shadowr = r;
-      u3d_eyeview(w, o);                /* the middle as the eye sees it */
-      for (i = 0; i < 3; i++)
-         e[i] = o[i] * st->shadowc[0] + o[4 + i] * st->shadowc[1] +
-                o[8 + i] * st->shadowc[2] + o[12 + i];
-      memcpy(c, e, sizeof(e));
+      if (st->shadowr <= 0.0 || !u3d_covered(0.05) ||
+          st->shadowr > 1.2 * r) {
+         for (i = 0; i < 3; i++)
+            st->shadowc[i] = (st->lastmin[i] + st->lastmax[i]) / 2.0;
+         st->shadowr = r;
+         }
+      memcpy(mid, st->shadowc, sizeof(mid));
+      r = st->shadowr;
       }
+   u3d_eyeview(w, view);
 
    st->nmaps = 0;
    for (k = 0; k < nl; k++) {
@@ -2501,15 +2560,30 @@ static int u3d_lightview(wbp w)
       if (lt->pos[3] == 0.0) {
          /* the sun's: from the light toward the middle, across a box of
             side 2r */
-         for (i = 0; i < 3; i++)
+         for (i = 0; i < 3; i++) {
             l[i] = lt->pos[i];
+            from[i] = lt->from ? lt->at[i] :
+                      view[4 * i] * lt->pos[0] + view[4 * i + 1] * lt->pos[1] +
+                      view[4 * i + 2] * lt->pos[2];
+            }
+         u3d_normalize(from);
+         if (lt->from)                  /* exactly */
+            u3d_seen(view, from, 0.0, l);
          u3d_normalize(l);
+         u3d_lightaxes(from, side[0], side[1]);
+         f = 2.0 * r / U3D_SHADOWSIZE;
+         memcpy(e, mid, sizeof(e));
+         for (j = 0; j < 2; j++) {
+            double q = (mid[0] * side[j][0] + mid[1] * side[j][1] +
+                        mid[2] * side[j][2]) / f;
+            q = (floor(q + 0.5) - q) * f;
+            for (i = 0; i < 3; i++)
+               e[i] += q * side[j][i];
+            }
+         u3d_seen(view, e, 1.0, c);
+         u3d_seen(view, side[1], 0.0, up);
          for (i = 0; i < 3; i++)
             e[i] = c[i] + 4.0 * r * l[i];
-         up[0] = up[2] = 0.0; up[1] = 1.0;
-         if (fabs(l[1]) > 0.9) {
-            up[0] = 1.0; up[1] = 0.0;
-            }
          for (i = 0; i < 16; i++)
             o[i] = 0.0;
          o[0] = o[5] = 1.0 / r;
@@ -2527,10 +2601,17 @@ static int u3d_lightview(wbp w)
           */
          double t, nr, fr, half, at[3];
          for (i = 0; i < 3; i++) {
-            e[i] = lt->pos[i];
-            l[i] = lt->spot[i];
+            at[i] = lt->at[i];
+            from[i] = -lt->dir[i];
             }
-         u3d_normalize(l);
+         u3d_normalize(from);
+         u3d_lightaxes(from, side[0], side[1]);
+         u3d_seen(view, side[1], 0.0, up);
+         u3d_seen(view, at, 1.0, e);
+         u3d_seen(view, mid, 1.0, c);
+         u3d_seen(view, from, 0.0, l);
+         for (i = 0; i < 3; i++)
+            l[i] = -l[i];
          t = (c[0] - e[0]) * l[0] + (c[1] - e[1]) * l[1] +
              (c[2] - e[2]) * l[2];
          fr = t + r;
@@ -2546,10 +2627,6 @@ static int u3d_lightview(wbp w)
          u3d_frustum(lp, -half, half, -half, half, nr, fr);
          for (i = 0; i < 3; i++)
             at[i] = e[i] + l[i];
-         up[0] = up[2] = 0.0; up[1] = 1.0;
-         if (fabs(l[1]) > 0.9) {
-            up[0] = 1.0; up[1] = 0.0;
-            }
          u3d_lookat(lp, e, at, up);
          }
 
@@ -6994,20 +7071,10 @@ static void u3d_shadowpass(wbp w)
 static int u3d_shadowfits(void)
 {
    struct u3d_state *st = u3d_cur;
-   double d = 0.0, h = 0.0, f;
-   int i;
 
    if (!st->lastvalid)
       return 1;
-   if (st->shadowr < 0.0)
-      return 0;
-   for (i = 0; i < 3; i++) {
-      f = (st->lastmin[i] + st->lastmax[i]) / 2.0 - st->shadowc[i];
-      d += f * f;
-      f = (st->lastmax[i] - st->lastmin[i]) / 2.0;
-      h += f * f;
-      }
-   return sqrt(d) + sqrt(h) <= st->shadowr;
+   return st->shadowr >= 0.0 && u3d_covered(0.0);
 }
 
 /*

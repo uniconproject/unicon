@@ -1512,6 +1512,10 @@ everything the last redraw drew, kept in scene coordinates so
 that moving the eye does not change it, with a little room for
 what moves, or around the point the eye looks at if ``size`` is
 given; a spot's takes in the part of that box in front of it.
+The edges of shadows lie still on what they fall on while
+``Eye()`` moves and turns in a scene that stays in place, but
+slide a little, by up to a texel, where the eye stays and the
+scene is moved past it.
 Each light that casts shadows adds a walk of the display list
 to every redraw. A large scene, such as a wide
 ground, spreads the map thin, so a ``size`` near the action gives

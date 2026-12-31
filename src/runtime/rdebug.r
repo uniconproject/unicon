@@ -759,6 +759,7 @@ extern struct b_proc *opblks[];
    fprintf(f, "   ");
 
    reset = xargp;
+   lastop = OrdinaryOp(lastop);
 
    switch ((int)lastop) {
 

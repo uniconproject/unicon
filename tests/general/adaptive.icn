@@ -1,0 +1,185 @@
+#
+#  adaptive.icn - operations that the interpreter rewrites for the types
+#  they see: every operation is run again with operands of other types at
+#  the same place in the program.
+#
+record point(x, y)
+global calls
+
+procedure main()
+   numbers()
+   overflow()
+   reals()
+   assigning()
+   strings()
+   calling()
+   conversions()
+   errors()
+end
+
+#  Each of these has one place in the icode for its operator.
+procedure plus(a, b);   return a + b;   end
+procedure minus(a, b);  return a - b;   end
+procedure times(a, b);  return a * b;   end
+procedure over(a, b);   return a / b;   end
+procedure rem(a, b);    return a % b;   end
+procedure eq(a, b);     return a = b;   end
+procedure ne(a, b);     return a ~= b;  end
+procedure lt(a, b);     return a < b;   end
+procedure le(a, b);     return a <= b;  end
+procedure gt(a, b);     return a > b;   end
+procedure ge(a, b);     return a >= b;  end
+procedure leq(a, b);    return a == b;  end
+
+procedure show(label, p, a, b)
+   write(label, " ", image(a), " ", image(b), " -> ", image(p(a, b)) | "fails")
+end
+
+#  Integers, reals and the rest, in every order at one place.
+procedure numbers()
+   local ops, name, i, pairs, p
+   ops := ["+", plus, "-", minus, "*", times, "/", over, "%", rem, "=", eq,
+           "~=", ne, "<", lt, "<=", le, ">", gt, ">=", ge]
+   pairs := [[7, 2], [7, 2], [-7, 2], [7.5, 2.5], [7.5, 2], [7, 2.5], ["7", 2],
+             [7, "2.5"], [2 ^ 70, 3], [3, 2 ^ 70], [2, 7], [2.5, 2.5], [2, 2]]
+   every i := 1 to *ops by 2 do
+      every p := !pairs do
+         show(ops[i], ops[i + 1], p[1], p[2])
+end
+
+#  Results and operands that the forms for integers and for reals leave to the
+#  operator.  Each operator here has run twice with ordinary operands before.
+procedure overflow()
+   local big, small, a, b, p
+   big := 9223372036854775807
+   small := -big - 1
+   every p := [7, 2] | [8, 3] | [big, 1] do { a := p[1]; b := p[2]; write(a + b) }
+   every p := [7, 2] | [8, 3] | [small, 1] do { a := p[1]; b := p[2]; write(a - b) }
+   every p := [7, 2] | [8, 3] | [big, 2] do { a := p[1]; b := p[2]; write(a * b) }
+   every p := [7, 2] | [8, 3] | [small, -1] do { a := p[1]; b := p[2]; write(a / b) }
+   every p := [7, 2] | [8, 3] | [small, -1] do { a := p[1]; b := p[2]; write(a % b) }
+   &error := -1
+   every p := [7, 2] | [8, 3] | [8, 0] do { a := p[1]; b := p[2]; write(a / b | failure()) }
+   every p := [7, 2] | [8, 3] | [8, 0] do { a := p[1]; b := p[2]; write(a % b | failure()) }
+   every p := [1.5, 2.5] | [3.0, 0.5] | [1e308, 1e308] do { a := p[1]; b := p[2]; write(a + b | failure()) }
+   every p := [1.5, 2.5] | [3.0, 0.5] | [-1e308, 1e308] do { a := p[1]; b := p[2]; write(a - b | failure()) }
+   every p := [1.5, 2.5] | [3.0, 0.5] | [1e308, 1e308] do { a := p[1]; b := p[2]; write(a * b | failure()) }
+   every p := [1.5, 2.5] | [3.0, 0.5] | [1e308, 1e-9] do { a := p[1]; b := p[2]; write(a / b | failure()) }
+   every p := [1.5, 2.5] | [3.0, 0.5] | [1.5, 0.0] do { a := p[1]; b := p[2]; write(a / b | failure()) }
+   &error := 0
+end
+
+procedure failure()
+   return "error " || &errornumber
+end
+
+#  Comparisons and the other operators with two reals from the first time on.
+procedure reals()
+   local a, b, p
+   every p := [1.5, 2.5] | [2.5, 2.5] | [2.5, 1.5] | [2, 2.5] | ["2.5", 2] do {
+      a := p[1]; b := p[2]
+      write(a + b, " ", a - b, " ", a * b, " ", a / b, " ", a % b)
+      write(a = b | "no", " ", a ~= b | "no", " ", a < b | "no", " ", a <= b | "no", " ",
+            a > b | "no", " ", a >= b | "no")
+      }
+end
+
+#  A simple variable, an element, a field, a table element, a substring and
+#  a keyword, in turn on the left of one assignment.
+procedure assigning()
+   local s, L, A, r, t, v, x
+   s := "abc"; L := [1, 2, 3]; A := list(3, 0); r := point(1, 2); t := table(0)
+   every x := (1 | "str" | 2.5 | &null | L) do
+      every (v | L[2] | r.y | t["k"]) := x
+   write(type(v), " ", type(L[2]), " ", type(r.y), " ", type(t["k"]))
+   every (v | A[2] | L[3] | s[2] | &pos | t[1]) := 1
+   write(v, " ", A[2], " ", L[3], " ", s, " ", t[1])
+   every A[1 to 3] := (4 | 5.5 | "six")
+   every writes(image(!A), " ")
+   write()
+   every x := 1 to 3 do { v := L[x]; L[x] := r.x; r.x := v }
+   write(image(L[1]), " ", image(L[2]), " ", r.x)
+   t["n"] +:= 1; t["n"] +:= 1.5; t["n"] +:= 1
+   write(t["n"])
+   v := 1; v +:= v +:= 1; write(v)
+end
+
+procedure strings()
+   local p
+   every p := !["abc", "ab", 12, "12", 1.5, "1.5", '12', ""] do {
+      show("==", leq, "abc", p); show("==", leq, p, "12"); show("==", leq, p, p)
+      }
+   p := "hello"
+   every write(p[1 to 5] == ("l" | "o"))
+end
+
+#  What one call runs: functions, procedures, constructors, methods,
+#  integers, strings, co-expressions, with too few and too many arguments.
+procedure zero(); return "zero"; end
+procedure one(a); return image(a); end
+procedure three(a, b, c); return image(a) || image(b) || image(c); end
+procedure many(a, b[]); return image(a) || ":" || *b; end
+procedure gen(a, b); suspend a to b; end
+class counter(n)
+   method step(k); n +:= \k | 1; return n; end
+   method both(k); return step(k) + self.step(); end
+   method level(n); return if n = 0 then &level else self.level(n - 1); end
+initially
+   /n := 0
+end
+
+procedure call(f, a, b)
+   return f(a, b)
+end
+
+procedure calling()
+   local f, c, o, x
+   every f := type | one | three | repl | zero | write | many | center | point |
+         2 | "one" | "||" | one | type do {
+      x := call(f, "ab", 3) | "fails"
+      write(image(f), ": ", if type(x) == "point" then x.x || x.y else image(x))
+      }
+   c := create 1 to 3
+   write(@c, " ", call(c, 4) | "none")
+   every writes(gen(1, 3) + gen(10, 11), " ")
+   write()
+   o := counter(5)
+   every x := 1 to 3 do writes(o.step(x), " ", o.both(), " ")
+   write()
+   every f := !["tab", "move"] do "abcdef" ? write(f(3) | "fails", " ", &pos)
+   write(one(), " ", three(1), " ", three(1, 2, 3, 4), " ", trim("ab  "))
+   every x := 1 to 3 do write(deep(1000), " ", level(3), " ", o.level(3))
+end
+
+procedure deep(n); return if n = 0 then 0 else 1 + deep(n - 1); end
+procedure level(n); return if n = 0 then &level else level(n - 1); end
+
+#  The value of an operand is taken when the operator runs.
+procedure conversions()
+   local i, L
+   every 1 to 2 do {
+      i := 1; write(i + (i := 5)); i := 1; write((i +:= 1) * (i +:= 1))
+      L := [1, 2]; write(L[1] + (L[1] := 10)); write(L[2] - L[1])
+      i := 3; write(i = (i := 4) | "no"); write((i < 9) + 1)
+      i := 2.0; write(i * (i := 3))
+      }
+end
+
+#  Errors turned into failure, at places that ran before without one.
+procedure errors()
+   local e, a
+   every e := 1 to 2 do {
+      every a := [plus, 1, 2] | [plus, 1, "x"] | [plus, 1.5, 2.5] | [over, 6, 3] |
+            [over, 6, 0] | [over, 6.0, 1.5] | [over, 6.0, 0.0] | [rem, 6, 0] |
+            [lt, 1, &null] | [leq, "a", "a"] | [leq, "a", []] | [times, 1e200, 1e200] |
+            [call, one, 1] | [call, &null, 1] do {
+         &error := 1
+         if not (a[1](a[2], a[3])) & &error = 0 then
+            write(image(a[1]), " ", &errornumber, " ",
+                  if type(&errorvalue) == "list" then "a list"
+                  else image(&errorvalue) | "")
+         else write(image(a[1]), " fine")
+         &error := 0
+         }
+      }
+end

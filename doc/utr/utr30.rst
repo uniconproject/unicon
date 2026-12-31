@@ -1505,9 +1505,9 @@ perspective from where the spot is, along its direction, a
 little wider than its cone. Before the frame is drawn, the
 display list is walked once more for each map, as seen from its
 light, drawing only depths into the map; the frame then looks
-up, at every pixel and for each of those lights, whether the map
-holds something nearer the light, over the 3 by 3 texels around
-it for softer edges. The lights' views take in a box around
+up, at every pixel and for each of those lights, how much of a
+square of 3 by 3 texels around it the light reaches, so that the
+edges are soft. The lights' views take in a box around
 everything the last redraw drew, kept in scene coordinates so
 that moving the eye does not change it, with a little room for
 what moves, or around the point the eye looks at if ``size`` is

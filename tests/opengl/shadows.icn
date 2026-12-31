@@ -33,6 +33,11 @@ procedure main()
    s.amount := &null
    s.size := 4
    result("size", create darkest(w) < lit / 2)
+
+   # a map so wide that its texels show: the edge has more shades than the
+   # number of texels around a point would give
+   s.size := 400
+   result("smooth edge", create shades(w) > 12)
    s.size := &null
    s.light := 1
    result("light off", create darkest(w) = lit)
@@ -84,6 +89,19 @@ procedure darkest(w)
       if 0 < l[1] = l[2] = l[3] then m >:= l[1]
       }
    return m
+end
+
+# how many different grays there are in the window
+procedure shades(w)
+   local p, l, seen
+   Refresh(w)
+   seen := set()
+   every p := Pixel(w, 0, 0, 160, 120) do {
+      l := []
+      p ? while put(l, tab(many(&digits)) / 257) do move(1)
+      if 0 < l[1] = l[2] = l[3] then insert(seen, l[1])
+      }
+   return *seen
 end
 
 procedure result(what, c)

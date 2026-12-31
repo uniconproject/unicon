@@ -14,6 +14,7 @@ procedure main()
    strings()
    calling()
    conversions()
+   methods()
    joined()
    errors()
 end
@@ -197,6 +198,37 @@ end
 procedure args(a, b)
    a := a + b * a; b := a; a := 1
    return a - b
+end
+
+#  One place that calls a method, for objects of several classes and for
+#  records with a procedure in a field, with too few and too many arguments.
+class shape(name)
+   method size(k, m); return name || " " || image(k) || image(m) || " " || type(self); end
+   method list_of(a[]); return name || " " || *a; end
+   method twice(k); return self.size(k) || "," || size(k, 1); end
+   method times_(k); return if k = 0 then "" else name || self.times_(k - 1); end
+   method each(); suspend (1 to 2) || name; end
+end
+class square : shape(side)
+   method size(k, m); return "square " || image(k) || image(m) || " " || self.shape.size(m); end
+end
+record holder(name, size, twice, list_of)
+
+procedure methods()
+   local o, s, q, h, n
+   s := shape("s"); q := square(4); q.name := "q"; h := holder("h", three, one, many)
+   every 1 to 2 do
+      every o := s | q | h | q | s do {
+         write(o.size(1, 2)); write(o.size(1)); write(o.size()); write(o.size(1, 2, 3, 4))
+         write(o.twice(n := *o.name)); write(o.list_of(1, 2, 3), " ", o.list_of())
+         }
+   write(q.times_(5), " ", s.times_(3))
+   every writes((s | q).each(), " ")
+   write()
+   &error := 3
+   every o := s | h | &null | 3 | s do
+      write(o.size(1, 2) | ("error " || &errornumber))
+   &error := 0
 end
 
 #  Errors turned into failure, at places that ran before without one.

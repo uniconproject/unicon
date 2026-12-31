@@ -1054,9 +1054,24 @@ L_Lexeq:
                             (bp)->Proc.nparam >= 0 && (bp)->Proc.nstatic >= 0)
 
 /*
+ * In o.m(args), Op_Field leaves the method, marked, below the object that
+ *  Op_Invoke has as its operand 0.  Make the method the callee, with the
+ *  object as its first argument, as invoke() does.
+ */
+#begdef MethodCallee(bp, ap, n)
+            if (bp == NULL && ap[0].dword == D_Record &&
+                ap[-1].dword == (D_Proc | F_Method)) {
+               ap--;
+               n++;
+               bp = BlkLoc(ap[0]);
+               }
+#enddef
+
+/*
  * The forms of a call: of a function and of a procedure, each with a fixed
- *  number of parameters.  Variable argument lists, constructors, methods,
- *  strings, integers and co-expressions are left to invoke().
+ *  number of parameters.  A method is a procedure here.  Variable
+ *  argument lists, constructors, strings, integers and co-expressions are
+ *  left to invoke().
  */
 #begdef InvokeForms()
             {
@@ -1072,10 +1087,13 @@ L_Lexeq:
                Adapt(Op_Invoke_F);
             else
 #endif                                  /* FncTrace */
-            if (bp != NULL && FixedProcedure(bp))
-               Adapt(Op_Invoke_P);
-            else
-               Adapt(Op_Invoke_G);
+               {
+               MethodCallee(bp, ap, n)
+               if (bp != NULL && FixedProcedure(bp))
+                  Adapt(Op_Invoke_P);
+               else
+                  Adapt(Op_Invoke_G);
+               }
             }
             goto L_Invoke;
 
@@ -1114,6 +1132,7 @@ L_Lexeq:
             struct pf_marker *newpfp;
 
             CalleeOf(bp, ap[0])
+            MethodCallee(bp, ap, n)
             if (bp == NULL || !FixedProcedure(bp) || !NoEvents) {
                ripc = at;
                goto L_other_Invoke;

@@ -4295,7 +4295,8 @@ end
 
 #ifdef PosixFns
 
-"system() - create a new process, optionally mapping its stdin/stdout/stderr."
+"system() - create a new process, optionally mapping its stdin/stdout/stderr,"
+" or open an address."
 
 function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
    if !is:file(d_stdin) then
@@ -4325,7 +4326,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
 #if !NT
       int pid;
 #endif
-      int i, j, n, is_argv_str=0;
+      int i, j, n, is_argv_str=0, address=0;
       C_integer i_mode=0;
       tended union block *ep;
 
@@ -4392,8 +4393,13 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
       else if (is:string(argv)) {
          is_argv_str = 1;
          cnv:C_string(argv, cmdline);
+         address = is_address(cmdline);
 #if !NT
-         if ((shcmd = sh_command(cmdline)) == NULL) runerr(305);
+         if (address)
+            margv = address_argv(cmdline);
+         else
+            shcmd = sh_command(cmdline);
+         if (margv == NULL && shcmd == NULL) runerr(305);
 #endif
          }
 
@@ -4457,7 +4463,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
        * re-map the files even for foreground execution
        */
 #ifdef HAVE_WORKING_VFORK
-      switch (pid = vfork()) {
+      switch (pid = address ? fork() : vfork()) {
 #else                                   /* HAVE_WORKING_VFORK */
       switch (pid = fork()) {
 #endif                                  /* HAVE_WORKING_VFORK */
@@ -4465,6 +4471,8 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
 
          dup_fds(&d_stdin, &d_stdout, &d_stderr);
 
+         if (address)
+            run_opener(margv, !i_mode);         /* ends this process */
          if (is_argv_str) {
             execl("/bin/sh", "sh", "-c", shcmd, (char *)0);
             }
@@ -4495,12 +4503,12 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
       default:
 
 #if UNIX && defined(HAVE_WORKING_VFORK)
-        if (!is:null(d_stdin) && is:file(d_stdin)){
+        if (!address && !is:null(d_stdin) && is:file(d_stdin)){
            if (BlkD(d_stdin,File)->status & Fs_BPipe)
               push_filepid(pid, BlkD(d_stdin,File)->fd.fp, Fs_BPipe);
            }
 
-        if (!is:null(d_stdout) && is:file(d_stdout)){
+        if (!address && !is:null(d_stdout) && is:file(d_stdout)){
            if (BlkD(d_stdout,File)->status & Fs_BPipe)
               push_filepid(pid, BlkD(d_stdout,File)->fd.fp, Fs_BPipe);
            }
@@ -4513,7 +4521,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
          if (is:integer(d_stderr) && (IntVal(d_stderr)>-1) &&
              ((!is:integer(d_stdout))||(IntVal(d_stdout)!=IntVal(d_stderr))))
             close(IntVal(d_stderr));
-         if (!i_mode) {
+         if (!i_mode || address) {
             int status;
             /* counted out: other threads may collect garbage meanwhile */
             DEC_NARTHREADS;
@@ -4538,16 +4546,29 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
 #else                                   /* NT */
       /* not _flushall(), which discards buffered input */
       fflush(NULL);
-      if (!is_argv_str || !is:null(d_stdin) || !is:null(d_stdout) ||
+      if (address || !is_argv_str || !is:null(d_stdin) || !is:null(d_stdout) ||
           !is:null(d_stderr)) {
          int rv, result;
          word h[3];
 
-         h[0] = win_std_handle(&d_stdin);
-         h[1] = win_std_handle(&d_stdout);
-         h[2] = win_std_handle(&d_stderr);
-         rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
-                                 !i_mode, &result);
+         if (address) {
+            /* the system opens it, and not a process with these files */
+            char *s = strdup(cmdline);
+            rv = 0;
+            result = 1;
+            DEC_NARTHREADS;
+            if (s != NULL)
+               result = unicon_win32_open(s, !i_mode);
+            INC_NARTHREADS_CONTROLLED;
+            free(s);
+            }
+         else {
+            h[0] = win_std_handle(&d_stdin);
+            h[1] = win_std_handle(&d_stdout);
+            h[2] = win_std_handle(&d_stderr);
+            rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
+                                    !i_mode, &result);
+            }
          i = errno;
          free_margv(margv);
          if (is:integer(d_stdin) && IntVal(d_stdin) > -1)

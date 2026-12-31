@@ -381,6 +381,22 @@ process id. The \texttt{system()} function takes three optional file arguments
 that specify redirected standard input, output, and error files for the launched
 program.
 
+\index{address!opening}The string can also be an address instead of a command.
+The system then opens it in the application that the user has for it, on any
+platform:
+
+\iconcode{
+\>   system("https://unicon.org") \\
+\>   system("mailto:someone@example.com") \\
+\>   system("file:photo.jpg")
+}
+
+\noindent
+The first call shows a web page in the browser, the second starts a message in
+the mail program, and the third shows a picture in the user's viewer. The program
+continues while the application is open. The result is 0 if the address was given
+to an application, and another number if not.
+
 \subsection*{Using file redirection and pipes}
 
 \index{file!redirection}One common scenario is for a program to run

@@ -84,7 +84,14 @@ char *unisrcfile (char *mod);
    int pathOpenHandle(char *fname, char *mode);
 #endif                                  /* MSDOS */
 
+int is_address  (const char *s);
+#if UNIX
+char **address_argv (const char *s);
+void run_opener  (char **argv, int wait);
+#endif                                  /* UNIX */
+
 #if NT
+int unicon_win32_open(const char *s, int wait);
 int unicon_win32_cmdline_to_argv(char *s, char ***avp, int dequote);
 int unicon_win32_spawn(char **argv, char *cmdline, word *h, int wait, int *result);
 void unicon_win32_argv_free(int argc, char **argv);

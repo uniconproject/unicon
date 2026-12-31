@@ -13,6 +13,13 @@
 #include <unistd.h>
 #endif                                  /* UNIX || NTGCC */
 #if UNIX
+#include <signal.h>
+#include <sys/wait.h>
+#endif                                  /* UNIX */
+#if NT
+#include <shellapi.h>
+#endif                                  /* NT */
+#if UNIX
 #define PATHSEP ':'
 #define FILESEP '/'
 #endif                                  /* UNIX */
@@ -897,6 +904,184 @@ int unicon_win32_spawn(char **argv, char *cmdline, word *h, int wait, int *resul
       *result = (int)pi.dwProcessId;
    CloseHandle(pi.hProcess);
    return 0;
+}
+#endif                                  /* NT */
+
+/*
+ * file_address() - what follows file: in the address s, or NULL if the
+ * scheme is another one.
+ */
+static const char *file_address(const char *s)
+{
+   const char *f = "file:";
+
+   for ( ; *f != '\0'; f++, s++)
+      if (tolower((unsigned char)*s) != *f)
+         return NULL;
+   return s;
+}
+
+/*
+ * is_address() - is the command s of system() an address, for the system
+ * to open in the application that is for it?  An address begins with a
+ * scheme of two characters or more and a colon: one letter is a drive.
+ * The rest holds no white space and none of what no address can hold,
+ * such as a quote or a >.  After file: there can be any file name.
+ */
+int is_address(const char *s)
+{
+   const char *p = s;
+
+   if (!isalpha((unsigned char)*p))
+      return 0;
+   while (isalnum((unsigned char)*p) || *p == '+' || *p == '-' || *p == '.')
+      p++;
+   if (*p != ':' || p - s < 2 || p[1] == '\0')
+      return 0;
+   if (file_address(s) != NULL)
+      return 1;
+   if (p[1] == ':')
+      return 0;
+   while (*++p != '\0')
+      if ((unsigned char)*p <= ' ' || *p == 127 || strchr("\"<>\\^`{|}", *p))
+         return 0;
+   return 1;
+}
+
+#if UNIX
+#if defined(__APPLE__) || defined(__HAIKU__)
+#define OPENER "open"
+#else                                   /* __APPLE__ || __HAIKU__ */
+#define OPENER "xdg-open"
+#endif                                  /* __APPLE__ || __HAIKU__ */
+
+/*
+ * address_argv() - the command, for execvp(), that opens the address s.
+ * After file: comes the name of a file, or with // a whole address of
+ * one, as it is.  free_margv() frees the result, which is NULL if there
+ * is no memory.
+ */
+char **address_argv(const char *s)
+{
+   const char *f = file_address(s);
+   char **argv = calloc(3, sizeof(char *));
+
+   if (argv == NULL)
+      return NULL;
+   if (f != NULL && strncmp(f, "//", 2) != 0)
+      s = f;
+   argv[0] = strdup(OPENER);
+   if ((argv[1] = malloc(strlen(s) + 3)) != NULL)
+      /* a name such as -x or http:x is a file's, too */
+      sprintf(argv[1], "%s%s", s == f && *s != '/' ? "./" : "", s);
+   if (argv[0] == NULL || argv[1] == NULL) {
+      free(argv[0]);
+      free(argv[1]);
+      free(argv);
+      return NULL;
+      }
+   return argv;
+}
+
+/*
+ * run_opener() - in a child of system(), run the command argv that opens
+ * an address.  It runs in a child and a session of its own, so it outlives
+ * this program and its terminal, and leaves no zombie behind.  Ends the
+ * process with the command's status, or with 0 if wait is 0 or if the
+ * command still runs after 5 seconds: then it has become the application.
+ * The program may have threads: this makes only calls that are safe after
+ * fork().
+ */
+void run_opener(char **argv, int wait)
+{
+   int i, status;
+   pid_t pid, r;
+
+   signal(SIGCHLD, SIG_DFL);
+   setsid();
+   pid = fork();
+   if (pid == 0) {
+      execvp(argv[0], argv);
+      _exit(127);
+      }
+   for (i = 0; pid != -1 && wait && i < 500; i++) {
+      r = waitpid(pid, &status, WNOHANG);
+      if (r == pid)
+         _exit(WIFEXITED(status) ? WEXITSTATUS(status) :
+                                   128 + WTERMSIG(status));
+      usleep(10000);
+      }
+   _exit(pid == -1 ? 127 : 0);
+}
+#endif                                  /* UNIX */
+
+#if NT
+/*
+ * Openings that go on, which the program waits for when it ends: they are
+ * done by threads of it.
+ */
+static volatile LONG openings;
+
+static void finish_openings(void)
+{
+   int i;
+
+   for (i = 0; openings > 0 && i < 500; i++)
+      Sleep(10);
+}
+
+static DWORD WINAPI open_thread(LPVOID s)
+{
+   SHELLEXECUTEINFOA e;
+   DWORD result;
+
+   ZeroMemory(&e, sizeof(e));
+   e.cbSize = sizeof(e);
+   e.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+   e.lpFile = s;
+   e.nShow = SW_SHOWNORMAL;
+   result = ShellExecuteExA(&e) ? 0 : 1;
+   free(s);
+   InterlockedDecrement(&openings);
+   return result;
+}
+
+/*
+ * unicon_win32_open() - open the address s in the application that is for
+ * it.  After file: comes the name of a file, or with // a whole address
+ * of one, as it is.  Returns 0, or 1 if nothing opens it.  It is 0 too if
+ * wait is 0, or if there is no answer after 5 seconds.
+ */
+int unicon_win32_open(const char *s, int wait)
+{
+   static LONG registered;
+   const char *f = file_address(s);
+   char path[MAX_PATH], *copy;
+   DWORD len, result = 0;
+   HANDLE thread;
+
+   if (f != NULL && strncmp(f, "//", 2) != 0) {
+      /* the full name: any other would be looked for on the PATH */
+      len = GetFullPathNameA(f, sizeof(path), path, NULL);
+      if (len == 0 || len >= sizeof(path))
+         return wait ? 1 : 0;
+      s = path;
+      }
+   if (InterlockedExchange(&registered, 1) == 0)
+      atexit(finish_openings);
+   if ((copy = strdup(s)) == NULL)
+      return 1;
+   InterlockedIncrement(&openings);
+   thread = CreateThread(NULL, 0, open_thread, copy, 0, NULL);
+   if (thread == NULL) {
+      InterlockedDecrement(&openings);
+      free(copy);
+      return 1;
+      }
+   if (wait && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0)
+      GetExitCodeThread(thread, &result);
+   CloseHandle(thread);
+   return (int)result;
 }
 #endif                                  /* NT */
 

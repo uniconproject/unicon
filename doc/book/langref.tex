@@ -3930,6 +3930,22 @@ error. The return value is the exit status from the process. If the
 returns immediately after spawning the new process, and the return
 value is then the process id of the new process.
 
+If \texttt{x} is a string that is an \index{address!opening}address, the
+system opens it in the application that is for it:
+\texttt{system("https://unicon.org")} shows a page in the web browser,
+\texttt{system("mailto:someone@example.com")} starts a message in the mail
+program, and \texttt{system("file:photo.jpg")} shows a picture in the user's
+viewer. An address begins with a scheme, which is a name of two characters or
+more, and a colon, and holds no white space. \texttt{file:} is followed by a
+file name of any kind, as for \texttt{open()}, or by \texttt{//} and the rest
+of a complete address. The return value is 0 if the address was given to an
+application, and another number if not. \texttt{system()} does not wait for
+the application, and with \texttt{"nowait"} the return value is always 0. On
+UNIX the program that opens addresses is \texttt{xdg-open}, or
+\texttt{open} on macOS, and the files are its standard files. Windows opens
+addresses by itself, and writes nothing to the files. A list always names a
+program.
+
 \bigskip\hrule\vspace{0.1cm}
 \index{tab}
 \noindent

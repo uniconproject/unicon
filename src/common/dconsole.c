@@ -1116,6 +1116,10 @@ uword uq_toolong(uword n)
 }
 #endif                                  /* UniconUnicode */
 
+/* for &touch */
+dptr rec_structor(char *name)
+{return NULL;}
+
 struct b_list *alclisthdr(uword size, union block *bptr)
 {return NULL;}
 

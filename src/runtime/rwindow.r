@@ -56,6 +56,8 @@ struct descrip amperPick = {D_Null};
 struct descrip lastEventWin = {D_Null};
 int lastEvFWidth = 0, lastEvLeading = 0, lastEvAscent = 0;
 uword xmod_control, xmod_shift, xmod_meta;
+struct touchinfo amperTinfo;
+struct descrip amperTouch = {D_Null};
 #endif                                  /* MultiProgram */
 
 
@@ -87,6 +89,7 @@ char *evquesub(wbp w, int i)
  *    -3 if timeout expired
  */
 static int getevent(wbp w, dptr res, int t);
+static int is_pointer(dptr d);
 
 int wgetevent(wbp w, dptr res, int t)
    {
@@ -101,6 +104,7 @@ int wgetevent(wbp w, dptr res, int t)
 static int getevent(wbp w, dptr res, int t)
    {
    struct descrip ev[4], xdesc, ydesc;
+   struct touchinfo ti;
    uword i;
    int retval;
    int waited = 0;
@@ -159,7 +163,7 @@ static int getevent(wbp w, dptr res, int t)
          return -3;                                     /* timeout expired */
       }
 
-   retval = wgetq(w,ev,t);
+   retval = wgetq(w,ev,t,&ti);
    if (retval == -1)
       return -1;                                        /* window died */
    if (retval == -2)
@@ -181,8 +185,35 @@ static int getevent(wbp w, dptr res, int t)
    IntVal(amperY) = IntVal(ydesc) & 0xFFFF;             /* &y */
    if (IntVal(amperY) >= 0x8000)
       IntVal(amperY) -= 0x10000;
-   IntVal(amperX) -= w->context->dx;
-   IntVal(amperY) -= w->context->dy;
+   /* a program that puts a negative position on the queue means a mouse */
+   ti.finger = (IntVal(xdesc) < 0) ? 0 :
+      (int)((IntVal(xdesc) >> EQ_FINGER_SHIFT) & EQ_FINGER_MASK);
+   /*
+    * A finger is always inside its window; one released at (-1,-1) was
+    * taken away by the system or by a gesture, and is reported there
+    * whatever dx and dy are.
+    */
+   if (!((ti.finger || (ti.has & TI_TAKEN)) &&
+         IntVal(amperX) == -1 && IntVal(amperY) == -1)) {
+      IntVal(amperX) -= w->context->dx;
+      IntVal(amperY) -= w->context->dy;
+      /* where dx and dy make that of a finger's place, it is a pixel off */
+      if (ti.finger && IntVal(amperX) == -1 && IntVal(amperY) == -1)
+         IntVal(amperX) = 0;
+      }
+   ti.has &= ~TI_POINTER;
+   if (is_pointer(&ev[0])) {
+      ti.has |= TI_POINTER;
+      if (IntVal(ev[0]) != TOUCHPINCH)  /* a pinch is of no one finger */
+         ti.has |= TI_FINGER;
+      }
+   ti.x = (int)IntVal(amperX);
+   ti.y = (int)IntVal(amperY);
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   ti.serial = amperTinfo.serial + 1;
+   amperTinfo = ti;
+   amperTouch = nulldesc;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
    MakeInt(1 + XTOCOL(w,IntVal(amperX)), &(amperCol));  /* &col */
    MakeInt(YTOROW(w,IntVal(amperY)) , &(amperRow));     /* &row */
 
@@ -603,6 +634,649 @@ void linkfiletowindow(wbp w, struct b_file *fl)
 
 
 /*
+ * Touches and gestures.
+ *
+ * A window knows what touches it: the fingers that are down in it, and the
+ * mouse as finger 0 while its left button is down.  From that come the
+ * records of Touches() and the gestures &tap, &hold, &swipe and &pinch,
+ * which a window reports if g is in its input mask.  A window system calls
+ * touch_event() for each press, move and release.  When it has handled all
+ * the events there are, it asks touch_due() how long until touch_act() has
+ * something to report.  All are for the thread that delivers events;
+ * MTX_EVENTWIN guards what other threads read.
+ */
+#define HOLD_MS         500             /* a finger that rests is a hold */
+#define TAP_MS          300             /* one that lifts sooner is a tap */
+#define SWIPE_MS        500
+#define STOP_MS         100             /* one that rests so long stopped */
+#define TAPS_MS         300             /* between the taps of a double tap */
+#define TAP_MM          2.0             /* how far a finger that rests moves */
+#define TAPS_MM         6.0
+#define SWIPE_MM        8.0
+#define PINCH_MM        1.0
+
+#define TOUCH_NONE      0               /* nothing is down */
+#define TOUCH_ONE       1               /* may be a tap, a hold or a swipe */
+#define TOUCH_MANY      2               /* two or more: may be a pinch */
+#define TOUCH_OVER      3               /* what is down makes no gesture */
+
+struct touchpt {
+   struct touchinfo i;                  /* as it is now */
+   double pressure;                     /* the greatest so far */
+   int told;                            /* its press went to the program */
+   int x0, y0;                          /* where and when it went down */
+   uword t0;
+   int px, py;                          /* where it was at the last pinch */
+   int x1, y1, x2, y2;                  /* two places that it passed, */
+   uword t1, t2;                        /*  40 ms or more apart */
+   uword tmove;                         /* when it last moved */
+   };
+
+/* an event that has more to tell than its queue entry holds */
+struct touchnote {
+   word ecode, x, y;                    /* the three values of the entry */
+   uword seq;                           /* how many values were queued before */
+   struct touchinfo i;
+   };
+
+struct touches {
+   struct touchpt *pts;
+   int n, size;                         /* how many are down */
+   int state;                           /* one of TOUCH_... */
+   int moved;                           /* one finger: it does not rest */
+   int pinched;                         /* a pinch was reported, */
+   int padpinch;                        /*  or one of a touchpad */
+   int dirty;                           /* fingers moved since */
+   int taps;                            /* in a row, and where and when the */
+   int tapx, tapy;                      /*  last one was */
+   uword tapt;
+   uword t;                             /* time of the last event, */
+   unsigned long now;                   /*  when it was handled */
+   long f;                              /*  and its modifier keys */
+   struct touchnote *notes;             /* a ring, oldest first */
+   int nfirst, ncount, nsize;
+   uword nput;                          /* how many values were queued */
+   };
+
+#define MAXNOTES 4096                   /* of events that nobody takes */
+
+static void evq_puts(wsp ws, dptr d, int n, struct touchinfo *ti);
+
+static struct touches *touches_of(wsp ws)
+   {
+   if (ws->touches == NULL)
+      ws->touches = calloc(1, sizeof(struct touches));
+   return ws->touches;
+   }
+
+void touch_free(wsp ws)
+   {
+   if (ws->touches != NULL) {
+      free(ws->touches->pts);
+      free(ws->touches->notes);
+      free(ws->touches);
+      ws->touches = NULL;
+      }
+   }
+
+/*
+ * Keep what ti tells of the event with values d for evq_get().  A program
+ * may take events off the list itself, see Pending(), and add some, so what
+ * a note is for is told by the values, and it is dropped when its event
+ * can't be on the list any more.  MTX_EVENTWIN is held.
+ */
+static void note_put(wsp ws, dptr d, struct touchinfo *ti)
+   {
+   struct touches *tp = touches_of(ws);
+   struct touchnote *np;
+   int i, size;
+
+   if (tp == NULL) return;
+   if (tp->ncount == tp->nsize) {
+      if (tp->nsize >= MAXNOTES) {
+         tp->nfirst = (tp->nfirst + 1) % tp->nsize;
+         tp->ncount--;
+         }
+      else {
+         size = tp->nsize ? 2 * tp->nsize : 32;
+         if ((np = malloc(size * sizeof(*np))) == NULL) return;
+         for (i = 0; i < tp->ncount; i++)
+            np[i] = tp->notes[(tp->nfirst + i) % tp->nsize];
+         free(tp->notes);
+         tp->notes = np;
+         tp->nsize = size;
+         tp->nfirst = 0;
+         }
+      }
+   np = &tp->notes[(tp->nfirst + tp->ncount++) % tp->nsize];
+   np->ecode = IntVal(d[0]);
+   np->x = IntVal(d[1]);
+   np->y = IntVal(d[2]);
+   np->seq = tp->nput;
+   np->i = *ti;
+   }
+
+/*
+ * The note for the event with values d, taken off a list that had size
+ * values; drop those before it.
+ */
+static void note_get(wsp ws, dptr d, word size, struct touchinfo *ti)
+   {
+   struct touches *tp = ws->touches;
+   struct touchnote *np;
+   int i;
+
+   if (tp == NULL || !is:integer(d[0]) || !is:integer(d[1]) ||
+       !is:integer(d[2]))
+      return;
+   while (tp->ncount > 0 &&
+          tp->nput - tp->notes[tp->nfirst].seq > (uword)size) {
+      tp->nfirst = (tp->nfirst + 1) % tp->nsize;
+      tp->ncount--;
+      }
+   for (i = 0; i < tp->ncount; i++) {
+      np = &tp->notes[(tp->nfirst + i) % tp->nsize];
+      if (np->ecode == IntVal(d[0]) && np->x == IntVal(d[1]) &&
+          np->y == IntVal(d[2])) {
+         *ti = np->i;
+         tp->nfirst = (tp->nfirst + i + 1) % tp->nsize;
+         tp->ncount -= i + 1;
+         return;
+         }
+      }
+   }
+
+static int is_gesture(word ecode)
+   {
+   return ecode <= TOUCHTAP && ecode >= TOUCHPINCH;
+   }
+
+/* events of a mouse or a finger, the only ones that &touch is about */
+static int is_pointer(dptr d)
+   {
+   return is:integer(*d) &&
+      ((IntVal(*d) <= MOUSELEFT && IntVal(*d) >= MOUSERIGHTDRAG) ||
+       IntVal(*d) == MOUSEMOVED || is_gesture(IntVal(*d)));
+   }
+
+/* queue a gesture */
+static void gesture(wsp ws, word ecode, struct touchinfo *ti, uword t)
+   {
+   struct descrip d;
+
+   if (!(ws->inputmask & GestureInputMask)) return;
+   MakeInt(ecode, &d);
+   qtouch(ws, &d, ti, t, ws->touches->f);
+   }
+
+/*
+ * A gesture takes over: a drag under way ends, for a program that has one
+ * at all.  With t in the mask it is told of every finger and decides itself.
+ */
+static void end_drags(wsp ws, uword t)
+   {
+   struct touches *tp = ws->touches;
+   struct touchinfo ti;
+   struct descrip d;
+   int i;
+
+   if (!(ws->inputmask & GestureInputMask) || (ws->inputmask & TouchInputMask))
+      return;
+   for (i = 0; i < tp->n; i++)
+      if (tp->pts[i].told) {
+         tp->pts[i].told = 0;
+         memset(&ti, 0, sizeof(ti));
+         ti.finger = tp->pts[i].i.finger;
+         ti.has = TI_TAKEN | (tp->pts[i].i.has & TI_MOUSE);
+         ti.x = ti.y = -1;
+         MakeInt(MOUSELEFTUP, &d);
+         qtouch(ws, &d, &ti, t, tp->f);
+         }
+   }
+
+/* measure the pinch from here */
+static void pinch_from(struct touches *tp)
+   {
+   int i;
+   for (i = 0; i < tp->n; i++) {
+      tp->pts[i].px = tp->pts[i].i.x;
+      tp->pts[i].py = tp->pts[i].i.y;
+      }
+   tp->dirty = 0;
+   }
+
+/*
+ * Report the pinch since the last one.  It is the move, turn and scaling
+ * that takes the fingers' places then to those now with the least error, so
+ * it is the same for two fingers as for more.
+ */
+static void pinch(wsp ws, uword t)
+   {
+   struct touches *tp = ws->touches;
+   struct touchinfo ti;
+   double cx = 0.0, cy = 0.0, px = 0.0, py = 0.0;
+   double a = 0.0, b = 0.0, c = 0.0, ax, ay, bx, by, slop;
+   int i, moved = 0;
+
+   if (!tp->dirty) return;
+   tp->dirty = 0;
+   if (!tp->pinched) {
+      slop = PINCH_MM * touch_ppmm(ws);
+      for (i = 0; i < tp->n; i++)
+         if (hypot(tp->pts[i].i.x - tp->pts[i].px,
+                   tp->pts[i].i.y - tp->pts[i].py) > slop)
+            moved = 1;
+      if (!moved) return;
+      }
+   for (i = 0; i < tp->n; i++) {
+      cx += tp->pts[i].i.x;
+      cy += tp->pts[i].i.y;
+      px += tp->pts[i].px;
+      py += tp->pts[i].py;
+      }
+   cx /= tp->n;  cy /= tp->n;  px /= tp->n;  py /= tp->n;
+   for (i = 0; i < tp->n; i++) {
+      ax = tp->pts[i].px - px;
+      ay = tp->pts[i].py - py;
+      bx = tp->pts[i].i.x - cx;
+      by = tp->pts[i].i.y - cy;
+      a += ax * bx + ay * by;
+      b += ax * by - ay * bx;
+      c += ax * ax + ay * ay;
+      }
+   memset(&ti, 0, sizeof(ti));
+   ti.has = TI_FINGERS | TI_MOVE | TI_REALMOVE | TI_SCALE;
+   ti.fingers = tp->n;
+   ti.x = (int)floor(cx + 0.5);
+   ti.y = (int)floor(cy + 0.5);
+   ti.dx = cx - px;
+   ti.dy = cy - py;
+   ti.scale = 1.0;
+   if (c > 0.0 && (a != 0.0 || b != 0.0)) {
+      ti.scale = hypot(a, b) / c;
+      ti.turn = atan2(b, a) * 180.0 / Pi;
+      }
+   if (!tp->pinched) {
+      tp->pinched = 1;
+      end_drags(ws, t);
+      }
+   pinch_from(tp);
+   gesture(ws, TOUCHPINCH, &ti, t);
+   }
+
+/* the pinch is over; its last event is one with no fingers */
+static void pinch_end(wsp ws, uword t)
+   {
+   struct touches *tp = ws->touches;
+   struct touchinfo ti;
+   double x = 0.0, y = 0.0;
+   int i;
+
+   if (!tp->pinched) return;
+   tp->pinched = 0;
+   memset(&ti, 0, sizeof(ti));
+   ti.has = TI_FINGERS;
+   for (i = 0; i < tp->n; i++) {
+      x += tp->pts[i].i.x;
+      y += tp->pts[i].i.y;
+      }
+   ti.x = (int)floor(x / tp->n + 0.5);
+   ti.y = (int)floor(y / tp->n + 0.5);
+   gesture(ws, TOUCHPINCH, &ti, t);
+   }
+
+/*
+ * A pinch that a touchpad reports, where the program cannot see fingers;
+ * ti says where the mouse is and gives the scale, or no fingers at the end.
+ * A system may also end one of fingers on a screen here, which made a pinch
+ * of their own.
+ */
+void touch_pinch(wsp ws, struct touchinfo *ti, uword t, long f)
+   {
+   struct touches *tp = touches_of(ws);
+   if (tp == NULL || tp->state == TOUCH_MANY) return;
+   if (ti->fingers == 0 && !tp->padpinch) return;
+   tp->padpinch = (ti->fingers > 0);
+   tp->f = f;
+   gesture(ws, TOUCHPINCH, ti, t);
+   }
+
+/* the pixels in d millimetres of window ws */
+#define MM(ws, d) ((d) * touch_ppmm(ws))
+
+/*
+ * What happened to the finger or button in ti: TOUCH_DOWN, TOUCH_MOVE,
+ * TOUCH_UP, or TOUCH_GONE if the system took it away.  A press has gone to
+ * the program before, if TOUCH_TOLD is set; its moves and its release are
+ * queued here.  t is the time of the event, f the modifier keys and now the
+ * time by the clock that touch_due() goes by.  Returns 0 if the window did
+ * not see it go down.
+ */
+int touch_event(wsp ws, struct touchinfo *ti, int what, uword t, long f,
+                unsigned long now)
+   {
+   struct touches *tp = touches_of(ws);
+   struct touchpt *pp;
+   struct touchinfo last;
+   struct descrip d;
+   int i, told = what & TOUCH_TOLD;
+   double dist;
+
+   if (tp == NULL) return 0;
+   what &= ~TOUCH_TOLD;
+   tp->t = t;
+   tp->now = now;
+   tp->f = f;
+   for (i = 0; i < tp->n && tp->pts[i].i.finger != ti->finger; i++)
+      ;
+   if (what == TOUCH_DOWN) {
+      if (i < tp->n)                    /* its release never came */
+         touch_lost(ws, ti->finger);
+      if (tp->state == TOUCH_MANY)
+         pinch(ws, t);
+      if (tp->n == tp->size) {
+         int size = tp->size ? 2 * tp->size : 4;
+         if ((pp = malloc(size * sizeof(*pp))) == NULL) return 0;
+         if (tp->n > 0) memcpy(pp, tp->pts, tp->n * sizeof(*pp));
+         MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+         free(tp->pts);
+         tp->pts = pp;
+         tp->size = size;
+         MUTEX_UNLOCKID(MTX_EVENTWIN);
+         }
+      pp = &tp->pts[tp->n];
+      memset(pp, 0, sizeof(*pp));
+      pp->i = *ti;
+      pp->pressure = ti->pressure;
+      pp->told = told;
+      pp->x0 = pp->x1 = pp->x2 = ti->x;
+      pp->y0 = pp->y1 = pp->y2 = ti->y;
+      pp->t0 = pp->t1 = pp->t2 = pp->tmove = t;
+      MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+      tp->n++;
+      MUTEX_UNLOCKID(MTX_EVENTWIN);
+      tp->moved = 0;
+      tp->state = (tp->n == 1) ? TOUCH_ONE : TOUCH_MANY;
+      pinch_from(tp);
+      return 1;
+      }
+   if (i == tp->n) return 0;
+
+   pp = &tp->pts[i];
+   last = pp->i;
+   /* it stays what it was when it went down */
+   ti->has = (ti->has & ~TI_MOUSE) | (last.has & TI_MOUSE);
+   if (what != TOUCH_GONE) {
+      MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+      pp->i = *ti;
+      MUTEX_UNLOCKID(MTX_EVENTWIN);
+      if (ti->pressure > pp->pressure)
+         pp->pressure = ti->pressure;
+      if (tp->state == TOUCH_ONE && !tp->moved &&
+          hypot(ti->x - pp->x0, ti->y - pp->y0) >= MM(ws, TAP_MM))
+         tp->moved = 1;
+      if (tp->state == TOUCH_MANY &&
+          (ti->x != last.x || ti->y != last.y))
+         tp->dirty = 1;
+      }
+   if (what == TOUCH_MOVE) {
+      if (pp->told) {
+         MakeInt(MOUSELEFTDRAG, &d);
+         qtouch(ws, &d, ti, t, f);
+         }
+      if (ti->x != last.x || ti->y != last.y) pp->tmove = t;
+      if (t - pp->t2 >= 40) {
+         pp->x1 = pp->x2;  pp->y1 = pp->y2;  pp->t1 = pp->t2;
+         pp->x2 = ti->x;   pp->y2 = ti->y;   pp->t2 = t;
+         }
+      return 1;
+      }
+
+   /*
+    * It lifts.  A gesture tells of the finger as it last touched, and of
+    * its greatest pressure: what the release reports is nothing or little.
+    */
+   if (tp->state == TOUCH_MANY) {
+      pinch(ws, t);
+      if (tp->n <= 2) {
+         pinch_end(ws, t);
+         tp->state = TOUCH_OVER;
+         }
+      }
+   told = pp->told;
+   if (told) {
+      MakeInt(MOUSELEFTUP, &d);
+      qtouch(ws, &d, ti, t, f);
+      }
+   if (tp->state == TOUCH_ONE && what == TOUCH_UP) {
+      last.x = ti->x;
+      last.y = ti->y;
+      last.has |= TI_FINGERS;
+      last.fingers = 1;
+      last.pressure = pp->pressure;
+      dist = hypot(ti->x - pp->x0, ti->y - pp->y0);
+      if (!tp->moved && t - pp->t0 <= TAP_MS) {
+         if (pp->t0 - tp->tapt > TAPS_MS ||
+             hypot(ti->x - tp->tapx, ti->y - tp->tapy) > MM(ws, TAPS_MM))
+            tp->taps = 0;
+         last.has |= TI_TAPS;
+         last.taps = ++tp->taps;
+         tp->tapx = ti->x;
+         tp->tapy = ti->y;
+         tp->tapt = t;
+         gesture(ws, TOUCHTAP, &last, t);
+         }
+      else if (dist > MM(ws, SWIPE_MM) && t - pp->t0 <= SWIPE_MS) {
+         last.has |= TI_MOVE | TI_SPEED;
+         last.dx = ti->x - pp->x0;
+         last.dy = ti->y - pp->y0;
+         last.speed = (t - pp->tmove > STOP_MS) ? 0.0 :
+                      hypot(ti->x - pp->x1, ti->y - pp->y1) * 1000.0 /
+                      (double)(t > pp->t1 ? t - pp->t1 : 1);
+         gesture(ws, TOUCHSWIPE, &last, t);
+         }
+      }
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   tp->n--;
+   for (; i < tp->n; i++)
+      tp->pts[i] = tp->pts[i + 1];
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   if (tp->n == 0)
+      tp->state = TOUCH_NONE;
+   else if (tp->state == TOUCH_ONE)
+      tp->state = TOUCH_OVER;
+   pinch_from(tp);
+   return 1;
+   }
+
+/*
+ * The milliseconds after which touch_act() has something to do, or -1.
+ */
+int touch_due(wsp ws, unsigned long now)
+   {
+   struct touches *tp = ws->touches;
+   uword rests;
+
+   if (tp == NULL || tp->n == 0 || !(ws->inputmask & GestureInputMask))
+      return -1;
+   if (tp->state == TOUCH_MANY)
+      return tp->dirty ? 0 : -1;
+   if (tp->state != TOUCH_ONE || tp->moved)
+      return -1;
+   rests = tp->t - tp->pts[0].t0 + (now - tp->now);
+   return (rests < HOLD_MS) ? (int)(HOLD_MS - rests) : 0;
+   }
+
+/*
+ * Report the hold that is due, or the pinch that the moves since the last
+ * call add up to: fingers that move together arrive one after the other.
+ */
+void touch_act(wsp ws, unsigned long now)
+   {
+   struct touches *tp = ws->touches;
+   struct touchinfo ti;
+   uword t;
+
+   if (touch_due(ws, now) != 0) return;
+   if (tp->state == TOUCH_MANY) {
+      pinch(ws, tp->t);
+      return;
+      }
+   t = tp->t + (now - tp->now);
+   ti = tp->pts[0].i;
+   ti.has |= TI_FINGERS;
+   ti.fingers = 1;
+   tp->state = TOUCH_OVER;
+   end_drags(ws, t);
+   gesture(ws, TOUCHHOLD, &ti, t);
+   }
+
+/*
+ * A finger or the mouse is down no more, but the window is not told.
+ */
+void touch_lost(wsp ws, int finger)
+   {
+   struct touches *tp = ws->touches;
+   int i;
+
+   if (tp == NULL) return;
+   for (i = 0; i < tp->n && tp->pts[i].i.finger != finger; i++)
+      ;
+   if (i == tp->n) return;
+   if (tp->state == TOUCH_MANY)
+      pinch_end(ws, tp->t);
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   tp->n--;
+   for (; i < tp->n; i++)
+      tp->pts[i] = tp->pts[i + 1];
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   tp->state = (tp->n == 0) ? TOUCH_NONE : TOUCH_OVER;
+   }
+
+/* put an integer or a real in field i of record r, if it is known */
+#begdef TouchInt(i, known, v)
+   if (known)
+      MakeInt(v, &(BlkD(r, Record)->fields[i]));
+#enddef                                 /* TouchInt */
+
+#begdef TouchReal(i, known, v)
+   if (known) {
+      /* a device's float has no more than four places worth reading */
+      x = floor((v) * 10000.0 + 0.5) / 10000.0;
+      MakeRealAlc(x, &f);
+      BlkD(r, Record)->fields[i] = f;
+      }
+#enddef                                 /* TouchReal */
+
+/*
+ * Make *d the record of what ti tells.  Fails if ti is not of a finger, a
+ * mouse or a gesture.
+ */
+static int touch_value(struct touchinfo *ti, dptr d)
+   {
+   tended struct descrip r, f;
+   struct b_record *rp;
+   struct touchinfo i = *ti;
+   dptr constr;
+   double x;
+   int n;
+
+   if (!(i.has & TI_POINTER)) return Failed;
+   if ((constr = rec_structor("touch")) == NULL)
+      ReturnErrNum(305, RunError);
+   n = (int)BlkD(*constr, Proc)->nfields;
+   Protect(rp = alcrecd(n, BlkLoc(*constr)), return RunError);
+   r.dword = D_Record;
+   r.vword.bptr = (union block *)rp;
+   while (--n >= 0)
+      rp->fields[n] = nulldesc;
+   f = nulldesc;
+   TouchInt(0, i.has & TI_FINGER, i.finger)
+   TouchInt(1, 1, i.x)
+   TouchInt(2, 1, i.y)
+   TouchReal(3, i.has & TI_PRESSURE, i.pressure)
+   TouchReal(4, i.has & TI_SIZE, i.size)
+   TouchReal(5, i.has & TI_ANGLE, i.angle)
+   TouchInt(6, i.has & TI_FINGERS, i.fingers)
+   if (i.has & TI_REALMOVE) {
+      TouchReal(7, 1, i.dx)
+      TouchReal(8, 1, i.dy)
+      }
+   else {
+      TouchInt(7, i.has & TI_MOVE, (word)i.dx)
+      TouchInt(8, i.has & TI_MOVE, (word)i.dy)
+      }
+   TouchReal(9, i.has & TI_SCALE, i.scale)
+   TouchReal(10, i.has & TI_SCALE, i.turn)
+   TouchReal(11, i.has & TI_SPEED, i.speed)
+   TouchInt(12, i.has & TI_TAPS, i.taps)
+   *d = r;
+   return Succeeded;
+   }
+
+/*
+ * Make *d the value of &touch: the record of what ti tells, which *made
+ * keeps until the next event.  Another thread may take that event meanwhile.
+ */
+int touch_last(struct touchinfo *ti, dptr made, dptr d)
+   {
+   struct touchinfo i;
+   int r;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   i = *ti;
+   *d = *made;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   if (!is:null(*d)) return Succeeded;
+   if ((r = touch_value(&i, d)) != Succeeded) return r;
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   if (ti->serial == i.serial) {
+      if (is:null(*made)) *made = *d;
+      else *d = *made;                  /* another thread made it first */
+      }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   return Succeeded;
+   }
+
+/*
+ * Make *d the list of what touches w now, the oldest first.
+ */
+int touch_list(wbp w, dptr d)
+   {
+   tended struct descrip l, r;
+   struct touchinfo *ip = NULL;
+   struct touches *tp;
+   struct b_list *hp;
+   int i, n = 0;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   tp = w->window->touches;
+   if (tp != NULL && tp->n > 0 &&
+       (ip = malloc(tp->n * sizeof(*ip))) != NULL)
+      for (n = 0; n < tp->n; n++)
+         ip[n] = tp->pts[n].i;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   Protect(hp = alclist(0, n > MinListSlots ? n : MinListSlots),
+           { free(ip); return RunError; });
+   l.dword = D_List;
+   BlkLoc(l) = (union block *)hp;
+   for (i = 0; i < n; i++) {
+      ip[i].has |= TI_POINTER;
+      ip[i].x -= w->context->dx;
+      ip[i].y -= w->context->dy;
+      r = nulldesc;
+      if (touch_value(&ip[i], &r) != Succeeded) {
+         free(ip);
+         return RunError;
+         }
+      c_put(&l, &r);
+      }
+   free(ip);
+   *d = l;
+   return Succeeded;
+   }
+
+/*
  * Enqueue an event, encoding time interval and key state with x and y values.
  */
 void qevent( wsp ws,         /* canvas */
@@ -610,6 +1284,19 @@ void qevent( wsp ws,         /* canvas */
              int x, int y,   /* x and y values */
              uword t,        /* ms clock value */
              long f)         /* modifier key flags */
+   {
+   struct touchinfo ti;
+
+   memset(&ti, 0, sizeof(ti));
+   ti.x = x;
+   ti.y = y;
+   qtouch(ws, e, &ti, t, f);
+   }
+
+/*
+ * Enqueue an event of the finger, mouse or gesture that ti describes.
+ */
+void qtouch(wsp ws, dptr e, struct touchinfo *ti, uword t, long f)
    {
    struct descrip d[3];
    uword ivl, mod;
@@ -639,9 +1326,11 @@ void qevent( wsp ws,         /* canvas */
 
    d[0] = *e;
    d[1].dword = d[2].dword = D_Integer;
-   IntVal(d[1]) = mod | (x & 0xFFFF);
-   IntVal(d[2]) = (ivl << 16) | (y & 0xFFFF);
-   evq_put(ws, d, 3);
+   IntVal(d[1]) = mod | (ti->x & 0xFFFF);
+   if (!(ti->has & TI_MOUSE))
+      IntVal(d[1]) |= (word)(ti->finger & EQ_FINGER_MASK) << EQ_FINGER_SHIFT;
+   IntVal(d[2]) = (ivl << 16) | (ti->y & 0xFFFF);
+   evq_puts(ws, d, 3, ti);
    }
 
 /*
@@ -653,11 +1342,21 @@ void qevent( wsp ws,         /* canvas */
  */
 void evq_put(wsp ws, dptr d, int n)
    {
+   evq_puts(ws, d, n, NULL);
+   }
+
+/* the same for an event that ti describes, with what the entry lacks */
+static void evq_puts(wsp ws, dptr d, int n, struct touchinfo *ti)
+   {
    int i;
 
    MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   if (ti != NULL && (ti->has & ~(TI_POINTER | TI_FINGER | TI_MOUSE)))
+      note_put(ws, d, ti);
    for (i = 0; i < n; i++)
       c_put(&(ws->listp), &d[i]);
+   if (ws->touches != NULL)
+      ws->touches->nput += n;
    MUTEX_UNLOCKID(MTX_EVENTWIN);
    }
 
@@ -676,17 +1375,20 @@ void evq_picking(wsp ws, int on)
 #endif                                  /* Graphics3D */
 
 /*
- * evq_get(ws, d) - take the first event off the event queue of ws: d[0] gets
- *  the event, noted as an echo if it is a string, d[1] and d[2] get x and y,
- *  and d[3] the list of what was picked in 3D, or &null.  d[1] is &null if
- *  the queue is malformed.  Returns 0 if there is no event to take.
+ * evq_get(ws, d, ti) - take the first event off the event queue of ws: d[0]
+ *  gets the event, noted as an echo if it is a string, d[1] and d[2] get x
+ *  and y, and d[3] the list of what was picked in 3D, or &null.  d[1] is
+ *  &null if the queue is malformed.  ti gets what else is known of a finger
+ *  or a gesture.  Returns 0 if there is no event to take.
  */
-int evq_get(wsp ws, dptr d)
+int evq_get(wsp ws, dptr d, struct touchinfo *ti)
    {
    int got;
+   word size;
    struct b_list *hp;
    struct descrip pick;
 
+   memset(ti, 0, sizeof(*ti));
    MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
    hp = BlkD(ws->listp, List);
    d[1] = d[2] = d[3] = pick = nulldesc;
@@ -696,10 +1398,12 @@ int evq_get(wsp ws, dptr d)
       return 0;
       }
 #endif                                  /* Graphics3D */
+   size = hp->size;
    got = c_get(hp, d);
    if (got && hp->size >= 2) {
       c_get(hp, &d[1]);
       c_get(hp, &d[2]);
+      note_get(ws, d, size, ti);
       if (hp->size > 0) {
          c_traverse(hp, &pick, 0);
          if (is:list(pick))
@@ -5265,6 +5969,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             *s++ = 'c';
          if (mask & WindowFocusMask)
             *s++ = 'f';
+         if (mask & TouchInputMask)
+            *s++ = 't';
+         if (mask & GestureInputMask)
+            *s++ = 'g';
          *s = 0;
          MakeStr(abuf, strlen(abuf), answer);
          break;

@@ -634,6 +634,60 @@ static void end_events(void)
 #endif                                    /* Concurrent */
    }
 
+/* milliseconds of a clock that nobody sets */
+static double x_ticks(void)
+   {
+   struct timespec ts;
+
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
+   }
+
+static int display_dpi(wdp wd);
+
+/* pixels in a millimetre of window ws */
+double touch_ppmm(wsp ws)
+   {
+   return display_dpi(ws->display) / 25.4;
+   }
+
+/*
+ * Report the holds that are due, after all events so far.  Returns the
+ * milliseconds until the next one, or -1.
+ */
+static int poll_touches(void)
+   {
+   wsp ws;
+   wbp wb, held;
+   unsigned long now = (unsigned long)x_ticks();
+   int due, next;
+
+   do {
+      held = NULL;
+      next = -1;
+      winrsc_lock();
+      for (ws = wstates; ws != NULL && held == NULL; ws = ws->next) {
+         due = touch_due(ws, now);
+         if (due == 0) {
+            for (wb = wbndngs; wb != NULL; wb = wb->next)
+               if (wb->window == ws && wb->refcount > 0) {
+                  wb->refcount++;
+                  held = wb;
+                  break;
+                  }
+            }
+         else if (due > 0 && (next < 0 || due < next))
+            next = due;
+         }
+      winrsc_unlock();
+      if (held != NULL) {
+         touch_act(held->window, now);
+         free_binding(held);            /* frees it if closed meanwhile */
+         }
+      } while (held != NULL);
+   return next;
+   }
+
 int pollevent()
    {
 #ifndef HELPER_THREAD
@@ -654,19 +708,11 @@ int pollevent()
             }
          }
       }
+   poll_touches();
    end_events();
 #endif                                  /* HELPER_THREAD */
 
    return 400;
-   }
-
-/* milliseconds of a clock that nobody sets */
-static double x_ticks(void)
-   {
-   struct timespec ts;
-
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
    }
 
 #ifdef Concurrent
@@ -680,15 +726,15 @@ static double x_ticks(void)
  * get a single item from w's pending queue; wait at most t milliseconds
  * if t > 0.  Returns 1, or -1 if the window died, -2 if time ran out.
  */
-int wgetq(wbp w, dptr res, int t)
+int wgetq(wbp w, dptr res, int t, struct touchinfo *ti)
    {
-   int posted = 0, r;
+   int posted = 0, r, due;
    double left, deadline = (t > 0) ? x_ticks() + t : 0.0;
 
    while (1) {
       wdp wd = w->window->display; /* leave inside loop; ws->pix can change! */
 
-      if (!EVQUEEMPTY(w) && EVQUEGET(w,*res)) {
+      if (!EVQUEEMPTY(w) && EVQUEGET(w,*res,ti)) {
          if (posted)
             scrubcursor(w);
          return 1;
@@ -707,7 +753,14 @@ int wgetq(wbp w, dptr res, int t)
        * so too, and look now and then whether another one has closed the
        * window.
        */
-      if ((t > 0 || THREADS_RUN) && !XPending(wd->display)) {
+      due = -1;                         /* when a button held is &hold */
+      if (!XPending(wd->display) && begin_events()) {
+         due = poll_touches();
+         end_events();
+         if (!EVQUEEMPTY(w))
+            continue;
+         }
+      if ((t > 0 || THREADS_RUN || due >= 0) && !XPending(wd->display)) {
          left = (t > 0) ? deadline - x_ticks() : WAIT_SLICE;
          if (left <= 0.0) {
             if (posted)
@@ -716,6 +769,8 @@ int wgetq(wbp w, dptr res, int t)
             }
          if (THREADS_RUN && left > WAIT_SLICE)
             left = WAIT_SLICE;
+         if (due >= 0 && left > due)
+            left = due;
          DEC_NARTHREADS;                /* let another thread collect */
          iselect(XConnectionNumber(wd->display), (int)left + 1);
          INC_NARTHREADS_CONTROLLED;
@@ -729,7 +784,7 @@ int wgetq(wbp w, dptr res, int t)
          idelay(1);
          continue;
          }
-      r = handle_misc(wd, (t > 0 || THREADS_RUN) ? NULL : w);
+      r = handle_misc(wd, (t > 0 || THREADS_RUN || due >= 0) ? NULL : w);
       end_events();
       if (r == -1) {
          if (posted)
@@ -2373,6 +2428,18 @@ int setinputmask(wbp w, char *val)
    else {
       ws->inputmask &= ~WindowFocusMask;
       }
+   if (strchr(val,'t')) {
+      ws->inputmask |= TouchInputMask;
+      }
+   else {
+      ws->inputmask &= ~TouchInputMask;
+      }
+   if (strchr(val,'g')) {
+      ws->inputmask |= GestureInputMask;
+      }
+   else {
+      ws->inputmask &= ~GestureInputMask;
+      }
 
    if (ws->win)
       XSelectInput(ws->display->display, ws->win, XMasks(ws->inputmask));
@@ -3616,6 +3683,7 @@ static void handle_mouse(wbp w, XButtonEvent *event)
      { Button1Mask, Button2Mask, Button3Mask };
    unsigned int tmp;
    int eventcode = 0;
+   struct touchinfo ti;
    struct descrip d;
 
    if (event->type == MotionNotify) {
@@ -3693,8 +3761,26 @@ static void handle_mouse(wbp w, XButtonEvent *event)
    w->window->pointerx = event->x;
    w->window->pointery = event->y;
 
+   /*
+    * The left button makes the gestures that a finger makes, see
+    * touch_event(), which queues its drags and its release.
+    */
+   memset(&ti, 0, sizeof(ti));
+   ti.has = TI_FINGER;
+   ti.x = event->x;
+   ti.y = event->y;
+   if ((eventcode == MOUSELEFTDRAG &&
+        touch_event(w->window, &ti, TOUCH_MOVE, (uword)event->time,
+                    event->state, (unsigned long)x_ticks())) ||
+       (eventcode == MOUSELEFTUP &&
+        touch_event(w->window, &ti, TOUCH_UP, (uword)event->time,
+                    event->state, (unsigned long)x_ticks())))
+      return;
    MakeInt(eventcode,&d);
    qevent(w->window, &d, event->x, event->y, (uword)event->time, event->state);
+   if (eventcode == MOUSELEFT)
+      touch_event(w->window, &ti, TOUCH_DOWN | TOUCH_TOLD, (uword)event->time,
+                  event->state, (unsigned long)x_ticks());
    }
 
 
@@ -3981,12 +4067,17 @@ int getdefault(wbp w, char *prog, char *opt, char *answer)
  * server says of the size of its screens is not used: it is a guess on
  * most of them.
  */
-int xdpi(wbp w)
+static int display_dpi(wdp wd)
    {
-   char *p = XGetDefault(w->window->display->display, "Xft", "dpi");
+   char *p = XGetDefault(wd->display, "Xft", "dpi");
    double dpi = (p != NULL) ? atof(p) : 0.0;
 
    return (dpi >= 1.0 && dpi < 10000.0) ? (int)(dpi + 0.5) : 96;
+   }
+
+int xdpi(wbp w)
+   {
+   return display_dpi(w->window->display);
    }
 
 /*

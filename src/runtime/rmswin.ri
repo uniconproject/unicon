@@ -651,6 +651,7 @@ void handle_mouse(wbp wb, UINT msg, WPARAM wp, LPARAM lp)
    long flags = 0, eventcode;
    POINT pt;
    HWND win;
+   struct touchinfo ti;
 
    x = LOWORD(lp);
    y = HIWORD(lp);
@@ -703,7 +704,51 @@ void handle_mouse(wbp wb, UINT msg, WPARAM wp, LPARAM lp)
    if (MK_CONTROL & wp) flags |= ControlMask;
    if (MK_SHIFT & wp) flags |= ShiftMask;
 
+   /*
+    * The left button makes the gestures that a finger makes, see
+    * touch_event(), which queues its drags and its release.
+    */
+   memset(&ti, 0, sizeof(ti));
+   ti.has = TI_FINGER;
+   ti.x = (short)x;
+   ti.y = (short)y;
+   if ((eventcode == MOUSELEFTDRAG &&
+        touch_event(ws, &ti, TOUCH_MOVE, t, flags, GetTickCount())) ||
+       (eventcode == MOUSELEFTUP &&
+        touch_event(ws, &ti, TOUCH_UP, t, flags, GetTickCount())))
+      return;
    qevent(ws, &d, x, y, t, flags);
+   if (eventcode == MOUSELEFT)
+      touch_event(ws, &ti, TOUCH_DOWN | TOUCH_TOLD, t, flags, GetTickCount());
+   }
+
+/* pixels in a millimetre of window ws */
+double touch_ppmm(wsp ws)
+   {
+   HDC hdc = GetDC(ws->iconwin);
+   int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+   ReleaseDC(ws->iconwin, hdc);
+   return (dpi > 0 ? dpi : 96) / 25.4;
+   }
+
+/*
+ * Report the holds that are due.  Returns the milliseconds until the next
+ * one, or -1.
+ */
+static int poll_touches(void)
+   {
+   wsp ws;
+   DWORD now = GetTickCount();
+   int due, next = -1;
+
+   for (ws = wstates; ws != NULL; ws = ws->next) {
+      due = touch_due(ws, now);
+      if (due == 0)
+         touch_act(ws, now);
+      else if (due > 0 && (next < 0 || due < next))
+         next = due;
+      }
+   return next;
    }
 
 LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -776,6 +821,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
    case WM_MOUSEMOVE:
       if (ws->curcursor)
          SetCursor(ws->curcursor);
+      if (!(MK_LBUTTON & wp))           /* let go outside of the window */
+         touch_lost(ws, 0);
       if ((ws->inputmask & PointerMotionMask) ||
           ((MK_LBUTTON | MK_RBUTTON | MK_MBUTTON) & wp))
          handle_mouse(wb,msg,wp,lp);
@@ -1212,6 +1259,7 @@ int pollevent()
       TranslateMessage(&m);
       DispatchMessage(&m);
       }
+   poll_touches();
    MUTEX_UNLOCKID(MTX_POLLEVENT);
    return POLL_INTERVAL;
    }
@@ -1414,13 +1462,13 @@ int wputc(int ci, wbp w)
  * wgetq - get event from pending queue; wait at most t milliseconds for one
  *  if t > 0, and return -2 when there was none
  */
-int wgetq(wbp w, dptr res, int t)
+int wgetq(wbp w, dptr res, int t, struct touchinfo *ti)
    {
    MSG m;
    wsp ws;
    int first = 0, i = 0, j;
-   int hascaret = 0;
-   DWORD start = GetTickCount(), passed;
+   int hascaret = 0, due;
+   DWORD start = GetTickCount(), passed, left;
    extern jmp_buf mark_sj;
    FILE *f;
 
@@ -1430,7 +1478,7 @@ int wgetq(wbp w, dptr res, int t)
       /*
        * grab the built up queue
        */
-      if (!EVQUEEMPTY(ws) && EVQUEGET(ws, *res)) {
+      if (!EVQUEEMPTY(ws) && EVQUEGET(ws, *res, ti)) {
          if (ws->hasCaret && ws->iconwin) {
             HideCaret(ws->iconwin);
             DestroyCaret();
@@ -1449,11 +1497,20 @@ int wgetq(wbp w, dptr res, int t)
          ws->hasCaret = 1;
          }
       i++;
-      if (t > 0 && !PeekMessage(&m, NULL, 0, 0, PM_NOREMOVE)) {
+      if (!PeekMessage(&m, NULL, 0, 0, PM_NOREMOVE)) {
+         due = poll_touches();          /* when a button held is &hold */
+         if (!EVQUEEMPTY(ws))
+            continue;
          passed = GetTickCount() - start;
-         if (passed >= (DWORD)t ||
-             MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)t - passed,
-                                       QS_ALLINPUT) == WAIT_TIMEOUT) {
+         left = (t <= 0) ? INFINITE :
+                ((passed < (DWORD)t) ? (DWORD)t - passed : 0);
+         if (due >= 0 && (DWORD)due < left) {
+            MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)due, QS_ALLINPUT);
+            continue;
+            }
+         if (left == 0 ||
+             (t > 0 && MsgWaitForMultipleObjects(0, NULL, FALSE, left,
+                                                QS_ALLINPUT) == WAIT_TIMEOUT)) {
             if (ws->hasCaret && ws->iconwin) {
                HideCaret(ws->iconwin);
                DestroyCaret();
@@ -1461,7 +1518,8 @@ int wgetq(wbp w, dptr res, int t)
                }
             return -2;                  /* timer expired */
             }
-         continue;
+         if (t > 0)
+            continue;
          }
       if (GetMessage(&m, NULL, 0, 0) == 0) longjmp(mark_sj, -1);
       TranslateMessage(&m);
@@ -3991,6 +4049,7 @@ wsp ws;
 /*      while (ws->win)
          if (pollevent() == -1) return -1;
 */
+      touch_free(ws);
       if (ws->windowlabel) { free(ws->windowlabel); ws->windowlabel=0;}
       if (ws->iconlabel) {free(ws->iconlabel); ws->iconlabel=0;}
       if (ws->pix)
@@ -4690,12 +4749,16 @@ int setinputmask(wbp w, char *val)
       ws->inputmask &= ~WindowFocusMask;
       }
    if (strchr(val,'t')) {
-      if (!(ws->inputmask | TouchInputMask)) {
-         ws->inputmask |= TouchInputMask;
-         }
+      ws->inputmask |= TouchInputMask;
       }
    else {
       ws->inputmask &= ~TouchInputMask;
+      }
+   if (strchr(val,'g')) {
+      ws->inputmask |= GestureInputMask;
+      }
+   else {
+      ws->inputmask &= ~GestureInputMask;
       }
    return Succeeded;
 }

@@ -769,6 +769,15 @@ pressed at the time of the most recently processed event, otherwise
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
+{\bf \&hold : integer } \hfill {\bf finger or button held in its place}
+
+\noindent
+\texttt{\&hold} is the event of a finger, or the left mouse button, that
+stays down for half a second without moving. It is reported when the
+window's \texttt{inputmask} attribute contains a \texttt{"g"}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
 {\bf \&interval : integer } \hfill {\bf time since last event}
 
 \noindent
@@ -842,6 +851,19 @@ event was read from a 3D window with the attribute \texttt{pick=on}.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
+{\bf \&pinch : integer } \hfill {\bf fingers move, turn or spread}
+
+\noindent
+\texttt{\&pinch} is the event of two or more fingers that move, turn or
+spread, with \texttt{\&x} and \texttt{\&y} the middle of them. The
+\texttt{dx}, \texttt{dy}, \texttt{scale} and \texttt{turn} of
+\texttt{\&touch} are what changed since the \texttt{\&pinch} before it.
+In the last one of a gesture \texttt{\&touch.fingers} is 0. It is
+reported when the window's \texttt{inputmask} attribute contains a
+\texttt{"g"}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
 {\bf \&rdrag : integer } \hfill {\bf right mouse button drag}
 
 \noindent
@@ -889,6 +911,69 @@ release event.
 \texttt{\&shift} produces the null value if the shift key was pressed at
 the time of the most recently processed event, otherwise
 \texttt{\&shift} fails.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \&swipe : integer } \hfill {\bf quick stroke}
+
+\noindent
+\texttt{\&swipe} is the event of a finger, or the mouse with its left
+button down, that moves more than 8 millimetres and lifts within half a
+second. The \texttt{dx}, \texttt{dy} and \texttt{speed} of
+\texttt{\&touch} are its way, in pixels, and its speed at the end, in
+pixels a second. It is reported when the window's \texttt{inputmask}
+attribute contains a \texttt{"g"}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \&tap : integer } \hfill {\bf short touch or click}
+
+\noindent
+\texttt{\&tap} is the event of a finger, or the left mouse button, that
+goes down and up within 0.3 seconds and moves less than 2 millimetres.
+\texttt{\&touch.taps} counts the taps that follow each other in the same
+place, each within 0.3 seconds, so it is 2 for a double tap. \texttt{\&tap}
+is reported when the window's \texttt{inputmask} attribute contains a
+\texttt{"g"}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \&touch : record? } \hfill {\bf finger or gesture of the last event}
+
+\noindent
+\index{touch screen}\texttt{\&touch} is a record of what is known of the
+finger, the mouse or the gesture that made the most recently processed
+event. It fails if that event was a key or anything else that is not made
+with a mouse or a finger. A field that the event does not have, or that
+the device does not report, is \texttt{\&null}.
+
+\begin{center}
+\begin{xtabular}{|m{0.9in}|m{4.2in}|}
+\hline
+\texttt{finger} & the number of the finger, the lowest from 1 that was free
+when it went down; 0 for a mouse; null for a \texttt{\&pinch}\\\hline
+\texttt{x}, \texttt{y} & its place, as \texttt{\&x} and \texttt{\&y}\\\hline
+\texttt{pressure} & 0.0 to 1.0; of a \texttt{\&tap} or a \texttt{\&swipe}
+the greatest\\\hline
+\texttt{size} & how wide the contact is at its widest, in pixels\\\hline
+\texttt{angle} & where the finger points, in degrees clockwise from up. Most
+devices do not tell the two ends of a finger apart; it is then from $-90$ to
+90\\\hline
+\texttt{fingers} & of a gesture: how many fingers make it\\\hline
+\texttt{dx}, \texttt{dy} & \texttt{\&swipe}, \texttt{\&pinch}: how far it
+moved\\\hline
+\texttt{scale} & \texttt{\&pinch}: how many times farther apart the fingers
+are\\\hline
+\texttt{turn} & \texttt{\&pinch}: how far they turned, in degrees
+clockwise\\\hline
+\texttt{speed} & \texttt{\&swipe}: in pixels a second\\\hline
+\texttt{taps} & \texttt{\&tap}: 1, or 2 for a double tap\\\hline
+\end{xtabular}
+\end{center}
+
+\noindent
+A touch that the system takes away, or that a gesture takes over, is an
+\texttt{\&lrelease} with \texttt{\&x} and \texttt{\&y} of $-1$.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -4612,7 +4697,7 @@ a letter outside of Latin-1, while mouse
 events are encoded as integers. The retrieval of an event is
 accompanied by assignments to the keywords \texttt{\&x}, \texttt{\&y},
 \texttt{\&row}, \texttt{\&col}, \texttt{\&interval},
-\texttt{\&control}, \texttt{\&shift}, \texttt{\&meta}, and if 3D
+\texttt{\&control}, \texttt{\&shift}, \texttt{\&meta}, \texttt{\&touch}, and if 3D
 attribute \texttt{{\textquotedblleft}pick=on{\textquotedblright}},
 \texttt{\&pick}. \texttt{Event()} fails if the timeout expires before
 an event occurs.
@@ -5091,6 +5176,17 @@ hexadecimal representation of an image. \texttt{Texture(w1, w2)}
 specifies that the contents of 2D or 3D window \texttt{w2} be used as
 a texture image that is applied to subsequent objects on the window
 \texttt{w1}. The display list element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Touches}
+\noindent
+{\bf Touches(w) : record* } \hfill {\bf fingers that are down}
+
+\noindent
+\texttt{Touches(w)} generates a record for each finger that is down in
+window \texttt{w} now, the oldest first, and for the mouse while its left
+button is down. The records are those of \texttt{\&touch}. The function does
+not depend on the window's \texttt{inputmask}.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Translate}

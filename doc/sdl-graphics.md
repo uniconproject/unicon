@@ -120,7 +120,13 @@ in the environment chooses the way for the frames drawn from then on. Either
 way the vertices of a frame's overlay and of its see-through polygons, lines
 and points are written together, once, into a buffer of their own.
 
-## Screens
+## Touch screens
+
+With `t` in `inputmask`, each finger on a touch screen is reported as a left
+mouse button of its own, and `&touch.finger` tells which one it is. Without
+it the first finger is the mouse. With `g` the gestures `&tap`, `&hold`,
+`&swipe` and `&pinch` are events. `&touch` is a record of what is known of a
+finger or a gesture. `Touches(w)` generates the fingers that are down now.
 
 `WAttrib(w, "dpi")` is how many pixels of the window make an inch, 96 times
 the scale of the display: the size that the system wants things to look, not a

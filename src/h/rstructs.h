@@ -14,6 +14,47 @@ struct errtab {
    char *errmsg;                /* error message */
    };
 
+#ifdef Graphics
+/*
+ * What is known of a finger, a mouse or a gesture; has says which of the
+ * values, as a sum of TI_ constants.
+ */
+struct touchinfo {
+   uword serial;                        /* of &touch: tells events apart */
+   int has;
+   int finger;                          /* from 1; 0 is a mouse */
+   int x, y;
+   double pressure;                     /* 0 to 1 */
+   double size;                         /* longest diameter, in pixels */
+   double angle;                        /* clockwise from up, in degrees */
+   int fingers;                         /* of a gesture */
+   double dx, dy;
+   double scale, turn;                  /* of a pinch; turn as angle */
+   double speed;                        /* of a swipe, pixels a second */
+   int taps;                            /* of a tap: 2 is a double tap */
+   };
+
+#define TI_POINTER      1               /* the event is one of these */
+#define TI_FINGER       2
+#define TI_PRESSURE     4
+#define TI_SIZE         8
+#define TI_ANGLE        16
+#define TI_FINGERS      32
+#define TI_MOVE         64              /* dx and dy, */
+#define TI_REALMOVE     128             /*  between pixels */
+#define TI_SCALE        256             /* scale and turn */
+#define TI_SPEED        512
+#define TI_TAKEN        1024            /* a drag that a gesture ended */
+#define TI_TAPS         2048
+#define TI_MOUSE        4096            /* a finger that stands for a mouse */
+
+#define TOUCH_DOWN      0               /* see touch_event() */
+#define TOUCH_MOVE      1
+#define TOUCH_UP        2
+#define TOUCH_GONE      3
+#define TOUCH_TOLD      4
+#endif                                  /* Graphics */
+
 /*
  * Descriptor
  */
@@ -964,6 +1005,8 @@ struct progstate {
       int LastEvAscent;
       uword PrevTimeStamp;                              /* previous timestamp */
       uword Xmod_Control, Xmod_Shift, Xmod_Meta;        /* control,shift,meta */
+      struct touchinfo AmperTinfo;                      /* what &touch tells */
+      struct descrip AmperTouch;                        /* &touch, once read */
       struct descrip Kywd_xwin[2];                      /* &window + ... */
 
    #ifdef Graphics3D

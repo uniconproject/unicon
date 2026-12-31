@@ -851,7 +851,11 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define SCROLLDOWN      (-14)
 #define FOCUSLOST       (-15)
 #define FOCUSBACK       (-16)
-#define LASTEVENTCODE   FOCUSBACK
+#define TOUCHTAP        (-17)
+#define TOUCHHOLD       (-18)
+#define TOUCHSWIPE      (-19)
+#define TOUCHPINCH      (-20)
+#define LASTEVENTCODE   TOUCHPINCH
 
 /*
  * Type codes (descriptors and blocks).
@@ -1788,6 +1792,8 @@ static inline word uq_char_key(const unsigned char *p, int w)
          #define xmod_control (curpstate->Xmod_Control)
          #define xmod_shift (curpstate->Xmod_Shift)
          #define xmod_meta (curpstate->Xmod_Meta)
+         #define amperTinfo (curpstate->AmperTinfo)
+         #define amperTouch (curpstate->AmperTouch)
       #ifdef Graphics3D
          #define amperPick   (curpstate->AmperPick)
       #endif                            /* Graphics3D */

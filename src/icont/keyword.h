@@ -34,6 +34,7 @@
 #define K_FAIL        24
 #define K_FEATURES    25
 #define K_FILE        26
+#define K_HOLD        70
 #define K_HOST        27
 #define K_INPUT       28
 #define K_INTERVAL    29
@@ -55,6 +56,7 @@
 #define K_PHI         45
 #define K_PI          46
 #define K_PICK        47
+#define K_PINCH       72
 #define K_POS         48
 #define K_PROGNAME    49
 #define K_RANDOM      50
@@ -68,7 +70,10 @@
 #define K_SOURCE      58
 #define K_STORAGE     59
 #define K_SUBJECT     60
+#define K_SWIPE       71
+#define K_TAP         69
 #define K_TIME        61
+#define K_TOUCH       68
 #define K_TRACE       62
 #define K_UCASE       63
 #define K_VERSION     64

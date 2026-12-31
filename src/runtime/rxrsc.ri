@@ -1508,6 +1508,7 @@ int free_window(wsp ws)
        */
       xcolors_lock();                   /* free_context_color() reads them */
       ws->numColors = ws->numiColors = 0;
+      touch_free(ws);
       if (ws->theColors) { free(ws->theColors); ws->theColors = NULL; }
       if (ws->iconColors) { free(ws->iconColors); ws->iconColors = NULL; }
       xcolors_unlock();

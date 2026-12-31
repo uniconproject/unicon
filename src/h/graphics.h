@@ -353,6 +353,12 @@ struct u3d_shadowparams {
 #define EQ_MOD_CONTROL (1L<<16L)
 #define EQ_MOD_META    (1L<<17L)
 #define EQ_MOD_SHIFT   (1L<<18L)
+/*
+ * The finger of a pointer event (&touch.finger) is in bits 19-26 of the x
+ * word; 0 is a mouse.
+ */
+#define EQ_FINGER_SHIFT 19
+#define EQ_FINGER_MASK  0xFF
 
 #define EVQUESUB(w,i) *evquesub(w,i)
 #define EQUEUELEN 256
@@ -794,6 +800,7 @@ typedef struct _wstate {
   char          *cursorname;
   struct descrip filep, listp;          /* icon values for this window */
   struct descrip keyrest;               /* bytes of a key that a read left */
+  struct touches *touches;              /* what touches it, or NULL */
   struct wbind_list *children;
   struct _wbinding *parent;
   wdp                display;

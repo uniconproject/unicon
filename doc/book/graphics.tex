@@ -345,7 +345,10 @@ the first event). Keywords \texttt{\&control}, \texttt{\&shift}, and
 \texttt{\&meta} are set by \texttt{Event()} to return the null value
 if those modifier keys were pressed at the time of the event;
 otherwise they fail. For resize events, \texttt{\&interval} is set to
-zero and modifier keywords fail. Keywords associated with event
+zero and modifier keywords fail. The keyword \texttt{\&touch} is a
+record of what is known of the finger or the gesture that made the event,
+and fails for a key and for every other event that is not made with a
+mouse or a finger. Keywords associated with event
 processing on windows are summarized in Table 7-3:
 
 \begin{center}
@@ -372,6 +375,8 @@ Succeeds of Control key pressed\\\hline
 Succeeds if Shift key pressed\\\hline
 \texttt{\&meta} &
 Succeeds if Alt (meta) key pressed\\\hline
+\texttt{\&touch} &
+Finger or gesture, a record\\\hline
 \end{xtabular}
 \end{center}
 
@@ -475,7 +480,7 @@ respectively. Resize events are produced when the window manager
 (usually at the behest of the user) resizes the window; no event is
 generated when an Unicon program resizes its window.
 
-\paragraph{Key Release, Mouse Motion, and Window Closure Events}
+\paragraph{Key Release, Mouse Motion, Window Closure, and Touch Events}
 The canvas attribute \texttt{inputmask} allows programs to request
 four kinds of additional input events on windows. These events pose
 enough performance or portability obstacles that they are not produced
@@ -504,6 +509,96 @@ events for the press of a character key, ahead of the character
 itself, and for the press and release of modifier keys such as Shift.
 A portable program should accept either form of release and ignore
 integer events it does not recognize.
+
+\index{touch screen}\index{finger}A \texttt{"t"} in the inputmask
+requests every finger on a touch screen. Each finger is then a pointer
+of its own that reports \texttt{\&lpress} when it goes down,
+\texttt{\&ldrag} when it moves and \texttt{\&lrelease} when it lifts,
+with \texttt{\&x}, \texttt{\&y} and \texttt{\&interval} as for a
+mouse. \texttt{\&touch.finger} tells the fingers apart: a finger
+gets the lowest number from 1 that no other finger on the screen has,
+and keeps it until it lifts. A mouse is finger 0, so a program written
+for fingers also runs with a mouse. A window and its subwindows should
+all have the \texttt{"t"} or all lack it.
+
+\iconcode{
+WAttrib("inputmask=t")\\
+case Event() of \{\\
+ \ \ \&lpress {\textbar} \&ldrag: line[\&touch.finger] := [\&x, \&y]\\
+ \ \ \&lrelease: delete(line, \&touch.finger)\\
+ \ \ \}
+}
+
+\noindent
+The system can take a touch away from a program, for example when a
+notification is pulled down, when the window loses the input focus or
+when the application leaves the foreground. Such a finger is released
+like any other, so that none is left down, and its \texttt{\&lrelease}
+has \texttt{\&x} and \texttt{\&y} of $-1$, a place no finger can be:
+a program that takes a short touch for a tap can tell that this one was
+not. A finger that rests without moving produces no events.
+
+Without a \texttt{"t"} a window sees a touch screen as a mouse: the
+first finger is the left mouse button and the other fingers are
+ignored. Fingers are reported by SDL graphics. X11 and MS Windows
+native graphics accept the \texttt{"t"} and report it in the
+attribute's value, and a touch screen there remains a mouse.
+
+The fields \texttt{pressure}, \texttt{size} and \texttt{angle} of
+\texttt{\&touch} tell how a finger touches, as far as the device
+reports it; what it does not report is \texttt{\&null}. A line that is
+as wide as the finger that draws it, and a pixel wide elsewhere, is
+
+\iconcode{
+WAttrib("linewidth=" {\textbar}{\textbar} integer({\textbackslash}\&touch.size {\textbar} 1))
+}
+
+\noindent
+\index{Touches}Events tell what happened. A program that
+draws continuously, such as a game, asks at every picture what is down at
+that time. \texttt{Touches(w)} generates a record like \texttt{\&touch} for
+each finger that is down in the window:
+
+\iconcode{
+every t := Touches(w) do FillCircle(w, t.x, t.y, 40)
+}
+
+\noindent
+It takes no event off the queue.
+
+\index{gesture}\index{tap}\index{swipe}\index{pinch}A \texttt{"g"} in
+the inputmask requests gestures, as events of their own:
+\texttt{\&tap} for a short touch or a click, \texttt{\&hold} for a
+finger or the left button that stays down in its place for half a second,
+\texttt{\&swipe} for a quick stroke, and \texttt{\&pinch} while two or
+more fingers move, turn or spread. \texttt{\&x} and \texttt{\&y} are the
+place, for a pinch the middle of the fingers, and the fields of
+\texttt{\&touch} are the measures. Each \texttt{\&pinch} tells what
+changed since the one before it, so a viewer moves, scales and turns its
+picture by each:
+
+\iconcode{
+WAttrib("inputmask=g")\\
+case Event() of \{\\
+ \ \ \&ldrag: move\_to(\&x, \&y)\\
+ \ \ \&tap: \ \ choose(\&x, \&y)\\
+ \ \ \&hold: \ show\_menu(\&x, \&y)\\
+ \ \ \&swipe: turn\_page(\&touch.dx)\\
+ \ \ \&pinch: \{\\
+ \ \ \ \ \ zoom *:= {\textbackslash}\&touch.scale\\
+ \ \ \ \ \ angle +:= {\textbackslash}\&touch.turn\\
+ \ \ \ \ \ \}\\
+ \ \ \}
+}
+
+\noindent
+The last \texttt{\&pinch} of a gesture has 0 \texttt{fingers} and no
+measures. Presses, drags and releases are still reported. When a hold or
+a pinch begins while a drag is under way, the drag ends with an
+\texttt{\&lrelease} at $-1,-1$, so a program with both does not follow a
+finger twice; with a \texttt{"t"} as well, every finger is reported to its
+end. X11 and MS Windows native graphics report the gestures that the mouse
+makes, and only SDL graphics those of fingers.
 
 \paragraph{Event Queue Manipulation}
 The event queue is an Unicon list that stores events until the program

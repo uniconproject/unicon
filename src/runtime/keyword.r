@@ -1069,6 +1069,23 @@ keyword{0,1} meta
    inline { if (is:null(lastEventWin)) runerr(140, lastEventWin);
             else if (xmod_meta) return nulldesc; else fail; }
 end
+
+"&touch - what is known of the finger or gesture of the last event, a record."
+keyword{0,1} touch
+   abstract { return record }
+   body {
+      tended struct descrip value;
+#if !ConcurrentCOMPILER
+      CURTSTATVAR();
+#endif                                  /* !ConcurrentCOMPILER */
+      if (is:null(lastEventWin)) runerr(140, lastEventWin);
+      switch (touch_last(&amperTinfo, &amperTouch, &value)) {
+         case RunError: runerr(0);
+         case Failed:   fail;
+         }
+      return value;
+      }
+end
 #else                                   /* Graphics */
 "&col - mouse horizontal position in text columns."
 keyword{0} col
@@ -1117,6 +1134,12 @@ keyword{0} meta
    abstract { return empty_type }
    inline { fail; }
 end
+
+"&touch - what is known of the finger or gesture of the last event, a record."
+keyword{0} touch
+   abstract { return empty_type }
+   inline { fail; }
+end
 #endif                                  /* Graphics */
 
 "&lpress - left button press."
@@ -1158,6 +1181,22 @@ end
 "&resize - window resize."
 keyword{1} resize
    abstract { return integer} inline { return C_integer RESIZED; }
+end
+"&tap - a short touch, or a click."
+keyword{1} tap
+   abstract { return integer} inline { return C_integer TOUCHTAP; }
+end
+"&hold - a finger or the left button that stays down in its place."
+keyword{1} hold
+   abstract { return integer} inline { return C_integer TOUCHHOLD; }
+end
+"&swipe - a quick stroke."
+keyword{1} swipe
+   abstract { return integer} inline { return C_integer TOUCHSWIPE; }
+end
+"&pinch - two or more fingers move, turn or spread."
+keyword{1} pinch
+   abstract { return integer} inline { return C_integer TOUCHPINCH; }
 end
 
 "&ascii - a cset consisting of the 128 ascii characters"

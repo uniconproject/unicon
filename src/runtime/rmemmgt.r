@@ -963,6 +963,7 @@ static void openregions(struct region *rp)
       markblock(&(kywd_xwin[XKey_Window]));
    if (is:file(lastEventWin))
       markblock(&(lastEventWin));
+   PostDescrip(amperTouch);
 #endif                                  /* Graphics */
 #endif                                  /* MultiProgram */
 
@@ -1248,6 +1249,7 @@ static void markprogram(struct progstate *pstate)
     * no marking for &x, &y, &row, &col, &interval, all integers
     */
 #ifdef Graphics
+   PostDescrip(pstate->AmperTouch);     /* &touch */
    PostDescrip(pstate->LastEventWin);   /* last Event() win */
    PostDescrip(pstate->Kywd_xwin[XKey_Window]); /* &window */
 #endif                                  /* Graphics */

@@ -2753,6 +2753,30 @@ function{0,1} TextWidth(argv[argc])
 end
 
 
+"Touches(w) - generate the fingers that are down in window w, as records."
+
+function{*} Touches(argv[argc])
+   abstract {
+      return any_value
+      }
+   body {
+      wbp w;
+      int warg = 0;
+      tended struct descrip l, d;
+      OptWindow(w);
+
+      if (argc > warg)
+         runerr(146, argv[warg]);
+      pollevent();
+      if (touch_list(w, &l) != Succeeded)
+         runerr(0);
+      while (c_get(BlkD(l,List), &d))
+         suspend d;
+      fail;
+      }
+end
+
+
 "Uncouple(w) - uncouple window"
 
 function{1} Uncouple(w)
@@ -3869,6 +3893,7 @@ MissingFunc1(QueryPointer)
 MissingFuncV(Raise)
 MissingFuncV(ReadImage)
 MissingFuncV(TextWidth)
+MissingFuncV(Touches)
 MissingFunc1(Uncouple)
 MissingFuncV(WAttrib)
 MissingFuncV(WDefault)

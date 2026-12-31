@@ -105,6 +105,8 @@ extern int unicon_xft;
  */
 #define WindowClosureMask    (1L<<30)
 #define WindowFocusMask      (1L<<29)
+#define TouchInputMask       (1L<<28)
+#define GestureInputMask     (1L<<27)
 
 /*
  * This macro allows the "true" X input masks to be
@@ -196,7 +198,7 @@ extern int unicon_xft;
 /*
  * take an event into the four descriptors that begin with d, see evq_get()
  */
-#define EVQUEGET(w,d) evq_get((w)->window, &(d))
+#define EVQUEGET(w,d,ti) evq_get((w)->window, &(d), ti)
 
 #define EVQUEEMPTY(w) (BlkD((w)->window->listp,List)->size == 0)
 

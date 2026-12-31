@@ -1,0 +1,42 @@
+#
+# The pinch of a touchpad, which SDL reports as a gesture without fingers.
+# The events are given to SDL through the foreign function interface.
+#
+
+record pinch_ev(type, scale, window)
+
+$define PINCH_BEGIN      16r710
+$define PINCH_UPDATE     16r711
+$define PINCH_END        16r712
+
+procedure main()
+   local w, push, from_id, title_of, id, p, mask, e
+
+   w := open("touchpad", "g", "size=300,200") |
+      stop("no window: ", &errortext)
+   # every SDL event is copied as 128 bytes
+   push := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct z *); " ||
+      "struct z as pinch_ev = 128 8 {uint32_t type 0 4, " ||
+      "float scale 16 4, uint32_t window 20 4}")
+   from_id := sdl("SDL_GetWindowFromID", "void *SDL_GetWindowFromID(uint32_t)")
+   title_of := sdl("SDL_GetWindowTitle", "const char *SDL_GetWindowTitle(void *)")
+   every id := 1 to 100 do
+      if p := from_id(id) & title_of(p) == "touchpad" then break
+   while Event(w, 200)
+
+   every mask := "" | "t" | "g" | "tg" do {
+      WAttrib(w, "inputmask=" || mask)
+      write("inputmask ", image(mask))
+      every push(pinch_ev(PINCH_BEGIN, 1.0, id) |
+                 pinch_ev(PINCH_UPDATE, 1.25, id) |
+                 pinch_ev(PINCH_END, 1.0, id))
+      while e := Event(w, 200) do
+         write(if e === &pinch then "   pinch" else image(e),
+            " fingers ", &touch.fingers, " scale ", image(&touch.scale),
+            " turn ", image(&touch.turn))
+      }
+end
+
+procedure sdl(name, proto)
+   return loadfunc("SDL3", name, proto) | stop("can't load ", name)
+end

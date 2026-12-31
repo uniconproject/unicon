@@ -397,6 +397,8 @@ void u3db_mesh(void *b, struct u3d_mesh *m, struct u3d_vertex *v, int n);
 void u3db_drawmesh(void *b, struct u3d_mesh *m, struct u3d_draw *d);
 void u3db_draw(void *b, struct u3d_vertex *v, int n, int prim,
                struct u3d_draw *d);
+void u3db_hold(void *b, struct u3d_vertex *v, long n);
+void u3db_drawheld(void *b, long first, int n, int prim, struct u3d_draw *d);
 void u3db_teximage(int width, int height, unsigned char *rgb,
                    unsigned char *alpha, int update);
 int u3db_seethrough(unsigned int name);
@@ -3047,7 +3049,7 @@ static void u3d_drawlater(int over)
       l->d.mat = &l->mat;
       switch (l->kind) {
          case U3D_LVERTICES:
-            u3db_draw(st->backend, st->lv + l->first, l->n, l->prim, &l->d);
+            u3db_drawheld(st->backend, l->first, l->n, l->prim, &l->d);
             break;
          case U3D_LMESH:
             m = u3d_getmesh(l->shape, l->slices, l->rings, l->par[0],
@@ -6933,6 +6935,7 @@ static int u3d_walk(wbp w)
       rv = traversefunctionlist(w);
 
    if (!st->pick && !st->shadowpass) {
+      u3db_hold(st->backend, st->lv, st->nlv);
       u3d_drawlater(0);
       st->walking = 0;
       st->lastvalid = st->bvalid;

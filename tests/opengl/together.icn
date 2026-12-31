@@ -1,0 +1,97 @@
+#
+# Held draws: the see-through draws of the scene and the draws of the
+# overlay, many of each and one among the other, with wide lines and a
+# shape between them.  Each shows its own vertices, and the frame is the
+# same whether other draws share a buffer or have one each
+# (UNICON_3DSTREAM).
+#
+procedure main()
+   local w, h, canvas, i, c, one, apart
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("together", "gl", "size=200,160", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+   h := Clone(w, "overlay=on") | stop("no clone")
+   Shading(w, "flat")
+   Fg(w, "diffuse red")
+   square(w, 0, 0, -6, 5)
+
+   # 400 of each: more vertices than are held at first
+   every i := 0 to 399 do {
+      Fg(w, "diffuse " || (if i % 2 = 0 then "0,65535,0" else "0,0,65535") ||
+            ",32768")
+      # even ones on the left, odd ones on the right, nearer and nearer
+      square(w, if i % 2 = 0 then -1 else 1, 0, -5 + i * 0.002, 0.5)
+      Fg(h, if i % 3 = 0 then "white" else if i % 3 = 1 then "yellow"
+            else "cyan")
+      FillRectangle(h, 10 * (i % 20), 8 * (i / 20), 5, 4)
+      if i = 200 then {
+         Fg(w, "diffuse 65535,65535,65535,32768")
+         WAttrib(w, "linewidth=7")
+         DrawLine(w, -2, 1.2, -4, 2, 1.2, -4)
+         # one whose ends a shader moves, which the GPU widens
+         Shading(w, "vec3 shape(vec3 p) { return p + vec3(0, 0.3, 0); }")
+         DrawLine(w, -2, -1.5, -4, 2, -1.5, -4)
+         Shading(w, "flat")
+         WAttrib(w, "linewidth=1")
+         DrawSphere(w, 0, -1.2, -4, 0.3)
+         }
+      }
+
+   setenv("UNICON_3DSTREAM", "one")
+   one := frame(w)
+   setenv("UNICON_3DSTREAM", "apart")
+   apart := frame(w)
+   result("the same", create one == apart)
+
+   # the last see-through square of each side is the one in front
+   # between the pieces of the overlay, which are 5 by 4 every 10 by 8
+   c := rgb(Pixel(w, 67, 86, 1, 1))
+   result("left", create c[2] > 60000 & c[3] < 1000)
+   c := rgb(Pixel(w, 137, 86, 1, 1))
+   result("right", create c[3] > 60000 & c[2] < 1000)
+   c := rgb(Pixel(w, 107, 22, 1, 1))
+   result("line", create c[1] > 60000 & 10000 < c[2] = c[3])
+   c := rgb(Pixel(w, 47, 142, 1, 1))
+   result("moved line", create c[1] > 60000 & 10000 < c[2] = c[3])
+   c := rgb(Pixel(w, 97, 142, 1, 1))
+   result("sphere", create c[1] > 60000 & 10000 < c[2] = c[3])
+
+   # each piece of the overlay, by the color it was given
+   every i := 0 to 399 do {
+      c := rgb(Pixel(w, 10 * (i % 20) + 2, 8 * (i / 20) + 2, 1, 1))
+      if not (c[1] = (if i % 3 = 2 then 0 else 65535) & c[2] = 65535 &
+              c[3] = (if i % 3 = 1 then 0 else 65535)) then
+         write("overlay piece ", i, " is ", c[1], ",", c[2], ",", c[3])
+      }
+   # and none where there is none
+   c := rgb(Pixel(w, 7, 6, 1, 1))
+   result("between", create c[1] = 65535 & c[2] = c[3] = 0)
+end
+
+procedure square(w, x, y, z, s)
+   FillPolygon(w, x - s, y - s, z, x + s, y - s, z, x + s, y + s, z,
+               x - s, y + s, z)
+end
+
+# all the pixels of the window once it is redrawn
+procedure frame(w)
+   local s
+   Refresh(w)
+   s := ""
+   every s ||:= Pixel(w, 0, 0, 200, 160) || " "
+   return s
+end
+
+# the three numbers of a color
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, integer(tab(many(&digits)))) do move(1)
+   return l
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

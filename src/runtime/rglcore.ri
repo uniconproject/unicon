@@ -346,6 +346,7 @@ struct u3db_program {                   /* that lights and colors a draw */
    };
 
 #define U3DB_NSTREAMS 64                /* buffers for one draw each */
+#define U3DB_NHELD 3                    /* and for those of a frame */
 
 struct u3db_context {
    struct u3db_program main;            /* the runtime's own */
@@ -385,6 +386,8 @@ struct u3db_context {
    GLuint stream[U3DB_NSTREAMS];        /* in place of it, */
    int apart, nstream;                  /* if set, and the last one used */
    GLuint streamed;                     /* what u3db_stream() wrote to */
+   GLuint held[U3DB_NHELD];             /* what u3db_hold() writes to, */
+   int nheld;                           /*    and the last one used */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
    };
 
@@ -1612,6 +1615,7 @@ void u3db_freecontext(void *bp)
          glDeleteTextures(1, &b->bonetex);
       gl_DeleteBuffers(1, &b->vbo);
       gl_DeleteBuffers(U3DB_NSTREAMS, b->stream);
+      gl_DeleteBuffers(U3DB_NHELD, b->held);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
       }
@@ -2331,9 +2335,6 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
    return pos;
 }
 
-static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
-                           int n, struct u3d_draw *d);
-
 /*
  * u3db_apart() - whether each draw has a buffer of its own: with OpenGL ES,
  * unless UNICON_3DSTREAM in the environment is "one" or "apart".
@@ -2347,6 +2348,46 @@ static void u3db_apart(struct u3db_context *b)
 }
 
 /*
+ * u3db_hold() - copy the n vertices v into a buffer at once, for the calls
+ * of u3db_drawheld() that follow, each of some of them.  Each copy takes
+ * some drivers for phones as long as a draw does or longer, and an overlay
+ * may have hundreds of small draws in a frame.
+ */
+void u3db_hold(void *bp, struct u3d_vertex *v, long n)
+{
+   struct u3db_context *b = bp;
+
+   if (n < 1)
+      return;
+   b->nheld = (b->nheld + 1) % U3DB_NHELD;
+   if (b->held[b->nheld] == 0)
+      gl_GenBuffers(1, &b->held[b->nheld]);
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->held[b->nheld]);
+   gl_BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)n * sizeof(struct u3d_vertex),
+                 v, GL_STREAM_DRAW);
+}
+
+static void u3db_widelines(struct u3db_context *b, GLuint vbo, long first,
+                           int n, struct u3d_draw *d);
+
+/*
+ * u3db_drawn() - draw the n vertices in the buffer vbo from the one at
+ * first, with the state that u3db_state() has given.
+ */
+static void u3db_drawn(struct u3db_context *b, GLuint vbo, long first,
+                       int n, int prim, struct u3d_draw *d)
+{
+   if (prim == U3D_WIDELINES) {
+      u3db_widelines(b, vbo, first, n, d);
+      return;
+      }
+   u3db_vertices(vbo, d->vcolors);
+   glDrawArrays(prim, (GLint)first, n);
+   if (d->vcolors)
+      u3db_noarray(5, 1.0);
+}
+
+/*
  * u3db_draw() - draw n vertices that are not kept.  They are appended to
  * one buffer, which is started afresh whenever it is full.
  */
@@ -2354,31 +2395,37 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
                struct u3d_draw *d)
 {
    struct u3db_context *b = bp;
-   long bytes = (long)n * sizeof(struct u3d_vertex);
-   GLint first;
+   long pos;
 
    if (n < 1)
       return;
-   if (prim == U3D_WIDELINES) {
-      u3db_widelines(b, v, n, d);
-      return;
-      }
    u3db_state(b, d);
-   first = (GLint)(u3db_stream(b, v, bytes) / sizeof(struct u3d_vertex));
-   u3db_vertices(b->streamed, d->vcolors);
-   glDrawArrays(prim, first, n);
-   if (d->vcolors)
-      u3db_noarray(5, 1.0);
+   pos = u3db_stream(b, v, (long)n * sizeof(struct u3d_vertex));
+   u3db_drawn(b, b->streamed, pos / sizeof(struct u3d_vertex), n, prim, d);
 }
 
 /*
- * u3db_widelines() - draw the n / 2 lines between the vertices of v, two
+ * u3db_drawheld() - draw n of the vertices that u3db_hold() copied last,
+ * from the one at first.
+ */
+void u3db_drawheld(void *bp, long first, int n, int prim, struct u3d_draw *d)
+{
+   struct u3db_context *b = bp;
+
+   if (n < 1)
+      return;
+   u3db_state(b, d);
+   u3db_drawn(b, b->held[b->nheld], first, n, prim, d);
+}
+
+/*
+ * u3db_widelines() - draw the n / 2 lines between those vertices, two
  * for each, as wide as d->wide says, with a shader that has shape().
  * Each is one instance of a strip of four corners, which has the vertices
  * of both ends: the shader finds where they are before it can tell which
  * way the width goes.
  */
-static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
+static void u3db_widelines(struct u3db_context *b, GLuint vbo, long first,
                            int n, struct u3d_draw *d)
 {
    static struct {
@@ -2391,17 +2438,16 @@ static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
       { 2, 6, 2, GL_FLOAT, 6 * sizeof(float) },
       { 5, 7, 4, GL_UNSIGNED_SHORT, 8 * sizeof(float) },
       };
-   long bytes = (long)n * sizeof(struct u3d_vertex), pos;
+   ptrdiff_t pos = (ptrdiff_t)first * sizeof(struct u3d_vertex);
    GLsizei stride = 2 * sizeof(struct u3d_vertex);
    int i, na = d->vcolors ? 4 : 3;
 
-   u3db_state(b, d);
-   pos = u3db_stream(b, v, bytes);
+   gl_BindBuffer(GL_ARRAY_BUFFER, vbo);
    for (i = 0; i < na; i++) {
       gl_VertexAttribPointer(a[i].at, a[i].size, a[i].type, GL_TRUE, stride,
-                             (void *)(ptrdiff_t)(pos + a[i].from));
+                             (void *)(pos + a[i].from));
       gl_VertexAttribPointer(a[i].second, a[i].size, a[i].type, GL_TRUE,
-                             stride, (void *)(ptrdiff_t)(pos + a[i].from +
+                             stride, (void *)(pos + a[i].from +
                                               sizeof(struct u3d_vertex)));
       if (a[i].at == 5)
          gl_EnableVertexAttribArray(5);

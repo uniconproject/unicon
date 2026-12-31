@@ -473,8 +473,10 @@ the backend (:ref:`section 7.16 <sec-shaders>`).
 Each context gets a shader program for what is lit and
 textured, and once they are used one each for particles, the sky
 and effects; one stream
-buffer for vertices that are drawn once, and the vertex buffers
-of its cached meshes. A core profile draws nothing without a
+buffer for vertices that are drawn once; a few that take turns, a
+frame each, for those of the overlay and of see-through polygons,
+lines and points, which are copied all together; and the vertex
+buffers of its cached meshes. A core profile draws nothing without a
 vertex array object, and vertex array objects are never shared
 between OpenGL contexts. So each OpenGL context binds one
 vertex array object for good, and the vertex layout is given at

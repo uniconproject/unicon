@@ -120,6 +120,14 @@ in the environment chooses the way for the frames drawn from then on. Either
 way the vertices of a frame's overlay and of its see-through polygons, lines
 and points are written together, once, into a buffer of their own.
 
+## Screens
+
+`WAttrib(w, "dpi")` is how many pixels of the window make an inch, 96 times
+the scale of the display: the size that the system wants things to look, not a
+measured one. `WAttrib(w, "safearea")` is the part of the window that is
+clear of what the system puts in front of it, as `WxH+X+Y`; on a desktop it
+is the whole window.
+
 ## Linux
 
 Install the SDL3 and FreeType development packages, and fontconfig if you

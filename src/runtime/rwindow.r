@@ -4491,6 +4491,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             case A_WIDTH: case A_X: case A_Y:
             case A_DEPTH: case A_DISPLAYHEIGHT: case A_DISPLAYWIDTH:
             case A_FHEIGHT: case A_FWIDTH: case A_ASCENT: case A_DESCENT:
+            case A_DPI: case A_SAFEAREA:
             case -1:
                break;
             default:
@@ -5009,6 +5010,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_FWIDTH:
       case A_ASCENT:
       case A_DESCENT:
+      case A_DPI:
+      case A_SAFEAREA:
          ReturnErrNum(147, RunError);
       /*
        * invalid attribute
@@ -5213,6 +5216,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeStr(abuf, strlen(abuf), answer);
          break;
          }
+#else                                   /* Graphics3D */
+      case A_DIM:
+         MakeInt(0, answer);            /* every window is a 2D one */
+         break;
 #endif                                  /* Graphics3D */
       case A_VISUAL:
          if (getvisual(w, abuf) == Failed) return Failed;
@@ -5358,6 +5365,18 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_DISPLAYWIDTH:
          MakeInt(DISPLAYWIDTH(w), answer);
          break;
+      case A_DPI:
+         MakeInt(WINDOWDPI(w), answer);
+         break;
+      case A_SAFEAREA: {
+         int x = 0, y = 0, wd = ws->width, ht = ws->height;
+#ifdef SDLGraphics
+         sdl_safearea(w, &x, &y, &wd, &ht);
+#endif                                  /* SDLGraphics */
+         sprintf(abuf, "%dx%d+%d+%d", wd, ht, x, y);
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
+         }
       case A_CURSOR:
          sprintf(abuf,"%s",(ISCURSORON(w)?"on":"off"));
          MakeStr(abuf, strlen(abuf), answer);
@@ -5873,6 +5892,7 @@ stringint attribs[] = {
    {"display",          A_DISPLAY},
    {"displayheight",    A_DISPLAYHEIGHT},
    {"displaywidth",     A_DISPLAYWIDTH},
+   {"dpi",              A_DPI},
    {"drawop",           A_DRAWOP},
    {"dx",               A_DX},
    {"dy",               A_DY},
@@ -5935,6 +5955,7 @@ stringint attribs[] = {
    {"rings",            A_RINGS},
    {"row",              A_ROW},
    {"rows",             A_ROWS},
+   {"safearea",         A_SAFEAREA},
    {"selection",        A_SELECTION},
    {"size",             A_SIZE},
    {"slices",           A_SLICES},

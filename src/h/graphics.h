@@ -1039,7 +1039,9 @@ struct wbind_list {
 #define A_TEXFILTER     94
 #define A_UTF8          95
 #define A_CLIPBOARD     96
+#define A_DPI           97
+#define A_SAFEAREA      98
 
-#define NUMATTRIBS      96
+#define NUMATTRIBS      98
 
 #define XICONSLEEP      20 /* milliseconds */

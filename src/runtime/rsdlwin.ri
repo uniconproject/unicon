@@ -282,6 +282,57 @@ int sdl_displaysize(int which)
 }
 
 /*
+ * The window w is on: that of the outermost parent of a subwindow, and
+ * NULL while it is hidden.
+ */
+static struct usdlwin *sdl_topwin(wsp ws)
+{
+   while (ws->parent)
+      ws = ws->parent->window;
+   return ws->win;
+}
+
+int sdl_dpi(wbp w)
+{
+   return usdl_dpi(sdl_topwin(w->window));
+}
+
+/*
+ * The part of w that is clear of notches and of the system's controls.
+ * The arguments come in as the whole window; a subwindow has the part of
+ * that which is inside its parents.
+ */
+void sdl_safearea(wbp w, int *x, int *y, int *wd, int *ht)
+{
+   wsp ws = w->window, p;
+   int left = 0, top = 0, right = *wd, bottom = *ht;
+   int l, t, r, b, dx = 0, dy = 0;      /* dx, dy: where w is in ws */
+
+   while (ws->parent) {
+      dx += (ws->posx == -(MaxInt) ? 0 : ws->posx) + ws->border;
+      dy += (ws->posy == -(MaxInt) ? 0 : ws->posy) + ws->border;
+      p = ws->parent->window;
+      left = Max(left, -dx);
+      top = Max(top, -dy);
+      right = Min(right, (int)p->width - dx);
+      bottom = Min(bottom, (int)p->height - dy);
+      ws = p;
+      }
+   if (usdl_safe_area(ws->win, &l, &t, &r, &b)) {
+      left = Max(left, l - dx);
+      top = Max(top, t - dy);
+      right = Min(right, r - dx);
+      bottom = Min(bottom, b - dy);
+      }
+   if (left >= right || top >= bottom)
+      left = top = right = bottom = 0;
+   *x = left;
+   *y = top;
+   *wd = right - left;
+   *ht = bottom - top;
+}
+
+/*
  * Subwindows have no window of their own: they are drawn over their
  * parent's canvas, later ones on top, when the top-level window is shown.
  */

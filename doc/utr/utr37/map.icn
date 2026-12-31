@@ -1,0 +1,90 @@
+# map.icn - a map for fingers or for the mouse.  One finger moves it, two
+# move, scale and turn it, a double tap puts it back, and a finger that is
+# held marks a place.
+#
+global w, x, y, zoom, angle             # the map's middle, scale and turn
+global coast, marks
+
+procedure main()
+   local at, t, i
+
+   w := open("Map", "g", "size=480,640", "resize=on",
+      "bg=light blue", "fillstyle=solid", "inputmask=g") | stop("no window")
+   coast := []
+   every i := 0 to 350 by 10 do
+      put(coast, polar(100 + 20 * sin(dtor(3 * i)) + 9 * cos(dtor(7 * i)), i))
+   marks := []
+   put_back()
+   repeat {
+      show()
+      case Event(w) of {
+         &lpress: at := [&x, &y]
+         &ldrag:
+            if \at then {
+               x +:= &x - at[1]
+               y +:= &y - at[2]
+               at := [&x, &y]
+               }
+         &lrelease: at := &null
+         &tap: if &touch.taps = 2 then put_back()
+         &hold: put(marks, on_map(&x, &y))
+         &pinch:
+            if (t := &touch).fingers > 0 then {
+               at := polar(t.scale, t.turn)
+               turn_about(t, at[1], at[2])
+               zoom *:= t.scale
+               angle +:= t.turn
+               at := &null
+               }
+         &resize: put_back()
+         "q" | "\e": break
+         }
+      }
+end
+
+# the middle goes where the fingers t take it
+procedure turn_about(t, c, s)
+   local dx, dy
+   dx := x + t.dx - t.x
+   dy := y + t.dy - t.y
+   x := t.x + dx * c - dy * s
+   y := t.y + dx * s + dy * c
+end
+
+procedure put_back()
+   x := WAttrib(w, "width") / 2.0
+   y := WAttrib(w, "height") / 2.0
+   zoom := (if x < y then x else y) / 150
+   angle := 0.0
+end
+
+procedure polar(r, degrees)
+   return [r * cos(dtor(degrees)), r * sin(dtor(degrees))]
+end
+
+# a place of the map, p, on the screen, and the other way round
+procedure on_screen(p)
+   local c
+   c := polar(zoom, angle)
+   return [x + p[1] * c[1] - p[2] * c[2], y + p[1] * c[2] + p[2] * c[1]]
+end
+
+procedure on_map(px, py)
+   local c
+   c := polar(1 / zoom, -angle)
+   px -:= x
+   py -:= y
+   return [px * c[1] - py * c[2], px * c[2] + py * c[1]]
+end
+
+procedure show()
+   local shape, p, r
+   EraseArea(w)
+   shape := [w]
+   every p := on_screen(!coast) do every put(shape, integer(!p))
+   Fg(w, "dark green")
+   FillPolygon ! shape
+   Fg(w, "red")
+   r := WAttrib(w, "dpi") / 16
+   every p := on_screen(!marks) do FillCircle(w, p[1], p[2], r)
+end

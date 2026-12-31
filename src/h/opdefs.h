@@ -169,14 +169,20 @@
  * Adaptive operations.  The interpreter writes one of these over an
  *  operation, at run time, when it has seen what the operation works on.
  *  Each operation in adaptive_ops[] (interp.r) has four opcodes: _G, for
- *  any operands, and up to three for operands of one kind.  They are never in
- *  an icode file, and OrdinaryOp() gives the operation one stands for.
+ *  any operands, and up to three for operands of one kind (Op_Pnull has two
+ *  entries).  They are never in an icode file, and OrdinaryOp() gives the
+ *  operation one stands for.
  *
  *  _I  two integers               _V  a simple variable := a value
  *  _R  two reals                  _E  an element or a field := a value
  *  _D  operands to dereference    _F  a function with a fixed number of
  *  _S  two strings                    parameters
  *                                 _P  a procedure with a fixed number
+ *
+ *  Op_Asgn_VU and the forms of Op_Pnull but _G are joined instructions: each
+ *  does the work of its own operation and of the one after it in the icode,
+ *  which it steps over.  Op_Asgn_VU is Op_Asgn_V and Op_Unmark, and
+ *  Op_Pnull_Local pushes the null and then what Op_Local pushes.
  */
 #define Op_Adaptive     124             /* the first; a multiple of 4 */
 #define Op_Plus_G        124
@@ -226,13 +232,19 @@
 #define Op_Asgn_G        168
 #define Op_Asgn_V        169
 #define Op_Asgn_E        170
+#define Op_Asgn_VU       171
 #define Op_Lexeq_G       172
 #define Op_Lexeq_S       173
 #define Op_Invoke_G      176
 #define Op_Invoke_F      177
 #define Op_Invoke_P      178
+#define Op_Pnull_G       180             /* two entries in adaptive_ops[] */
+#define Op_Pnull_Local   181
+#define Op_Pnull_Arg     182
+#define Op_Pnull_Aglobal 183
+#define Op_Pnull_Pnull   184
 
-#define Op_LastAdaptive Op_Invoke_P
+#define Op_LastAdaptive Op_Pnull_Pnull
 #define OrdinaryOp(op) ((op) < Op_Adaptive || (op) > Op_LastAdaptive ? (op) : \
                         adaptive_ops[((op) - Op_Adaptive) >> 2])
 extern int adaptive_ops[];

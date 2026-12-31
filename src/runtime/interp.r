@@ -93,7 +93,7 @@ word lastop;                    /* Last operator evaluated */
 /*
  * Is op an assignment, or one of its adaptive forms?
  */
-#define IsAsgn(op) ((op) == Op_Asgn || ((op) >= Op_Asgn_G && (op) <= Op_Asgn_E))
+#define IsAsgn(op) ((op) == Op_Asgn || ((op) >= Op_Asgn_G && (op) <= Op_Asgn_VU))
 
 /*
  * Istate variables.
@@ -652,11 +652,15 @@ aug_table_op:
  *  form that succeeds leaves its own opcode in lastop; whatever reads
  *  lastop outside the loop takes OrdinaryOp() of it.  The instrumented
  *  interpreter runs, and reports, the ordinary operation.
+ *
+ * A joined form does the next instruction too and steps over it.  That one
+ *  stays in the icode as it was, for a jump to it and for the instrumented
+ *  interpreter, which runs the two one by one.
  */
 int adaptive_ops[] = {
    Op_Plus, Op_Minus, Op_Mult, Op_Div, Op_Mod,
    Op_Numeq, Op_Numne, Op_Numlt, Op_Numle, Op_Numgt, Op_Numge,
-   Op_Asgn, Op_Lexeq, Op_Invoke
+   Op_Asgn, Op_Lexeq, Op_Invoke, Op_Pnull, Op_Pnull
    };
 
 #ifdef AdaptiveOps
@@ -830,7 +834,8 @@ L_ ## op:
 #endif                                  /* DescriptorDouble */
 
 /*
- * The forms of assignment: of a value to a simple variable, and of anything
+ * The forms of assignment: of a value to a simple variable, alone or as the
+ *  end of a bounded expression (Op_Asgn_VU), and of anything
  *  to a list element or a record field.  The elements of arrays are left to
  *  the operator, which may have to convert the value or the array.
  */
@@ -840,8 +845,12 @@ L_ ## op:
 #begdef AsgnForms()
             {
             dptr ap = (dptr)(rsp - 1) - 2;
-            if (ap[1].dword == D_Var && !Var(ap[2]))
-               Adapt(Op_Asgn_V);
+            if (ap[1].dword == D_Var && !Var(ap[2])) {
+               if (PeekOp == Op_Unmark)
+                  Adapt(Op_Asgn_VU);
+               else
+                  Adapt(Op_Asgn_V);
+               }
             else if (IsElement(ap[1]))
                Adapt(Op_Asgn_E);
             else
@@ -856,6 +865,16 @@ L_ ## op:
                ap[0] = ap[1];
                rsp = (word *)ap + 1;
                break;
+               }
+            }
+            goto L_other_Asgn;
+
+         case Op_Asgn_VU: {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (ap[1].dword == D_Var && !Var(ap[2]) && NoEvents) {
+               *VarLoc(ap[1]) = ap[2];
+               ripc.op++;               /* the Op_Unmark, */
+               goto L_Unmark;           /*  which drops the result */
                }
             }
             goto L_other_Asgn;
@@ -881,6 +900,64 @@ L_other_Asgn:
          case Op_Asgn_G:
             lastop = Op_Asgn;
 L_Asgn:
+#enddef
+
+/*
+ * The forms of Op_Pnull, which makes room for the result of an operator:
+ *  most often the next instruction pushes the first operand, a variable, or
+ *  the null of another operator.  A global that is still an index (Op_Global)
+ *  is waited for: its first execution makes it an Op_Aglobal.  The operand of
+ *  Op_Aglobal has to be visible to whoever sees the form written here, hence
+ *  the fence before it is written.
+ */
+#begdef PnullForms()
+            {
+            word next = PeekOp;
+            if (next == Op_Local)
+               Adapt(Op_Pnull_Local);
+            else if (next == Op_Arg)
+               Adapt(Op_Pnull_Arg);
+            else if (next == Op_Aglobal) {
+               AbsOperandFence();
+               Adapt(Op_Pnull_Aglobal);
+               }
+            else if (OrdinaryOp(next) == Op_Pnull)
+               Adapt(Op_Pnull_Pnull);
+            else if (next != Op_Global)
+               Adapt(Op_Pnull_G);
+            }
+            PushNull;
+            break;
+
+         case Op_Pnull_Local:
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(&pfp->pf_locals[GetWord]);
+            break;
+
+         case Op_Pnull_Arg:
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(&glbl_argp[GetWord + 1]);
+            break;
+
+         case Op_Pnull_Aglobal:
+            AbsOperandFence();
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(GetWord);
+            break;
+
+         case Op_Pnull_Pnull:
+            PushNull;
+            ripc.op++;
+            PushNull;
+            break;
+
+         case Op_Pnull_G:
 #enddef
 
 /*
@@ -1092,6 +1169,7 @@ L_Invoke:
 #define AsgnForms()
 #define LexeqForms()
 #define InvokeForms()
+#define PnullForms()
 #endif                                  /* AdaptiveOps */
 
 /*
@@ -3387,6 +3465,11 @@ mark0:
             break;
 
          case Op_Unmark:        /* remove expression frame */
+#ifdef AdaptiveOps
+#if !e_ocall
+L_Unmark:
+#endif                                  /* !e_ocall */
+#endif                                  /* AdaptiveOps */
 
 #if e_prem || e_erem
             ExInterp_sp;
@@ -4139,6 +4222,9 @@ L_agoto:
 #endif                                  /* TallyOpt */
 
          case Op_Pnull:         /* push null descriptor */
+#if !e_ocall
+            PnullForms()
+#endif                                  /* !e_ocall */
             PushNull;
             break;
 

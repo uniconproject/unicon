@@ -82,9 +82,11 @@ word lastop;                    /* Last operator evaluated */
 
 #ifdef ThreadSanitizer
 #define GetOp (word)__atomic_load_n(ripc.op++, __ATOMIC_ACQUIRE)
+#define PeekOp (word)__atomic_load_n(ripc.op, __ATOMIC_ACQUIRE)
 #define PublishOp(p, x) __atomic_store_n((p), (x), __ATOMIC_RELEASE)
 #else                                   /* ThreadSanitizer */
 #define GetOp (word)(*ripc.op++)
+#define PeekOp (word)(*ripc.op)
 #define PublishOp(p, x) do { ATOMIC_FENCE_RELEASE(); *(p) = (x); } while (0)
 #endif                                  /* ThreadSanitizer */
 
@@ -521,6 +523,8 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                   }
                }
             FastRealArith(c_op)
+            if (lx.dword == D_Tvtbl)
+               goto aug_table_op;
             }
 #endif                                  /* !e_ocall */
             SlowBinOp();
@@ -570,6 +574,8 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                   }
                }
             FastRealDiv()
+            if (lx.dword == D_Tvtbl)
+               goto aug_table_op;
             }
 #endif                                  /* !e_ocall */
             SlowBinOp();
@@ -588,6 +594,31 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                IntVal(ap[0]) = IntVal(lx) % IntVal(ly);
                rsp = (word *)ap + 1;
                break;
+               }
+            if (lx.dword == D_Tvtbl) {
+               /*
+                * t[k] op:= y, for a table t, from every arithmetic
+                *  operator: aug_table() looks the element up once, to read
+                *  and assign it.  The operator is followed by Op_Asgn, whose
+                *  first operand is the variable that Op_Dup copied to
+                *  ap[1]; nothing runs between the two.  For a key that t
+                *  does not have, Op_Asgn adds it.
+                */
+aug_table_op:
+               if (PeekOp == Op_Asgn) {
+                  dptr ap = (dptr)(rsp - 1) - 2;
+                  int done = aug_table(ap, (int)lastop);
+                  if (done == AugStored) {
+                     ripc.op++;
+                     ap[-2] = ap[-1];
+                     rsp = (word *)(ap - 2) + 1;
+                     break;
+                     }
+                  if (done == AugComputed) {
+                     rsp = (word *)ap + 1;
+                     break;
+                     }
+                  }
                }
             }
 #endif                                  /* !e_ocall */
@@ -785,6 +816,11 @@ deliberate syntax error
 #passthru #else
 #passthru #define ColdCode
 #passthru #endif
+#passthru #if defined(__GNUC__)
+#passthru #define OutOfLine __attribute__((noinline))
+#passthru #else
+#passthru #define OutOfLine
+#passthru #endif
 #passthru static void cstack_check(char *mark) ColdCode;
 #passthru static void bad_opcode(word op) ColdCode;
 #ifdef UniconUnicode
@@ -792,17 +828,148 @@ deliberate syntax error
  * The work on tagged strings is kept out too, but it is not rare in a
  *  program that uses them, so it is not compiled as cold code.
  */
-#passthru #if defined(__GNUC__)
-#passthru #define OutOfLine __attribute__((noinline))
-#passthru #else
-#passthru #define OutOfLine
-#passthru #endif
 #passthru static void uq_lit_count(word *lenp, unsigned char *s) ColdCode;
 #ifdef InlineGenerators
 #passthru static void uq_step_str(dptr ap) OutOfLine;
 #passthru static int uq_step_subs(dptr ap, char *s, word len) OutOfLine;
 #endif                                  /* InlineGenerators */
 #endif                                  /* UniconUnicode */
+
+#passthru static int aug_table(dptr ap, int op) OutOfLine;
+
+/*
+ * The results of aug_table().
+ */
+#define AugSlow     0           /* the operator and Op_Asgn do the work */
+#define AugComputed 1           /* ap[0] is the result, for Op_Asgn */
+#define AugStored   2           /* the element has its new value */
+
+/*
+ * aug_table - do t[k] op:= y with one lookup of k.  ap[1] is the trapped
+ *  variable t[k] and ap[2] is y; ap[-1] is the variable that Op_Asgn will
+ *  assign to, and differs from ap[1] if the assignment is not part of an
+ *  augmented one.  Only arithmetic that the interpreter's fast paths do
+ *  is done here: it does not allocate or fail, so the element found
+ *  stays where it is.  Otherwise the value that was looked up replaces
+ *  ap[1], for the operator.  A shared table is left to deref() and
+ *  Oasgn(), which lock it, and so are DBM files.
+ */
+static int aug_table(dptr ap, int op)
+   {
+   struct b_tvtbl *tv = BlkD(ap[1], Tvtbl);
+   union block *tp = tv->clink;
+   union block **slot;
+   struct descrip x, y, r;
+   int found;
+
+   if (!EqlDesc(ap[-1], ap[1]))
+      return AugSlow;
+   y = ap[2];
+   if (Var(y) && !(y.dword & F_Typecode) && Offset(y) == 0)
+      y = *VarLoc(y);
+   if (y.dword != D_Integer
+#ifdef DescriptorDouble
+       && y.dword != D_Real
+#endif                                  /* DescriptorDouble */
+       )
+      return AugSlow;
+   if (BlkType(tp) != T_Table)
+      return AugSlow;
+#ifdef Concurrent
+   if (tp->Table.shared)
+      return AugSlow;
+#endif                                  /* Concurrent */
+
+   slot = memb(tp, &tv->tref, tv->hashnum, &found);
+   x = found ? (*slot)->Telem.tval : tp->Table.defvalue;
+
+   if (x.dword == D_Integer && y.dword == D_Integer) {
+      word i = IntVal(x), j = IntVal(y), n;
+#ifndef HAVE_BUILTIN_OVERFLOW
+      int over_flow;
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+      switch (op) {
+#ifdef HAVE_BUILTIN_OVERFLOW
+         case Op_Plus:
+            if (__builtin_add_overflow(i, j, &n))
+               goto slow;
+            break;
+         case Op_Minus:
+            if (__builtin_sub_overflow(i, j, &n))
+               goto slow;
+            break;
+         case Op_Mult:
+            if (__builtin_mul_overflow(i, j, &n))
+               goto slow;
+            break;
+#else                                   /* HAVE_BUILTIN_OVERFLOW */
+         case Op_Plus:
+            n = add(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+         case Op_Minus:
+            n = sub(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+         case Op_Mult:
+            n = mul(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+         case Op_Div:
+            if (j == 0 || (j == -1 && i == MinLong))
+               goto slow;
+            n = i / j;
+            break;
+         case Op_Mod:
+            if (j == 0 || j == -1)
+               goto slow;
+            n = i % j;
+            break;
+         default:
+            goto slow;
+         }
+      r.dword = D_Integer;
+      IntVal(r) = n;
+      }
+#ifdef DescriptorDouble
+   else if ((x.dword == D_Real || x.dword == D_Integer) && op != Op_Mod) {
+      double a = FastDbl(x), b = FastDbl(y), d;
+      switch (op) {
+         case Op_Plus:  d = a + b; break;
+         case Op_Minus: d = a - b; break;
+         case Op_Mult:  d = a * b; break;
+         case Op_Div:
+            if (b == 0.0)
+               goto slow;
+            d = a / b;
+            break;
+         default:
+            goto slow;
+         }
+      if (isinf(d))
+         goto slow;
+      r.dword = D_Real;
+      RealVal(r) = d;
+      }
+#endif                                  /* DescriptorDouble */
+   else
+      goto slow;
+
+   if (found) {
+      (*slot)->Telem.tval = r;
+      return AugStored;
+      }
+   ap[0] = r;
+   return AugComputed;
+
+slow:
+   ap[1] = x;
+   return AugSlow;
+   }
 
 #ifdef UniconUnicode
 /*

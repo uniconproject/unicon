@@ -1,0 +1,245 @@
+#
+# tableaug.icn: augmented assignment to table elements, t[k] op:= y.
+#
+#  The result has to be the same whether the element exists or its key is
+#  new, and whatever the right operand does to the table: it is evaluated
+#  before the element is read.
+#
+global t
+
+procedure main()
+   arithmetic()
+   others()
+   keys()
+   results()
+   sidefx()
+   growth()
+   gc()
+   errors()
+end
+
+procedure show(label, x)
+   return write(left(label, 22), " ", image(x))
+end
+
+#
+# Print the elements of T in the order of their keys.
+#
+procedure dump(label, T)
+   local p
+   writes(left(label, 22), " ", *T, ":")
+   every p := !sort(T) do
+      writes(" ", image(p[1]), "=", image(p[2]))
+   write()
+end
+
+procedure arithmetic()
+   local T, x
+
+   write("-- arithmetic, on an element and on a new key")
+   every x := 7 | -7 | 2.5 do {
+      T := table(x)
+      T["old"] := x
+      every T["old" | "add"] +:= 3
+      every T["sub"] -:= 3
+      every T["mul"] *:= 3
+      every T["div"] /:= 3
+      T["neg"] /:= -1
+      T["real"] +:= 0.5
+      T["rdiv"] /:= 0.5
+      T["pow"] ^:= 2
+      dump("default " || x, T)
+      T["old"] -:= 1; T["old"] *:= -2; T["old"] /:= 4
+      show("then", T["old"])
+      }
+
+   T := table(7)
+   T["m"] %:= 4
+   T["m"] %:= 2
+   T["n"] := -7
+   T["n"] %:= 4
+   T["n"] %:= -1
+   dump("remainder", T)
+
+   # integers that grow past a word, and come back
+   T := table()
+   T["i"] := 9223372036854775807
+   T["i"] +:= 1
+   show("overflow +", T["i"])
+   T["i"] -:= 1
+   show("back", T["i"])
+   T["i"] *:= 2
+   show("overflow *", T["i"])
+   T["i"] /:= -2
+   T["i"] -:= 2
+   show("overflow -", T["i"])
+   T["i"] := -9223372036854775807 - 1
+   T["i"] /:= -1
+   show("overflow /", T["i"])
+   T["i"] := -9223372036854775807 - 1
+   T["i"] %:= -1
+   show("remainder of -1", T["i"])
+end
+
+procedure others()
+   local T, k
+
+   write("-- operands of other types, other operators")
+   T := table("12")
+   T["a"] +:= 1
+   T["b"] +:= "3"
+   T["b"] +:= '4'
+   T["b"] +:= "1.5"
+   dump("converted", T)
+
+   T := table("x")
+   T["a"] ||:= "y"; T["a"] ||:= 1
+   T["c"] := 'abc'; T["c"] ++:= 'd'; T["c"] --:= 'a'; T["c"] **:= 'cdz'
+   T["l"] := [1]; T["l"] |||:= [2, 3]; T["l"] := *T["l"]
+   dump("strings, sets", T)
+
+   # a comparison that fails assigns nothing and adds no key
+   T := table(5)
+   every k := "a" | "b" do {
+      show(k || " <:= 9", (T[k] <:= 9) | "fails")
+      show(k || " <:= 1", (T[k] <:= 1) | "fails")
+      }
+   show("new key >:= 9", (T["c"] >:= 9) | "fails")
+   show("new key =:= 6", (T["d"] =:= 6) | "fails")
+   show("new key ==:= 5", (T["e"] ==:= "5") | "fails")
+   dump("compared", T)
+end
+
+procedure keys()
+   local T, k, L
+
+   write("-- keys of every type")
+   L := []
+   T := table(0)
+   every 1 to 3 do
+      every k := 1 | "1" | 1.0 | 2 ^ 70 | 'ab' | &null | "" | L | main do
+         T[k] +:= 1
+   show("number of keys", *T)
+   every k := 1 | "1" | 1.0 | 2 ^ 70 | 'ab' | &null | "" | L | main do
+      writes(" ", T[k])
+   write()
+   show("a list of its own", T[[]])
+end
+
+procedure results()
+   local T, x
+
+   write("-- the result is the variable")
+   T := table(0)
+   (T["a"] +:= 1) := 10
+   (T["a"] +:= 1) +:= 5
+   (T["b"] +:= 1) :=: (T["c"] +:= 2)
+   dump("assigned to", T)
+   every (T["d"] +:= (1 to 4))
+   show("sum of 1 to 4", T["d"])
+   every (T["e" | "f"] +:= (1 | 10))
+   dump("generated", T)
+   x := (T["a"] +:= 1) + (T["a"] +:= 1)
+   show("both operands", x)
+
+   # the same operator and assignment, but not an augmented one
+   x := T["a"] + 1
+   T["b"] := T["a"] + 1
+   T["b"] := T["b"] + T["b"]
+   x +:= T["b"]
+   T["a"] +:= T["b"]
+   T["z"] +:= T["zz"]
+   show("not augmented", x)
+   dump("elements", T)
+
+   # reversed when the expression fails
+   T := table(1)
+   (T["r"] <- 5) & (T["r"] +:= 1) & 1 = 2
+   dump("reversed", T)
+end
+
+procedure change(how, y)
+   case how of {
+      "delete":  delete(t, "k")
+      "assign":  t["k"] := 100
+      "augment": t["k"] +:= 100
+      "insert":  insert(t, "k", 100)
+      "clear":   every delete(t, key(t))
+      "grow":    every t[1 to 500] := 1
+      "replace": t := table(50)
+      }
+   return y
+end
+
+procedure sidefx()
+   local how, old, T
+
+   write("-- the right operand changes the table")
+   every old := 1 | &null do
+      every how := "delete" | "assign" | "augment" | "insert" | "clear" |
+                   "grow" | "replace" do {
+         T := t := table(7)
+         t["k"] := \old
+         show((if \old then "element " else "new key ") || how,
+            T["k"] +:= change(how, 2))
+         writes(" ")
+         every writes(" ", image(T["k"] | *T | member(T, "k") | t["k"] | *t))
+         write()
+         }
+end
+
+procedure growth()
+   local T, i, sum
+
+   write("-- a table that grows")
+   T := table(0)
+   every i := 1 to 30000 do
+      T[i % 5003] +:= i
+   every (sum := 0) +:= !T
+   show("elements", *T)
+   show("sum", sum)
+   every i := key(T) do
+      T[i] -:= T[i]
+   every (sum := 0) +:= !T
+   show("sum", sum)
+end
+
+procedure junk(y)
+   collect()
+   return y
+end
+
+procedure gc()
+   local T, i
+
+   write("-- collections")
+   T := table(0)
+   every i := 1 to 2000 do {
+      T["k" || (i % 7)] +:= 1
+      if i % 500 = 0 then collect()
+      }
+   T["k0"] +:= junk(1)
+   T["new"] +:= junk(1)
+   T["k1"] ||:= junk("x")
+   dump("counted", T)
+end
+
+procedure errors()
+   local T, k
+
+   write("-- errors leave the element as it was")
+   T := table(3)
+   T["s"] := "abc"
+   T["n"] := 5
+   &error := -1
+   every k := "s" | "n" | "new" do {
+      show(k || " +:= abc", (T[k] +:= "abc") | &errornumber)
+      show(k || " /:= 0", (T[k] /:= 0) | &errornumber)
+      show(k || " %:= 0", (T[k] %:= 0) | &errornumber)
+      }
+   show("/:= 0.0", (T["n"] /:= 0.0) | &errornumber)
+   T["n"] := 1.0e300
+   show("*:= 1e300", (T["n"] *:= 1.0e300) | &errornumber)
+   &error := 0
+   dump("after", T)
+end

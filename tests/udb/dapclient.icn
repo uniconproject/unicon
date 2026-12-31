@@ -1,0 +1,280 @@
+#
+# dapclient.icn: the DAP client class of the library (package dap) in
+# sessions with udb: breakpoints with and without a condition, the stack
+# and variables of a stop, steps, the program's output and input, a pause,
+# the program's end and exit status, a restart, a run-time error, a udb
+# that dies, and a program or a udb that is not there.
+#
+# UDB is the udb to test.  The program is that of the adapter test.
+#
+import dap
+
+global c            # the client
+global got          # label -> what a callback was called with
+global out          # what the program has written and was not shown yet
+global stops        # the reasons of the stops
+global over         # what the session's end said
+global said         # what udb has said of a signal
+
+class Watcher()
+   method on_stopped(body)
+      put(stops, body["reason"])
+      \body["text"] ? if tab(find("offending value")) then write(tab(0))
+   end
+   method on_output(body)
+      if body["category"] === "stdout" then out ||:= body["output"]
+      else body["output"] ? if tab(find("received")) then
+         said := trim(tab(0), ' \n', 0)
+   end
+   method on_breakpoints(body)
+      local b, i
+      writes("breakpoints of ", tail(body["path"]), ":")
+      every i := 1 to *body["breakpoints"] do {
+         b := body["breakpoints"][i]
+         writes(" ", body["wanted"][i]["line"], if b["verified"] === "__true__" then " at " || b["line"] else " not set")
+         }
+      write()
+      got["breakpoints"] := 1
+   end
+   method on_terminated(body)
+      over := "exit status " || \body["exitCode"] | \body["error"] | "no reason"
+   end
+end
+
+procedure on_answer(body, why, label)
+   got[label] := \body | "refused: " || \why | "nothing"
+end
+
+procedure now()
+   local t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+# the last part of a path
+procedure tail(path)
+   path ? {
+      while tab(upto('/\\') + 1)
+      return tab(0)
+      }
+end
+
+# a value without the number of a structure, which can differ
+procedure plain(s)
+   return s ? tab(upto('_') | 0)
+end
+
+#
+# Let the client work until the program has stopped once more, the
+# client is in state want, got has label, or the program has written
+# text; a minute at most.
+#
+procedure run(want, label, text)
+   local t, L, n
+   t := now()
+   n := *stops
+   while now() - t < 60000 do {
+      if c.state == \want | \got[\label] | find(\text, out) then return
+      if /want & /label & /text & *stops > n then return
+      L := []
+      every put(L, c.inputs())
+      if *L > 0 then select(L, 20) else delay(20)
+      c.process()
+      }
+   write("gave up in state ", c.state, ": ", \c.error | "no error")
+end
+
+# the stop that comes, or has come, and where the program is; without the
+# line where that is not always the same
+procedure stopped(x, anywhere, has_come)
+   local f
+   if /has_come then run()
+   got := table()
+   c.stack(, on_answer, "stack")
+   run(, "stack")
+   writes("stopped: ", stops[-1], ", in")
+   every f := !got["stack"]["stackFrames"] do
+      writes(" ", plain(f["name"]), " ", tail(f["source"]["path"]), ":", if /anywhere then f["line"] else "")
+   write()
+end
+
+# the scopes of a frame, but for the globals, and their variables
+procedure variables(frame)
+   local s, v
+   got := table()
+   c.scopes(frame, , on_answer, "scopes")
+   run(, "scopes")
+   every s := !got["scopes"]["scopes"] do
+      if s["name"] ~== "Globals" then {
+         got["vars"] := &null
+         c.variables(s["variablesReference"], , on_answer, "vars")
+         run(, "vars")
+         writes(s["name"], " of frame ", frame, ":")
+         every v := !got["vars"]["variables"] do
+            writes(" ", v["name"], "=", plain(v["value"]))
+         write()
+         }
+end
+
+# what the program has written, when it has written text
+procedure written(text)
+   run(, , text)
+   out ? while write("program: ", tab(upto('\n'))) do move(1)
+   out := ""
+end
+
+procedure evaluate(expression, kind)
+   got := table()
+   c.evaluate(expression, 0, kind, , on_answer, "value")
+   run(, "value")
+   write(expression, ": ", if type(got["value"]) == "table" then got["value"]["result"]
+                           else got["value"])
+end
+
+procedure main()
+   local udb, w, src, prog, id, t
+   udb := getenv("UDB") | "../../bin/udb"
+   prog := "local/sp ace/ide.icn"
+   src := chdir() || "/" || prog
+   stops := []
+   out := ""
+   got := table()
+
+   write("--- a session")
+   c := DapClient([udb], "local/dapclient.err")
+   every c.listen(w := "stopped" | "output" | "breakpoints" | "terminated", Watcher(), "on_" || w)
+   # a line, one with a condition, and one that the file has not
+   c.set_breakpoints(src, [29, table("line", 39, "condition", "n = 2"), 500])
+   c.start(prog, ["one", "two words"], "local/sp ace", table("UDB_TEST_VAR", "a value")) |
+      stop("cannot start: ", c.error)
+   write("state ", c.state, ", start again ", if c.start(prog) then "succeeds" else "fails",
+         ", the stack ", if c.stack() then "is asked for" else "cannot be asked for")
+   stopped()
+   written("with a value\n")
+   variables(0)
+   stopped(c.resume())
+   variables(0)
+   variables(1)
+   # in the frame whose scopes were asked for last
+   c.set_variable(2, "total", "total + 100", , on_answer, "set")
+   run(, "set")
+   write("total is set to ", got["set"]["value"])
+   evaluate("n * n")
+   evaluate("n > 2")
+   evaluate("n +", "hover")
+   stopped(c.step_out())
+   # a step that ends at a breakpoint is one stop
+   got := table()
+   c.set_breakpoints(src, [31])
+   run(, "breakpoints")
+   id := *stops
+   stopped(c.step_over())
+   c.process()
+   write("stops: ", *stops - id)
+   stopped(c.step_in())
+   got := table()
+   c.set_breakpoints(src, [])
+   run(, "breakpoints")
+   c.resume()
+   write("state ", c.state, ", the stack ",
+         if c.stack() then "is asked for" else "cannot be asked for", ", a step ",
+         if c.step_over() then "is made" else "cannot be made")
+   c.send_input("spin\n")
+   written("spinning\n")
+   # breakpoints are set while it runs
+   got := table()
+   c.set_breakpoints(src, [35])
+   run(, "breakpoints")
+   write("state ", c.state, ", pause ", if c.pause() then "is asked for" else "cannot be asked for")
+   stopped(, 1)
+   evaluate("1", "repl")
+   write("udb says of it: ", \said | "nothing")
+   # a pause that finds udb still at work with the request to go on
+   every 1 to 5 do {
+      c.resume()
+      c.pause()
+      stopped(, 1)
+      }
+   # An interrupt that this client has not sent is told of.  One that
+   # comes while udb itself is at work is not for the program: then send
+   # another.
+   c.resume()
+   every 1 to 20 do {
+      kill(c.pid, "SIGINT")
+      t := now()
+      while c.state == "running" & now() - t < 2000 do {
+         select(c.inf, 20)
+         c.process()
+         }
+      if c.state ~== "running" then break
+      }
+   stopped(, 1, 1)
+   evaluate("2", "repl")
+   write("udb says of it: ", \said | "nothing")
+   evaluate("spinning := &null", "repl")
+   stopped(c.resume())
+   c.resume()
+   run("ended")
+   written("read: spin\n")
+   write("state ", c.state, ", ", over)
+   c.stop()
+   write("state ", c.state, ", udb ", if *c.zombies = 0 then "has ended" else "has not ended",
+         ", inputs ", image(c.inputs()) | "none")
+
+   write("--- the same program again, with a run-time error")
+   stops := []
+   out := ""
+   c.set_breakpoints(src, [])
+   c.restart() | stop("cannot restart: ", c.error)
+   # what the program writes comes on a way of its own
+   run("running")
+   written("with a value\n")
+   c.send_input("crash\n")
+   stopped()
+   c.resume()
+   run("stopped")
+   write("state ", c.state, " after ", stops[-1], ", stops: ", *stops)
+   c.stop()
+   write("state ", c.state)
+
+   write("--- udb dies")
+   over := &null
+   c.set_breakpoints(src, [29])
+   c.restart() | stop("cannot restart: ", c.error)
+   stopped()
+   id := c.stack(, on_answer, "late")
+   kill(c.pid, "SIGKILL")
+   run("dead")
+   write("state ", c.state, ", ", over, ", a request ",
+         if c.request("threads") then "is sent" else "cannot be sent")
+   write("--- stopped while the program runs")
+   out := ""
+   c.set_breakpoints(src, [])
+   c.restart() | stop("cannot restart: ", c.error)
+   run("running")
+   written("with a value\n")
+   c.stop()
+   write("state ", c.state, ", udb ", if *c.zombies = 0 then "has ended" else "has not ended")
+
+   write("--- a program that was not built, and no udb")
+   if c.start("local/sp ace/nothing.icn") then write("starts")
+   else write("state ", c.state, ": ", c.error ? (tab(find("local")), tab(0)))
+   c := DapClient(["no-such-udb"])
+   if c.start(prog) then write("starts")
+   else write("state ", c.state, ": ", c.error, ", process ", c.process() | "fails")
+   c := DapClient([udb, "--dapproxy"], "local/dapclient.err")
+   c.start(prog)
+   run("dead")
+   write("state ", c.state, ": ", c.error)
+
+   write("--- a process that is not the client's")
+   # the shell has started it, and has ended
+   id := open("sleep 100 >/dev/null 2>&1 & echo $!", "p")
+   put(c.zombies, w := integer(read(id)))
+   close(id)
+   t := now()
+   c.stop(100)
+   write("stop() returns ", if now() - t < 20000 then "soon" else "late",
+         ", the process ", if kill(w, "SIGCONT") then "goes on" else "has ended",
+         ", waited for: ", *c.zombies)
+   kill(w, "SIGKILL")
+end

@@ -1,0 +1,199 @@
+#
+# scheme.icn - the colours of the IDE
+#
+# A scheme gives a colour to each part of the picture of the editor and
+# of the window round it, and to each role the tokeniser finds in the
+# text (hilite.icn).  A colour is a string "r,g,b" of 16-bit values;
+# the IDE draws with a gamma of 1.0, so the colours on the screen are
+# the sRGB values written here.
+#
+
+#
+# The roles of text are the fields from decl to com; the tokeniser's
+# runs name them.
+#
+record IdeScheme(
+   name,
+   bg, fg,              # editor background, text
+   gutter_bg, gutter_fg,# line number column: background, numbers
+   curline,             # background of the line with the cursor
+   sel,                 # background of selected text
+   decl,                # procedure class method record initially end
+   stor,                # local static global link import package invocable
+   kw,                  # the other reserved words
+   str,                 # string and cset literals
+   num,                 # numbers
+   amp,                 # &keywords
+   pre,                 # $ directives
+   com,                 # comments
+   err, warn, info,     # marks and underlines of diagnostics
+   read, write,         # background of a highlighted use of a symbol
+   bracket,             # box round a matching bracket
+   accent,              # active tab, typed part of a completion
+   breakpoint,          # breakpoint mark
+   exec,                # background of the line a debugged program is at
+   added, changed, removed, # lines that differ from an earlier text
+   # the window round the editors
+   chrome,              # background of the window, tool bar and menus
+   panel,               # background of the outline
+   tabbar,              # background of a row of tabs and of the status bar
+   border,              # lines between the parts of the window
+   text,                # text of the window
+   muted,               # text that is less important; inactive tabs
+   hover,               # background of the item under the mouse or chosen
+   go, stop             # glyphs that start and stop a program
+   )
+
+global ide_scheme_now   # the scheme in use
+global ide_colours      # the scheme a user chose: "light" or "dark"
+global ide_own_colours  # the colours a user chose: "light.com", the name of a
+                        # scheme and of its field -> the colour
+
+#
+# A colour from six hexadecimal digits.
+#
+procedure ide_hex(s)
+   local c := ""
+   s ? while c ||:= (integer("16r" || move(2)) * 257) || ","
+   return c[1:-1]
+end
+
+#
+# The digits of a colour, as ide_hex() takes them.
+#
+procedure ide_to_hex(c)
+   local s, n
+   static hex
+   initial hex := "0123456789ABCDEF"
+   s := ""
+   c ? while n := integer(tab(many(&digits))) / 257 do {
+      s ||:= hex[n / 16 + 1] || hex[n % 16 + 1]
+      move(1)
+      }
+   return s
+end
+
+#
+# The colour that s names: six hexadecimal digits, with or without a
+# "#", or a colour name of Unicon.  Fails if there is none.
+#
+procedure ide_colour_named(s)
+   s := trim(s, , 0)
+   s ? {
+      ="#"
+      if *tab(many(&digits ++ 'abcdefABCDEF')) = 6 & pos(0) then return ide_hex(s[-6:0])
+      }
+   return ColorValue("" ~== s) ? {
+      # the value may have an alpha at its end
+      (tab(many(&digits)) || =",") || (tab(many(&digits)) || =",") || tab(many(&digits))
+      }
+end
+
+procedure ide_light_scheme()
+   return IdeScheme("light",
+      ide_hex("FFFFFF"), ide_hex("1F2328"),
+      ide_hex("F6F8FA"), ide_hex("8C959F"),
+      ide_hex("F1F5FA"),
+      ide_hex("BBD6FB"),
+      ide_hex("0033CC"),
+      ide_hex("007878"),
+      ide_hex("8A00E6"),
+      ide_hex("C42B00"),
+      ide_hex("0068B8"),
+      ide_hex("A34400"),
+      ide_hex("D1005D"),
+      ide_hex("007A1F"),
+      ide_hex("DC2626"), ide_hex("C27803"), ide_hex("2563EB"),
+      ide_hex("E3ECFF"), ide_hex("FDE7C7"),
+      ide_hex("94A3B8"),
+      ide_hex("2563EB"),
+      ide_hex("DC2626"),
+      ide_hex("FFF3B0"),
+      ide_hex("4AC26B"), ide_hex("D4A72C"), ide_hex("F47067"),
+      ide_hex("ECF0F4"), ide_hex("F6F8FA"), ide_hex("E2E7ED"),
+      ide_hex("C5CED8"),
+      ide_hex("1F2328"), ide_hex("667085"),
+      ide_hex("DCE8FF"),
+      ide_hex("16A34A"), ide_hex("DC2626"))
+end
+
+procedure ide_dark_scheme()
+   return IdeScheme("dark",
+      ide_hex("1E2227"), ide_hex("D7DCE2"),
+      ide_hex("1E2227"), ide_hex("6B7480"),
+      ide_hex("272C34"),
+      ide_hex("264F78"),
+      ide_hex("4DA6FF"),
+      ide_hex("2EE6C5"),
+      ide_hex("C080FF"),
+      ide_hex("FFA940"),
+      ide_hex("4FC8FF"),
+      ide_hex("FF9A5C"),
+      ide_hex("FF79B8"),
+      ide_hex("6FCF7C"),
+      ide_hex("F87171"), ide_hex("FBBF24"), ide_hex("60A5FA"),
+      ide_hex("2C3B55"), ide_hex("4A3B22"),
+      ide_hex("7B8794"),
+      ide_hex("60A5FA"),
+      ide_hex("F87171"),
+      ide_hex("4B4420"),
+      ide_hex("2EA043"), ide_hex("BB8009"), ide_hex("F85149"),
+      ide_hex("2A2F36"), ide_hex("23272E"), ide_hex("23272E"),
+      ide_hex("3B424C"),
+      ide_hex("D7DCE2"), ide_hex("8B95A1"),
+      ide_hex("34507A"),
+      ide_hex("4ADE80"), ide_hex("F87171"))
+end
+
+#
+# The scheme in use; the light one until another is chosen.
+#
+procedure ide_scheme()
+   return \ide_scheme_now | ide_set_scheme()
+end
+
+#
+# The scheme of the given name with the colours of table own in it.
+#
+procedure ide_make_scheme(name, own)
+   local sch, k
+   sch := if \name == "dark" then ide_dark_scheme() else ide_light_scheme()
+   every k := key(\own) do k ? {
+      if =sch.name & ="." then sch[tab(0)] := own[k]
+      }
+   # what goes with another background, unless the user chose that too
+   if \(\own)[sch.name || ".bg"] then {
+      sch.gutter_bg := sch.bg
+      if /own[sch.name || ".curline"] then sch.curline := ide_mix(sch.bg, sch.fg, 0.07)
+      if /own[sch.name || ".sel"] then sch.sel := ide_mix(sch.bg, sch.accent, 0.35)
+      }
+   return sch
+end
+
+#
+# Choose the scheme by name: "dark", or the light one.
+#
+procedure ide_set_scheme(name)
+   return ide_scheme_now := ide_make_scheme(name, ide_own_colours)
+end
+
+#
+# The colours of the toolkit's components that go with the scheme in
+# use: of the menus, buttons, fields and lists of the IDE's window and
+# dialogs.
+#
+procedure ide_palette()
+   local sch
+   sch := ide_scheme()
+   return gui::ThemePalette(
+      sch.chrome, sch.text,
+      ide_mix(sch.chrome, sch.text, 0.08),      # face of a button
+      ide_mix(sch.chrome, sch.text, 0.25),      # pressed
+      sch.hover,                                # checked
+      ide_mix(sch.border, sch.text, 0.15),      # border of a button
+      ide_mix(sch.border, sch.text, 0.3),       # border of a field
+      sch.accent,
+      sch.bg,                                   # inside a field or list
+      sch.muted,
+      gui::GuiThemePickFont() | &null)
+end

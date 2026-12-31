@@ -1,0 +1,175 @@
+#
+# hilite.icn - the parts of a line of Unicon source that are coloured
+#
+# unicon_scan(s, cont) finds in one line the runs of characters that
+# have a role: comments, string and cset literals, numbers, &keywords,
+# $ directives and reserved words.  The rest of the line is plain text.
+# A literal that ends its line with _ goes on in the next line, so a
+# line is scanned with what the line before left open.
+#
+
+#
+# A run of len characters from column col (1 is the first), and its
+# role, which names a field of the colour scheme: "com", "str", "num",
+# "amp", "pre", "decl", "stor" or "kw".
+#
+record hl_run(col, len, role)
+
+#
+# What a scan gives: the runs in the order of their columns, and the
+# quote of a literal that goes on in the next line, or &null.
+#
+record hl_line(runs, cont)
+
+#
+# Scan line s.  cont is the quote of a literal that the line before
+# left open, or &null.
+#
+procedure unicon_scan(s, cont)
+   local runs, p, w, c, role, seen, t
+   static idstart, idchars, alnum, start, reserved, keywords, closers
+   initial {
+      idstart := &letters ++ '_'
+      idchars := idstart ++ &digits
+      alnum := &letters ++ &digits
+      # a character that may begin a run
+      start := idchars ++ '"\'#&$.'
+      closers := idchars ++ ')]}'
+      reserved := table()
+      every reserved["procedure" | "class" | "method" | "record" |
+                     "initially" | "end"] := "decl"
+      every reserved["local" | "static" | "global" | "link" | "import" |
+                     "package" | "invocable"] := "stor"
+      every reserved["abstract" | "break" | "by" | "case" | "create" |
+                     "critical" | "default" | "do" | "else" | "every" |
+                     "fail" | "if" | "initial" | "next" | "not" | "of" |
+                     "repeat" | "return" | "suspend" | "then" | "thread" |
+                     "to" | "until" | "while"] := "kw"
+      keywords := set()
+      every insert(keywords,
+         "allocated" | "ascii" | "clock" | "col" | "collections" |
+         "column" | "control" | "cset" | "current" | "date" | "dateline" |
+         "digits" | "dump" | "e" | "errno" | "error" | "errornumber" |
+         "errortext" | "errorvalue" | "errout" | "eventcode" |
+         "eventsource" | "eventvalue" | "fail" | "features" | "file" |
+         "host" | "input" | "interval" | "lcase" | "ldrag" | "letters" |
+         "level" | "line" | "lpress" | "lrelease" | "main" | "mdrag" |
+         "meta" | "mpress" | "mrelease" | "now" | "null" | "output" |
+         "phi" | "pi" | "pick" | "pos" | "progname" | "random" | "rdrag" |
+         "regions" | "resize" | "row" | "rpress" | "rrelease" | "shift" |
+         "source" | "storage" | "subject" | "time" | "trace" | "ucase" |
+         "version" | "window" | "x" | "y")
+      }
+
+   runs := []
+   s ? {
+      if \cont then {
+         # the literal goes on after the white space that begins the line
+         tab(many(' \t'))
+         cont := hl_literal(cont)
+         put(runs, hl_run(1, &pos - 1, "str"))
+         seen := 1
+         }
+      while tab(upto(start)) do {
+         p := &pos
+         role := &null
+         if any(idstart) then
+            role := reserved[tab(many(idchars))]
+         else if any(&digits) then {
+            tab(many(&digits))
+            if not (=("r" | "R") & tab(many(alnum))) then {
+               (="." & tab(many(&digits)))
+               (=("e" | "E") & (=("+" | "-") | "") & tab(many(&digits)))
+               }
+            role := "num"
+            }
+         else case c := move(1) of {
+            "#": {
+               tab(0)
+               role := "com"
+               }
+            "\"" | "'": {
+               cont := hl_literal(c)
+               role := "str"
+               }
+            "&": {
+               t := &pos
+               if w := tab(many(&letters)) then {
+                  if member(keywords, w) then role := "amp"
+                  else tab(t)
+                  }
+               }
+            "$": {
+               if /seen & w := tab(many(&letters)) then role := "pre"
+               }
+            ".": {
+               # a real number that begins with its point
+               if any(&digits) & not any(closers, s[0 < p - 1]) then {
+                  tab(many(&digits))
+                  (=("e" | "E") & (=("+" | "-") | "") & tab(many(&digits)))
+                  role := "num"
+                  }
+               }
+            }
+         put(runs, hl_run(p, &pos - p, \role))
+         seen := 1
+         }
+      }
+   return hl_line(runs, cont)
+end
+
+#
+# In a string scan, move past the rest of a literal whose quote is q.
+# Returns q if the line ends inside the literal and the literal goes
+# on in the next line, &null otherwise.
+#
+procedure hl_literal(q)
+   static stops
+   initial {
+      stops := table()
+      stops["\""] := '"\\'
+      stops["'"] := '\'\\'
+      }
+   repeat {
+      if not tab(upto(stops[q])) then {
+         # no closing quote in this line
+         tab(0)
+         if &subject[-1] == "_" then return q
+         return
+         }
+      if ="\\" then move(1)
+      else {
+         move(1)
+         return
+         }
+      }
+end
+
+#
+# unicon_scan() with its results kept, as most lines of a file are
+# scanned again and again while it is on display.
+#
+procedure unicon_hilite(s, cont)
+   local r
+   static plain, open
+   initial {
+      plain := table()
+      open := table()
+      }
+   if /cont then {
+      if r := \plain[s] then return r
+      if *plain > 4000 then plain := table()
+      return plain[s] := unicon_scan(s)
+      }
+   if r := \open[cont || s] then return r
+   if *open > 1000 then open := table()
+   return open[cont || s] := unicon_scan(s, cont)
+end
+
+#
+# Succeeds if line s cannot leave a literal open for the next line
+# when none was open at its start: only a line that ends in _ can.
+#
+procedure hl_closed(s)
+   return s[-1] ~== "_" | (*s = 0)
+end

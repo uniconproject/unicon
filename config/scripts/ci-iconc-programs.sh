@@ -67,6 +67,12 @@ build() {
 
 icn() { (cd "$src/uni/$1" && ls *.icn); }
 
+# the sources that uni/$1/Makefile lists in SRC, which takes several lines
+srcs() {
+   sed -n '/^SRC=/,/[^\\]$/p' "$src/uni/$1/Makefile" |
+      sed 's/^SRC=//; s/\\$//'
+}
+
 build unidep unidep "" filearg.icn fileargclass.icn main.icn symbolinfo.icn \
    symboltable.icn util.icn
 build unicon unicon "" unicon.icn unigram.icn unilex.icn tree.icn preproce.icn \
@@ -74,10 +80,7 @@ build unicon unicon "" unicon.icn unigram.icn unilex.icn tree.icn preproce.icn \
    nocc.icn
 build unidoc unidoc "" $(icn unidoc)
 build uscribe uscribe "" $(icn uscribe)
-build ulsp ulsp "$bld/uni/unidoc" launch-lsp.icn uri.icn \
-   diagnostics.icn file_handler.icn database.icn server.icn completion.icn \
-   signature.icn hover.icn definition.icn lsif.icn symbols.icn folding.icn \
-   unifmt.icn formatting.icn scopes.icn references.icn
+build ulsp ulsp "$bld/uni/unidoc" $(srcs ulsp)
 build udb udb "" lib/listener.icn lib/memory.icn lib/structaliases.icn \
    lib/structusage.icn lib/looptime.icn lib/proctime.icn lib/procprofile.icn \
    lib/varprofile.icn lib/deadvar.icn lib/failedloop.icn \
@@ -94,12 +97,7 @@ build ie progs "" ie.icn
 build uprof progs "" uprof.icn
 build umake progs "" -DMAIN umake.icn
 build ivibmigrate util "" ivibmigrate.icn
-build ui ide "$bld/uni/unicon" ui.icn ide.icn \
-   hfiledialog.icn buffertextlist.icn buffertabset.icn buffertabitem.icn \
-   mainbar.icn modified.icn preferences.icn templates.icn definitions.icn \
-   uproject.icn classbrowser.icn imgs.icn utags.icn matchparen.icn \
-   qu_replace.icn online.icn about.icn is_binary.icn ptyDispatcher.icn \
-   shelletl.icn funclookup.icn
+build ui ide "" $(srcs ide)
 build ivib ide/ivib "" linkfiles.icn
 
 if [ -n "$failed" ]; then

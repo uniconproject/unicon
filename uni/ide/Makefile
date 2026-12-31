@@ -4,30 +4,37 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-# needed to link idol.u, which comes with the sources. IPATH is read by
-# icont, so on Windows the source directory is given as pwd -W writes it,
-# and MSYS2 is told to pass IPATH as it is: it would read the drive's
-# colon as a separator and turn the rest into a path under MSYS2's root.
-IDOLDIR := $(shell cd $(srcdir)/../unicon && (pwd -W 2>/dev/null || pwd))
-export IPATH:=$(UNI)/unicon;$(IDOLDIR)
-export MSYS2_ENV_CONV_EXCL:=IPATH$(if $(MSYS2_ENV_CONV_EXCL),;$(MSYS2_ENV_CONV_EXCL))
-
-# nothing to configure here yet
-
 UFLAGS=-s -c -u -N
 UFLAGS2=-s -c -N
 
-SRC=ui.icn ide.icn hfiledialog.icn buffertextlist.icn buffertabset.icn \
+SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn \
+	buffertextlist.icn buffertabset.icn \
 	buffertabitem.icn mainbar.icn modified.icn preferences.icn \
-	templates.icn definitions.icn uproject.icn \
-	classbrowser.icn tree.icn imgs.icn utags.icn matchparen.icn \
-	qu_replace.icn online.icn about.icn is_binary.icn ptyDispatcher.icn \
-	shelletl.icn funclookup.icn 
+	templates.icn definitions.icn uproject.icn project.icn \
+	classbrowser.icn utags.icn bufferio.icn \
+	findbar.icn pattern.icn about.icn colours.icn ptyDispatcher.icn \
+	editmenu.icn commands.icn scheme.icn hilite.icn autoindent.icn \
+	imgs.icn toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
+	childproc.icn idebuild.icn tryeval.icn trypane.icn \
+	termscreen.icn termkeys.icn termglyph.icn termpane.icn \
+	session.icn linediff.icn question.icn idefiles.icn \
+	recovery.icn iderecovery.icn \
+	folder.icn filetree.icn idefolder.icn \
+	idesearch.icn \
+	gitstatus.icn idegit.icn \
+	chartext.icn bidi.icn drawtext.icn
 
-OBJ=ui.u ide.u hfiledialog.u buffertextlist.u buffertabset.u buffertabitem.u \
+OBJ=chartext.u bidi.u drawtext.u \
+	ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
-	uproject.u classbrowser.u imgs.u utags.u matchparen.u qu_replace.u \
-	online.u about.u is_binary.u ptyDispatcher.u shelletl.u funclookup.u\
+	uproject.u project.u classbrowser.u utags.u findbar.u pattern.u \
+	session.u linediff.u question.u idefiles.u \
+	recovery.u iderecovery.u \
+	folder.u filetree.u idefolder.u idesearch.u \
+	gitstatus.u idegit.u \
+	about.u colours.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
+	scheme.u hilite.u autoindent.u imgs.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u \
+	termscreen.u termkeys.u termglyph.u termpane.u
 
 .PHONY: ivib
 
@@ -40,7 +47,7 @@ ui:	$(OBJ)
 	$(UC) $(DASHG) -o ui $(OBJ)
 	$(CP) ui$(EXE) ../../bin
 
-funclookup.u: funclookup.icn
+editmenu.u: editmenu.icn
 	$(UC) $(UFLAGS) $<
 
 
@@ -50,25 +57,34 @@ ide.u: ide.icn
 hfiledialog.u: hfiledialog.icn
 	$(UC) $(UFLAGS) $<
 
-online.u: online.icn
+idelsp.u: idelsp.icn
+	$(UC) $(UFLAGS) $<
+
+codetext.u: codetext.icn
+	$(UC) $(UFLAGS) $<
+
+popup.u: popup.icn
+	$(UC) $(UFLAGS) $<
+
+places.u: places.icn
+	$(UC) $(UFLAGS) $<
+
+project.u: project.icn
 	$(UC) $(UFLAGS) $<
 
 about.u: about.icn
 	$(UC) $(UFLAGS) $<
 
-is_binary.u: is_binary.icn
+colours.u: colours.icn
 	$(UC) $(UFLAGS) $<
 
-buffertextlist.u: buffertextlist.icn ../gui/editabletextlist.icn
+buffertextlist.u: buffertextlist.icn ideh.icn ../gui/editabletextlist.icn
 	$(UC) $(UFLAGS) $<
 
 buffertabitem.u: buffertabitem.icn
 	$(UC) $(UFLAGS) $<
 
 buffertabset.u: buffertabset.icn
-	$(UC) $(UFLAGS) $<
-
-matchparen.u: matchparen.icn
 	$(UC) $(UFLAGS) $<
 
 preferences.u: preferences.icn
@@ -86,32 +102,125 @@ definitions.u: definitions.icn
 uproject.u: uproject.icn
 	$(UC) $(UFLAGS) $<
 
-qu_replace.u: qu_replace.icn
+findbar.u: findbar.icn
+	$(UC) $(UFLAGS) $<
+
+pattern.u: pattern.icn
 	$(UC) $(UFLAGS) $<
 
 ptyDispatcher.u: ptyDispatcher.icn
 	$(UC) $(UFLAGS) $<
 
-shelletl.u: shelletl.icn
+bufferio.u: bufferio.icn
 	$(UC) $(UFLAGS) $<
 
-#idol.u: idol.icn
-#	$(UC) $(UFLAGS2) idol
+commands.u: commands.icn
+	$(UC) $(UFLAGS) $<
 
-#preproce.u: preproce.icn
-#	$(UC) $(UFLAGS2) preproce
+session.u: session.icn
+	$(UC) $(UFLAGS) $<
 
-#yyerror.u: yyerror.icn
-#	$(UC) $(UFLAGS2) yyerror
+linediff.u: linediff.icn
+	$(UC) $(UFLAGS) $<
 
-#unicon.u: unicon.icn
-#	$(UC) $(UFLAGS2) unicon
+question.u: question.icn
+	$(UC) $(UFLAGS) $<
 
-classbrowser.u: classbrowser.icn  imgs.u
+recovery.u: recovery.icn
+	$(UC) $(UFLAGS) $<
+
+iderecovery.u: iderecovery.icn
+	$(UC) $(UFLAGS) $<
+
+idefiles.u: idefiles.icn
+	$(UC) $(UFLAGS) $<
+
+folder.u: folder.icn
+	$(UC) $(UFLAGS) $<
+
+filetree.u: filetree.icn
+	$(UC) $(UFLAGS) $<
+
+idefolder.u: idefolder.icn
+	$(UC) $(UFLAGS) $<
+
+idesearch.u: idesearch.icn
+	$(UC) $(UFLAGS) $<
+
+gitstatus.u: gitstatus.icn
+	$(UC) $(UFLAGS) $<
+
+idegit.u: idegit.icn
+	$(UC) $(UFLAGS) $<
+
+scheme.u: scheme.icn
+	$(UC) $(UFLAGS) $<
+
+hilite.u: hilite.icn
+	$(UC) $(UFLAGS) $<
+
+autoindent.u: autoindent.icn
+	$(UC) $(UFLAGS) $<
+
+imgs.u: imgs.icn
+	$(UC) $(UFLAGS) $<
+
+toolbtn.u: toolbtn.icn
+	$(UC) $(UFLAGS) $<
+
+statusbar.u: statusbar.icn
+	$(UC) $(UFLAGS) $<
+
+output.u: output.icn
+	$(UC) $(UFLAGS) $<
+
+chrome.u: chrome.icn ideh.icn
+	$(UC) $(UFLAGS) $<
+
+idedebug.u: idedebug.icn ideh.icn
+	$(UC) $(UFLAGS) $<
+
+debugpane.u: debugpane.icn output.icn drawtext.icn
+	$(UC) $(UFLAGS) $<
+
+runconsole.u: runconsole.icn debugpane.icn output.icn
+	$(UC) $(UFLAGS) $<
+
+childproc.u: childproc.icn
+	$(UC) $(UFLAGS) $<
+
+idebuild.u: idebuild.icn childproc.icn debugpane.icn output.icn
+	$(UC) $(UFLAGS) $<
+
+tryeval.u: tryeval.icn childproc.icn
+	$(UC) $(UFLAGS) $<
+
+trypane.u: trypane.icn tryeval.icn idebuild.icn debugpane.icn output.icn
+	$(UC) $(UFLAGS) $<
+
+termscreen.u: termscreen.icn chartext.icn
+	$(UC) $(UFLAGS) $<
+
+termkeys.u: termkeys.icn
+	$(UC) $(UFLAGS) $<
+
+termglyph.u: termglyph.icn
+	$(UC) $(UFLAGS) $<
+
+termpane.u: termpane.icn termscreen.icn childproc.icn idebuild.icn chrome.icn ideh.icn
+	$(UC) $(UFLAGS) $<
+
+chartext.u: chartext.icn
+	$(UC) $(UFLAGS) $<
+
+bidi.u: bidi.icn
+	$(UC) $(UFLAGS) $<
+
+drawtext.u: drawtext.icn chartext.icn bidi.icn
+	$(UC) $(UFLAGS) $<
+
+classbrowser.u: classbrowser.icn
 	$(UC) $(UFLAGS2) $<
-
-#tree.u: tree.icn
-#	$(UC) $(UFLAGS2) tree
 
 utags.u: utags.icn
 	$(UC) $(UFLAGS2) $<

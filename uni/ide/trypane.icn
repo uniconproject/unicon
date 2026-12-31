@@ -1,0 +1,196 @@
+#
+# trypane.icn - the Try tab of the IDE's bottom pane
+#
+# An expression, a statement or a declaration that is typed here, or
+# selected in an editor, is evaluated by a TryEvaluator, in a process
+# of its own.  While it runs, what is typed is for it to read.
+#
+
+import gui
+$include "guih.icn"
+
+$define TRY_SOON 250          # milliseconds that an input may take before
+                              # the window shows that it runs
+
+#
+# The evaluator, with processes that the dispatcher looks after.
+#
+class IdeTry : TryEvaluator()
+   method new_job()
+      return IdeJob()
+   end
+
+   initially(words, obj, text_method, end_method)
+      self.TryEvaluator.initially(words, obj, text_method, end_method)
+end
+
+class TryPane : ConsolePane(
+   evaluator,   # evaluates the inputs, an IdeTry
+   begun        # the lines of an input that is not complete, or &null
+   )
+
+   #
+   # Succeeds if there is something to stop: an input that is evaluated,
+   # or the window that one has left open.
+   #
+   method is_running()
+      return \evaluator.job
+   end
+
+   #
+   # A line was typed: input for the program, if one runs, else more to
+   # evaluate.
+   #
+   method on_return(ev)
+      if evaluator.is_busy() then {
+         if evaluator.state === "run" then {
+            text.write_text(field.get_contents() || "\n", "in")
+            evaluator.send(field.take() || "\n")
+            text.go_end()
+            }
+         return
+         }
+      evaluate(field.take())
+   end
+
+   #
+   # Evaluate source s, one line or more; or the lines before it and s.
+   #
+   method evaluate(s)
+      local mark
+      if /begun & *trim(s, ' \t\n') = 0 then return
+      mark := if \begun then "... " else "> "
+      s ? repeat {
+         text.write_text("\f" || mark || tab(upto('\n') | 0) || "\n", "in")
+         mark := "... "
+         move(1) | break
+         }
+      text.go_end()
+      begun := (\begun || "\n" | "") || s
+      if evaluator.evaluate(begun, ide.dialog_directory()) === "more" then
+         return set_state()
+      begun := &null
+      if evaluator.is_busy() then set_ticker(TRY_SOON, TRY_SOON)
+      set_state()
+   end
+
+   #
+   # Evaluate what is selected in the editor, or the line of the cursor.
+   #
+   method try_selection()
+      local eb, s, L
+      if evaluator.is_busy() then
+         return ide.notice("The Try pane is busy: stop it first")
+      eb := ide.CurrentEditBox()
+      if eb.has_region() then s := eb.get_region()
+      else s := eb.contents[eb.cursor_y]
+      if *(s := trim(s, ' \t\r\n')) = 0 then
+         return ide.notice("There is nothing to try in this line")
+      ide.show_tab("try")
+      begun := &null
+      evaluate(s)
+      # what is selected is all there is
+      if \begun then {
+         begun := &null
+         text.say("This is not complete", "err")
+         set_state()
+         }
+   end
+
+   #
+   # The input has run for some time.
+   #
+   method tick()
+      stop_ticker()
+      set_state()
+      ide.update_tools()
+   end
+
+   #
+   # The evaluator has something to show.
+   #
+   method on_text(kind, s)
+      case kind of {
+         "out": text.write_text(s, "out")
+         "result": {
+            text.write_text("\f= ", "say")
+            text.write_text(s || "\n", "out")
+            }
+         "note": text.say(s, "say")
+         "err":  text.say(s, "err")
+         }
+   end
+
+   method on_end()
+      if is_ticking() then stop_ticker()
+      set_state()
+      ide.update_tools()
+   end
+
+   #
+   # Esc was typed: the lines so far are forgotten; without any, the
+   # editor has the keyboard again.
+   #
+   method on_escape(ev)
+      if \begun then {
+         begun := &null
+         text.say("Not evaluated", "say")
+         set_state()
+         }
+      else if *field.get_contents() > 0 then field.set_contents("")
+      else uidlog.set_focus(ide.CurrentEditBox())
+   end
+
+   method on_no_more(ev)
+      if evaluator.end_input() then text.say("End of input", "say")
+   end
+
+   #
+   # Stop what runs; fails if nothing does.
+   #
+   method stop()
+      return evaluator.stop()
+   end
+
+   #
+   # Forget the variables and declarations, and the text.
+   #
+   method start_afresh()
+      if evaluator.is_busy() then
+         return ide.notice("The Try pane is busy: stop it first")
+      evaluator.stop()
+      evaluator.clear()
+      begun := &null
+      text.clear()
+      set_state()
+      ide.show_tab("try")
+   end
+
+   method quit()
+      evaluator.quit()
+   end
+
+   method set_state()
+      if \evaluator.state ~== "hold" & not is_ticking() then
+         set_prompt("input:", "text for the program to read, Ctrl+D ends it")
+      else if \begun then
+         set_prompt("...", "the rest of it; Esc forgets the lines before")
+      else
+         set_prompt(">", "a Unicon expression or declaration to evaluate")
+      return
+   end
+
+   method take_focus()
+      get_parent_dialog_reference().set_focus(field)
+      return
+   end
+
+   initially(a[])
+      self.ConsolePane.initially()
+      field.on_eof := [self, "on_no_more"]
+      field.on_esc := [self, "on_escape"]
+      evaluator := IdeTry([bintool("unicon" | "unicon.exe") | "unicon"], self,
+                          "on_text", "on_end")
+      set_state()
+      set_fields(a)
+end

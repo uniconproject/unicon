@@ -1,0 +1,17 @@
+#
+# names.icn - the name in a declaration that the IDE inserts is one that
+# the file does not declare
+#
+
+link templates
+
+procedure main()
+   local L
+   L := ["class Name(x)", "   method name()", "   end", "\tmethod  name2 ()",
+         "   end", "end", "# procedure name3()", "procedures name4()",
+         "record Name3(a)", "   name5(1)"]
+   every write(free_name([] | [""] | L, "name" | "Name"))
+   # with the lines of a template between them
+   L := templates("method") ||| templates("method")
+   write(free_name(L, "name"))
+end

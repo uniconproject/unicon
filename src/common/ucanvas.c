@@ -49,6 +49,7 @@
 #endif                                  /* HAVE_LIBFONTCONFIG */
 
 #include "../h/ucanvas.h"
+#include "../h/udraw.h"
 #include "../h/utext.h"
 #include "../h/corefont.h"
 #ifdef _WIN32
@@ -1305,6 +1306,20 @@ struct ucfont {
    int overhang;                        /* a text is this much wider */
    int lift;                            /* glyphs drawn this much higher */
    struct ucglyph glyphs[256];
+   struct ucmore *more;                 /* characters beyond Latin-1 */
+   };
+
+#define UCMORE 8                        /* fonts that one falls back on */
+
+/*
+ * The glyphs a font draws UTF-8 text with besides those of glyphs[], and
+ * the fonts that have the characters it lacks.
+ */
+struct ucmore {
+   struct uchcache cache;
+   struct ucglyph glyphs[UCHCACHE];     /* of the characters in cache */
+   int nfonts;
+   struct ucfont *fonts[UCMORE];
    };
 
 static struct ucfont *fonts;
@@ -1982,6 +1997,8 @@ int uc_font_file(char *family, int bold, int italic, int size, char *path,
    return ok;
 }
 
+#endif                                  /* FONT3D */
+
 /* whether a face of a file is scalable and has character c */
 static int has_char(char *path, int fidx, unsigned int c, long *nfaces)
 {
@@ -2011,8 +2028,12 @@ static int file_has_char(char *path, unsigned int c, int *fidx)
    return 0;
 }
 
-static int find_char(unsigned int c, int bold, char *path, int len,
-                     int *fidx)
+/*
+ * Find the file of a font that has character c, the family like if there is
+ * a choice.  With like NULL a font of glyphs in colours will do too.
+ */
+static int find_char(unsigned int c, char *like, int bold, char *path,
+                     int len, int *fidx)
 {
    /* faces that have many scripts, or the one that a system draws with */
    static char *wide[] = {
@@ -2035,7 +2056,13 @@ static int find_char(unsigned int c, int bold, char *path, int len,
       if (pat != NULL && cs != NULL && FcCharSetAddChar(cs, c)) {
          FcPatternAddCharSet(pat, FC_CHARSET, cs);
          FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
+         if (like != NULL)
+            FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)like);
          FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)"sans");
+#ifdef FC_COLOR
+         if (like != NULL)
+            FcPatternAddBool(pat, FC_COLOR, FcFalse);
+#endif                                  /* FC_COLOR */
          if (bold)
             FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_BOLD);
          FcConfigSubstitute(NULL, pat, FcMatchPattern);
@@ -2082,6 +2109,7 @@ static int find_char(unsigned int c, int bold, char *path, int len,
    return 0;
 }
 
+#ifdef FONT3D
 /*
  * uc_font_with() - find the file of a font that has character c.  Returns
  * 0 if there is none.
@@ -2091,7 +2119,7 @@ int uc_font_with(unsigned int c, int bold, char *path, int len, int *fidx)
    int ok;
 
    UCLOCK();
-   ok = ft_init() && find_char(c, bold, path, len, fidx);
+   ok = ft_init() && find_char(c, NULL, bold, path, len, fidx);
    UCUNLOCK();
    return ok;
 }
@@ -2117,6 +2145,9 @@ static int ceil26(long v)
  * Glyphs and advances are not touched.
  */
 static struct ucglyph *glyph(struct ucfont *f, unsigned char ch);
+static void load_glyph(struct ucfont *f, unsigned int ch, struct ucglyph *g);
+static void measure_char(void *env, unsigned int c, struct uchmetric *m);
+static struct ucfont *font_for(struct ucfont *f, unsigned int c);
 
 static void drop_glyphs(struct ucfont *f)
 {
@@ -2417,6 +2448,13 @@ static void font_close_l(struct ucfont *f)
       if (*pp == f) { *pp = f->next; break; }
    for (i = 0; i < 256; i++)
       free(f->glyphs[i].bits);
+   if (f->more != NULL) {
+      for (i = 0; i < UCHCACHE; i++)
+         free(f->more->glyphs[i].bits);
+      for (i = 0; i < f->more->nfonts; i++)
+         font_close_l(f->more->fonts[i]);
+      free(f->more);
+      }
 #ifdef _WIN32
    if (f->win != NULL)
       uwinfont_close(f->win);
@@ -2481,25 +2519,33 @@ struct ucfont *uc_font_open_win(char *family, int styles, int size, int def)
 static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
 {
    struct ucglyph *g = &f->glyphs[ch];
-   FT_GlyphSlot slot;
-   FT_UInt gi;
-   FT_Pos adv0;
-   int r, small, load;
 
    /*
     * Callers hold the canvas lock (see UCLOCK), and loaded is set only
     * once the glyph is complete, so a glyph is never seen half made.
     */
-   if (g->loaded) return g;
+   if (!g->loaded)
+      load_glyph(f, ch, g);
+   return g;
+}
+
+/* make the glyph of character ch */
+static void load_glyph(struct ucfont *f, unsigned int ch, struct ucglyph *g)
+{
+   FT_GlyphSlot slot;
+   FT_UInt gi;
+   FT_Pos adv0;
+   int r, small, load;
+
 #ifdef _WIN32
    if (f->win != NULL) {                /* GDI's advance and glyph */
       g->advance = uwinfont_advance(f->win, ch);
       uwinfont_glyph(f->win, ch, &g->w, &g->h, &g->left, &g->top, &g->bits);
       g->loaded = 1;
-      return g;
+      return;
       }
 #endif                                  /* _WIN32 */
-   if (f->core != NULL)                 /* laid out as a core X font */
+   if (f->core != NULL && ch < 256)     /* laid out as a core X font */
       g->advance = corefont_width(f->core, ch);
    gi = FT_Get_Char_Index(f->face, ch);
    if (ch < 32 || (ch >= 127 && ch < 160)) gi = 0;
@@ -2516,7 +2562,7 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
    load = small ? FT_LOAD_FORCE_AUTOHINT | FT_LOAD_TARGET_NORMAL : f->load;
    if (FT_Load_Glyph(f->face, gi, load) != 0) {
       g->loaded = 1;
-      return g;
+      return;
       }
    slot = f->face->glyph;
    adv0 = slot->advance.x;
@@ -2526,9 +2572,9 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
                              FT_RENDER_MODE_LIGHT ? FT_RENDER_MODE_LIGHT :
                              FT_RENDER_MODE_NORMAL) != 0) {
       g->loaded = 1;
-      return g;
+      return;
       }
-   if (f->core != NULL)
+   if (f->core != NULL && ch < 256)
       ;
    else if (f->scale == 1)
       g->advance = (int)((slot->advance.x + 32) >> 6);
@@ -2545,7 +2591,7 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
       if (f->core == NULL)
          g->advance = 0;                /* control characters: invisible */
       g->loaded = 1;
-      return g;
+      return;
       }
    g->left = slot->bitmap_left;
    g->top = slot->bitmap_top;
@@ -2570,7 +2616,6 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
          }
       }
    g->loaded = 1;
-   return g;
 }
 
 int uc_font_ascent(struct ucfont *f)   { return f->ascent; }
@@ -2596,30 +2641,172 @@ static int font_maxwidth_l(struct ucfont *f)
    return f->maxwidth;
 }
 
-static int text_width_l(struct ucfont *f, char *s, int n)
+/* the glyph of character c in a font whose more is not NULL */
+static struct ucglyph *char_glyph(struct ucfont *f, unsigned int c)
+{
+   struct ucmore *more = f->more;
+   int i = c % UCHCACHE;
+
+   if (c < 256)
+      return glyph(f, (unsigned char)c);
+   if (more->cache.c[i] != c) {
+      measure_char(f, c, &more->cache.m[i]);
+      more->cache.c[i] = c;
+      }
+   return &more->glyphs[i];
+}
+
+/* for udraw_layout(): make the glyph of c in font env, and measure it */
+static void measure_char(void *env, unsigned int c, struct uchmetric *m)
+{
+   struct ucfont *f = env, *from = f, *alt;
+   struct ucmore *more = f->more;
+   struct ucglyph *g;
+   int i, s = f->scale;
+
+   m->font = 0;
+   if (c < 256)
+      g = glyph(f, (unsigned char)c);
+   else {
+      if (f->face == NULL || FT_Get_Char_Index(f->face, c) == 0) {
+         for (i = 0; i < more->nfonts; i++)
+            if (FT_Get_Char_Index(more->fonts[i]->face, c) != 0)
+               break;
+         if (i == more->nfonts && i < UCMORE &&
+             (alt = font_for(f, c)) != NULL)
+            more->fonts[more->nfonts++] = alt;
+         if (i < more->nfonts)
+            from = more->fonts[i];
+         }
+      g = &more->glyphs[c % UCHCACHE];
+      free(g->bits);
+      memset(g, 0, sizeof(*g));
+      load_glyph(from, from->face == NULL ? '?' : c, g);
+      }
+   m->advance = g->advance;
+   m->left = g->left / s;
+   m->right = (g->left + g->w + s - 1) / s;
+   m->top = g->top / s;
+   m->bottom = (g->top - g->h) / s;
+}
+
+/*
+ * The font to draw character c with where font f lacks it: one of the same
+ * size and weight, or NULL if there is none.
+ */
+static struct ucfont *font_for(struct ucfont *f, unsigned int c)
+{
+   char path[1024];
+   int fidx, size, bold, scale = dscale;
+   struct ucfont *alt;
+
+   bold = (f->synth & 1) ||
+      (f->face != NULL && (f->face->style_flags & FT_STYLE_FLAG_BOLD));
+   if (!ft_init() ||
+       !find_char(c, f->face != NULL ? f->face->family_name : NULL, bold,
+                  path, sizeof(path), &fidx))
+      return NULL;
+   size = f->px > 0 ? (int)(f->px + 0.5) : f->ascent;
+   dscale = f->scale;
+   alt = open_face(path, fidx, bold ? UC_FONT_BOLD : 0, size,
+                   UC_LOAD_DEFAULT, NULL);
+   dscale = scale;
+   return alt;
+}
+
+/* what f needs for UTF-8 text; NULL without memory */
+static struct ucmore *more_of(struct ucfont *f)
+{
+   if (f->more == NULL)
+      f->more = calloc(1, sizeof(struct ucmore));
+   return f->more;
+}
+
+static int text_width_l(struct ucfont *f, char *s, int n, int utf8)
 {
    int w = 0, i;
-   for (i = 0; i < n; i++)
-      w += glyph(f, (unsigned char)s[i])->advance;
+
+   if (utf8 && !udraw_ascii(s, n) && more_of(f) != NULL)
+      w = udraw_layout(s, n, measure_char, f, &f->more->cache, f->ascent,
+                       f->descent, NULL, NULL);
+   else
+      for (i = 0; i < n; i++)
+         w += glyph(f, (unsigned char)s[i])->advance;
    if (n > 0)
       w += f->overhang;
    return w;
 }
 
 /*
- * Draw n characters with the baseline at y, starting at x.  If image is
- * set, first fill the character cells with the background (as X11's
- * XDrawImageString does); image text always uses the copy operation.
+ * Draw glyph g of font f at x with the baseline at y, inside clip.
  *
  * Glyphs are placed at logical positions but drawn at the canvas's
  * device resolution, so text is sharp on high-density displays.
  */
+static void draw_glyph(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
+                       struct ucglyph *g, int x, int y, struct clip *cl,
+                       int op, int blend)
+{
+   int gx, gy, cs = c->scale, fs = f->scale;
+   /* the clip in device pixels, half-open */
+   long dx0 = (long)cl->x0 * cs, dx1 = (long)cl->x1 * cs;
+   long dy0 = (long)cl->y0 * cs, dy1 = (long)cl->y1 * cs;
+   /* glyph origin in device pixels of the canvas */
+   long ox = (long)x * cs + (long)g->left * cs / fs;
+   long oy = (long)(y - f->lift) * cs - (long)g->top * cs / fs;
+   long ex = ox + (long)g->w * cs / fs, ey = oy + (long)g->h * cs / fs;
+   long py, px;
+
+   for (py = (oy > dy0 ? oy : dy0); py < ey && py < dy1; py++) {
+      unsigned int *row = c->px + py * c->pw;
+      gy = (cs == fs) ? (int)(py - oy) : (int)((py - oy) * fs / cs);
+      for (px = (ox > dx0 ? ox : dx0); px < ex && px < dx1; px++) {
+         unsigned int a;
+         gx = (cs == fs) ? (int)(px - ox) : (int)((px - ox) * fs / cs);
+         a = g->bits[(long)gy * g->w + gx];
+         if (a == 0) continue;
+         if (blend && a == 255)              /* what the blend gives */
+            row[px] = gc->fg & RGBMASK;
+         else if (blend) {
+            unsigned int d = row[px], fg = gc->fg, r, gg, b;
+            r = ((d >> 16) & 255) * (255 - a) + ((fg >> 16) & 255) * a;
+            gg = ((d >> 8) & 255) * (255 - a) + ((fg >> 8) & 255) * a;
+            b = (d & 255) * (255 - a) + (fg & 255) * a;
+            row[px] = (((r + 127) / 255) << 16) |
+                      (((gg + 127) / 255) << 8) | ((b + 127) / 255);
+            }
+         else if (a >= 128) {
+            int lx = (int)(px / cs), ly = (int)(py / cs);
+            if (gc->fillstyle == UC_FILL_STIPPLED && !patbit(gc, lx, ly))
+               continue;
+            if (gc->fillstyle == UC_FILL_OPAQUESTIPPLED &&
+                !patbit(gc, lx, ly))
+               row[px] = rop(op, gc->bg, row[px]);
+            else
+               row[px] = rop(op, gc->fg, row[px]);
+            }
+         }
+      }
+   if (g->h > 0 && g->w > 0 && ex > dx0 && ox < dx1 && ey > dy0 &&
+       oy < dy1) {
+      long lx0 = (ox > dx0 ? ox : dx0) / cs, ly0 = (oy > dy0 ? oy : dy0) / cs;
+      long lx1 = ((ex < dx1 ? ex : dx1) - 1) / cs;
+      long ly1 = ((ey < dy1 ? ey : dy1) - 1) / cs;
+      mark(c, (int)lx0, (int)ly0, (int)lx1, (int)ly1);
+      }
+}
+
+/*
+ * Draw text of n bytes with the baseline at y, starting at x.  Each byte
+ * is a character, unless utf8 is set.  If image is set, first fill the
+ * character cells with the background (as X11's XDrawImageString does);
+ * image text always uses the copy operation.
+ */
 static void draw_text_l(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
-                        int x, int y, char *s, int n, int image)
+                        int x, int y, char *s, int n, int image, int utf8)
 {
    struct clip cl;
-   int i, gx, gy, op, blend, cs = c->scale, fs = f->scale;
-   long dx0, dy0, dx1, dy1;             /* device clip, half-open */
+   int i, k, op, blend;
 
    if (n <= 0 || !getclip(c, gc, &cl)) return;
    op = gc->op;
@@ -2628,60 +2815,27 @@ static void draw_text_l(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
       bg.op = UC_OP_COPY;
       bg.fillstyle = UC_FILL_SOLID;
       bg.fg = gc->bg;
-      uc_fill_rect(c, &bg, x, y - f->ascent, uc_text_width(f, s, n),
+      uc_fill_rect(c, &bg, x, y - f->ascent, uc_text_width(f, s, n, utf8),
                    f->ascent + f->descent);
       op = UC_OP_COPY;
       }
    blend = (op == UC_OP_COPY) &&
            (image || gc->fillstyle == UC_FILL_SOLID || gc->patw <= 0);
-   dx0 = (long)cl.x0 * cs; dx1 = (long)cl.x1 * cs;
-   dy0 = (long)cl.y0 * cs; dy1 = (long)cl.y1 * cs;
 
+   if (utf8 && !udraw_ascii(s, n) && more_of(f) != NULL) {
+      struct uchplace *p = malloc(n * sizeof(struct uchplace));
+      if (p == NULL) return;
+      udraw_layout(s, n, measure_char, f, &f->more->cache, f->ascent,
+                   f->descent, p, &k);
+      for (i = 0; i < k; i++)
+         draw_glyph(c, gc, f, char_glyph(f, p[i].c), x + p[i].x, y - p[i].y,
+                    &cl, op, blend);
+      free(p);
+      return;
+      }
    for (i = 0; i < n; i++) {
       struct ucglyph *g = glyph(f, (unsigned char)s[i]);
-      /* glyph origin in device pixels of the canvas */
-      long ox = (long)x * cs + (long)g->left * cs / fs;
-      long oy = (long)(y - f->lift) * cs - (long)g->top * cs / fs;
-      long ex = ox + (long)g->w * cs / fs, ey = oy + (long)g->h * cs / fs;
-      long py, px;
-
-      for (py = (oy > dy0 ? oy : dy0); py < ey && py < dy1; py++) {
-         unsigned int *row = c->px + py * c->pw;
-         gy = (cs == fs) ? (int)(py - oy) : (int)((py - oy) * fs / cs);
-         for (px = (ox > dx0 ? ox : dx0); px < ex && px < dx1; px++) {
-            unsigned int a;
-            gx = (cs == fs) ? (int)(px - ox) : (int)((px - ox) * fs / cs);
-            a = g->bits[(long)gy * g->w + gx];
-            if (a == 0) continue;
-            if (blend && a == 255)              /* what the blend gives */
-               row[px] = gc->fg & RGBMASK;
-            else if (blend) {
-               unsigned int d = row[px], fg = gc->fg, r, gg, b;
-               r = ((d >> 16) & 255) * (255 - a) + ((fg >> 16) & 255) * a;
-               gg = ((d >> 8) & 255) * (255 - a) + ((fg >> 8) & 255) * a;
-               b = (d & 255) * (255 - a) + (fg & 255) * a;
-               row[px] = (((r + 127) / 255) << 16) |
-                         (((gg + 127) / 255) << 8) | ((b + 127) / 255);
-               }
-            else if (a >= 128) {
-               int lx = (int)(px / cs), ly = (int)(py / cs);
-               if (gc->fillstyle == UC_FILL_STIPPLED && !patbit(gc, lx, ly))
-                  continue;
-               if (gc->fillstyle == UC_FILL_OPAQUESTIPPLED &&
-                   !patbit(gc, lx, ly))
-                  row[px] = rop(op, gc->bg, row[px]);
-               else
-                  row[px] = rop(op, gc->fg, row[px]);
-               }
-            }
-         }
-      if (g->h > 0 && g->w > 0 && ex > dx0 && ox < dx1 && ey > dy0 &&
-          oy < dy1) {
-         long lx0 = (ox > dx0 ? ox : dx0) / cs, ly0 = (oy > dy0 ? oy : dy0) / cs;
-         long lx1 = ((ex < dx1 ? ex : dx1) - 1) / cs;
-         long ly1 = ((ey < dy1 ? ey : dy1) - 1) / cs;
-         mark(c, (int)lx0, (int)ly0, (int)lx1, (int)ly1);
-         }
+      draw_glyph(c, gc, f, g, x, y, &cl, op, blend);
       x += g->advance;
       }
 }
@@ -2838,20 +2992,20 @@ int uc_font_maxwidth(struct ucfont *f)
    return r;
 }
 
-int uc_text_width(struct ucfont *f, char *s, int n)
+int uc_text_width(struct ucfont *f, char *s, int n, int utf8)
 {
    int r;
    UCLOCK();
-   r = text_width_l(f, s, n);
+   r = text_width_l(f, s, n, utf8);
    UCUNLOCK();
    return r;
 }
 
 void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
-                  int x, int y, char *s, int n, int image)
+                  int x, int y, char *s, int n, int image, int utf8)
 {
    UCLOCK();
-   draw_text_l(c, gc, f, x, y, s, n, image);
+   draw_text_l(c, gc, f, x, y, s, n, image, utf8);
    UCUNLOCK();
 }
 

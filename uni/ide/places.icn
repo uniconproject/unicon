@@ -1,0 +1,447 @@
+#
+# places.icn - lists of places in files, for the bottom pane
+#
+# The Problems and the Results tab each show a PlaceList: a row for
+# each place, with the file, the line and column and what is said about
+# it.  A click on a row, or Return, goes to the place.
+#
+
+import gui
+$include "guih.icn"
+
+#
+# A place in a file, which path names, or in the open buffer tab: from
+# (line, col) to just before endcol, or to (endline, endcol).  kind is
+# that of a decoration, "error" for one, "added" or "removed" for a
+# line that differs, or &null; text is what the row says.  mark is the
+# decoration the row was made from, if there is one: its line follows the
+# text while it is edited.
+#
+# Of the places a search found, kind "file" is the row of a file, above
+# those of its lines: name is the file and text says how many there are.
+# In a line, spans are the matches in text, lists of the columns where one
+# begins and ends, and hit is the folder_hit the row was made from.
+#
+record ide_place_row(tab, path, name, line, col, endline, endcol, kind, text, mark,
+                     spans, hit)
+
+class PlaceList : SelectableScrollArea(
+   empty_text,          # what an empty list says
+   name_w, pos_w,       # widths of the columns of names and positions
+   text_w               # width of the widest text, or &null
+   )
+
+   #
+   # Show the ide_place_rows of list L.  A row that was chosen is chosen
+   # again if it is still among them.
+   #
+   method set_rows(L)
+      local r, old, i
+      old := contents[get_selections()[1]] | &null
+      # the widest name and position, in the font of the pane
+      name_w := pos_w := 0
+      text_w := &null
+      if \cwin then
+         every r := !L do {
+            if r.kind === "file" then next
+            name_w <:= TextWidth(cwin, r.name)
+            pos_w <:= TextWidth(cwin, place_text(r))
+            }
+      set_contents(L)
+      set_selections([])
+      if \old then
+         every i := 1 to *L do
+            if L[i].text == old.text & L[i].path === old.path &
+               line_of(L[i]) = line_of(old) then {
+               set_selections([i])
+               break
+               }
+   end
+
+   #
+   # The line that row r is at now.
+   #
+   method line_of(r)
+      return (\r.mark).line | r.line
+   end
+
+   method place_text(r)
+      local n, s
+      n := line_of(r)
+      # a column counts characters
+      s := (\r.hit).text | (\r.tab).children[1].contents[n] | ""
+      return n || ":" || ch_count(s, r.col) + 1
+   end
+
+   method set_empty(s)
+      if s === empty_text then return
+      empty_text := s
+      invalidate()
+   end
+
+   #
+   # Choose row i and bring it into view.
+   #
+   method choose(i)
+      set_cursor(i)
+      set_selections([i])
+      if is_dialog_open() & is_unhidden() then ensure_row_visible(i)
+   end
+
+   method get_line_height()
+      return WAttrib(cwin, "fheight") + 5
+   end
+
+   method get_subject_width()
+      if /text_w then {
+         text_w := 0
+         every text_w <:= TextWidth(cwin, (!contents).text)
+         }
+      return text_x() + text_w + 12
+   end
+
+   #
+   # The x offset of the texts.
+   #
+   method text_x()
+      return 34 + name_w + 20 + pos_w + 24
+   end
+
+   method set_internal_fields()
+      self.SelectableScrollArea.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local sch, cw, i, yp, xp, r, top, last
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      if *contents = 0 then {
+         Fg(cw, sch.muted)
+         left_string(cw, vx + 12, vy + 6 + line_height / 2, \empty_text)
+         Uncouple(cw)
+         return
+         }
+      xp := vx - subject_x
+      yp := vy + line_height / 2
+      last := get_last_line()
+      last >:= get_line_count()
+      every i := get_first_line() to last do {
+         r := contents[i]
+         top := yp - line_height / 2
+         if \checked[i] then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, vx, top, vw, line_height)
+            }
+         draw_row(cw, sch, r, xp, yp, top, vx, vw)
+         yp +:= line_height
+         }
+      Uncouple(cw)
+   end
+
+   #
+   # Draw row r with its left edge at xp and its middle at yp; top is its
+   # upper edge, and vx and vw are the left edge and the width of the
+   # part that is in view.
+   #
+   method draw_row(cw, sch, r, xp, yp, top, vx, vw)
+      if r.kind === ("added" | "removed") then {
+         Fg(cw, sch[r.kind])
+         FillRectangle(cw, xp + 22, top, 3, line_height)
+         }
+      else if \r.kind then
+         ide_glyph(cw, r.kind, xp + 10, yp - 8, 16,
+                   case r.kind of {
+                      "error":   sch.err
+                      "warning": sch.warn
+                      default:   sch.info
+                      })
+      Fg(cw, sch.fg)
+      left_string(cw, xp + 34, yp, r.name)
+      Fg(cw, sch.muted)
+      left_string(cw, xp + 34 + name_w + 20, yp, place_text(r))
+      draw_text(cw, sch, r, xp + text_x(), yp)
+   end
+
+   #
+   # Draw the text of row r.
+   #
+   method draw_text(cw, sch, r, x, y)
+      Fg(cw, sch.fg)
+      left_string(cw, x, y, detab(r.text))
+   end
+
+   method draw_line()
+   end
+
+   method handle_press(e)
+      local l
+      self.SelectableScrollArea.handle_press(e)
+      if e === &lpress & l := get_line_under_pointer() then {
+         is_held := &null
+         choose(l)
+         go(l)
+         }
+   end
+
+   method handle_return(e)
+      go(\cursor)
+   end
+
+   #
+   # Go to the place of row i.
+   #
+   method go(i)
+      local r
+      r := contents[i] | fail
+      ide.places.go(r) | ide.notice("Cannot open " || r.path)
+   end
+
+   initially(a[])
+      self.SelectableScrollArea.initially()
+      name_w := pos_w := 0
+      set_select_one()
+      clear_draw_border()
+      set_fields(a)
+end
+
+#
+# The places a name is used at: the text of each is a line of source
+# and is drawn as such.
+#
+# Of what a search found, the matches are marked; while a replacement
+# is typed, each line shows what comes in the place of them, and has a
+# box at the right that leaves it out.
+#
+class ResultList : PlaceList(
+   replacement  # what comes in the place of the matches, or &null
+   )
+
+   #
+   # Show s in the place of the matches, or only the matches if it is
+   # null.
+   #
+   method set_replacement(s)
+      if s === replacement then return
+      replacement := s
+      invalidate()
+   end
+
+   #
+   # Put the rows of list L after those there are.
+   #
+   method add_rows(L)
+      if *L = 0 then return
+      if \cwin then {
+         every pos_w <:= TextWidth(cwin, place_text(!L))
+         if \text_w then every text_w <:= TextWidth(cwin, (!L).text)
+         }
+      contents |||:= L
+      contents_changed()
+      # the pane stays where it is
+      invalidate()
+   end
+
+   method place_text(r)
+      # the first match says enough about the columns of a line
+      return if \r.hit then string(r.line) else self.PlaceList.place_text(r)
+   end
+
+   #
+   # The width of the box that leaves a row out.
+   #
+   method box_w()
+      return if \replacement then line_height else 0
+   end
+
+   method draw_row(cw, sch, r, xp, yp, top, vx, vw)
+      local bw, bg
+      if r.kind === "file" then {
+         bw := Clone(cw, "font=" || uidlog.FileBrowser.bold_font()) | Clone(cw)
+         Fg(bw, sch.fg)
+         left_string(bw, xp + 12, yp, r.name)
+         Fg(cw, sch.muted)
+         left_string(cw, xp + 12 + TextWidth(bw, r.name) + 12, yp, r.text)
+         Uncouple(bw)
+         }
+      else self.PlaceList.draw_row(cw, sch, r, xp, yp, top, vx, vw)
+      if \replacement then {
+         Fg(cw, sch.bg)
+         FillRectangle(cw, vx + vw - box_w(), top, box_w(), line_height)
+         ide_glyph(cw, "close", vx + vw - box_w() + (box_w() - 16) / 2, yp - 8, 16,
+                   sch.muted)
+         }
+   end
+
+   #
+   # Draw a line in which something was found.
+   #
+   method draw_hit(cw, sch, r, x, y)
+      local s, c, p, w, top, L, q, m
+      s := r.text
+      top := y - line_height / 2
+      if /replacement & ch_wide(s) then {
+         m := TextMeasure(cw)
+         L := m.layout(s, if unicon_file(r.path) then source_breaks(s) else &null)
+         Fg(cw, sch.write)
+         every p := !r.spans do
+            every q := m.spans(L, p[1], p[2]) do
+               FillRectangle(cw, x + q.x1, top + 1, q.x2 - q.x1, line_height - 2)
+         return m.draw(cw, L, x, y + (WAttrib(cw, "ascent") - WAttrib(cw, "descent")) / 2,
+                       [[1, sch.fg]])
+         }
+      # pieces of text, each with the colour of its background
+      L := []
+      c := 1
+      every p := !r.spans do {
+         put(L, [s[c:p[1]]])
+         if /replacement then put(L, [s[p[1]:p[2]], sch.write])
+         else put(L, [s[p[1]:p[2]], ide_mix(sch.bg, sch.removed, 0.35), 1],
+                  [replacement, ide_mix(sch.bg, sch.added, 0.4)])
+         c := p[2]
+         }
+      put(L, [s[c:0]])
+      every q := !L do {
+         w := TextWidth(cw, q[1])
+         if Fg(cw, \q[2]) then FillRectangle(cw, x, top + 1, w, line_height - 2)
+         Fg(cw, if \q[3] then sch.muted else sch.fg)
+         left_string(cw, x, y, q[1])
+         if \q[3] then DrawLine(cw, x, y, x + w - 1, y)
+         x +:= w
+         }
+   end
+
+   method handle_press(e)
+      local l
+      if e === &lpress & \replacement & l := get_line_under_pointer() &
+         &x >= view.x + view.w - box_w() then
+         return ide.search.leave_out(l)
+      self.PlaceList.handle_press(e)
+   end
+
+   method draw_text(cw, sch, r, x, y)
+      local s, c, run
+      if \r.spans then return draw_hit(cw, sch, r, x, y)
+      s := r.text
+      c := 1
+      every run := !(if unicon_file(r.path) then unicon_scan(s).runs else []) do {
+         Fg(cw, sch.fg)
+         left_string(cw, x + TextWidth(cw, s[1:c]), y, s[c:run.col])
+         Fg(cw, sch[run.role])
+         c := run.col + run.len
+         left_string(cw, x + TextWidth(cw, s[1:run.col]), y, s[run.col:c])
+         }
+      Fg(cw, sch.fg)
+      left_string(cw, x + TextWidth(cw, s[1:c]), y, s[c:0])
+   end
+
+   method unicon_file(p)
+      return ide.unicon_name(p)
+   end
+
+   initially(a[])
+      self.PlaceList.initially()
+      set_fields(a)
+end
+
+#
+# The places the user went from and can go back to.
+#
+class PlaceHistory(back, forward)
+
+   #
+   # The place of the cursor.
+   #
+   method here()
+      local c, eb
+      c := ide.CurrentTabItem()
+      eb := c.children[1]
+      return ide_place_row(c, c.path, , eb.cursor_y, eb.cursor_x)
+   end
+
+   #
+   # Go to the place r, an ide_place_row, and remember the place that
+   # is left.  Returns the tab of its file; fails if that cannot be
+   # opened.
+   #
+   method go(r)
+      local p, c
+      p := here()
+      c := show(r) | fail
+      if not same(p, here()) then leave(p)
+      return c
+   end
+
+   #
+   # Show the place r, in the tab of its file, and select what it covers.
+   #
+   method show(r)
+      local c, eb, l, m, a, b
+      c := (\r.tab === !uidlog.FileTabSet.children) |
+         ide.find_tab(\r.path) | (stat(\r.path) & ide.handle_openfile( , r.path)) | fail
+      if c ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(c)
+      eb := c.children[1]
+      l := (\r.mark).line | r.line
+      l >:= *eb.contents
+      l <:= 1
+      m := (\r.mark).endline | \r.endline | l
+      m >:= *eb.contents
+      m <:= l
+      a := \r.col | 1
+      a >:= *eb.contents[l] + 1
+      b := \r.endcol | a
+      b >:= *eb.contents[m] + 1
+      eb.show_range(l, a, m, b)
+      uidlog.set_focus(eb)
+      ide.sync()
+      return c
+   end
+
+   #
+   # Go back to the place left last, or, with ahead, forward to the one
+   # that was gone back from.
+   #
+   method return_to(ahead)
+      local q
+      while q := step(here(), ahead) do
+         if show(q) then return
+   end
+
+   #
+   # Remember the place p that is left for another one.
+   #
+   method leave(p)
+      if same(p, back[-1]) then pull(back)
+      put(back, p)
+      if *back > 50 then pop(back)
+      forward := []
+   end
+
+   #
+   # The place to go back to, or forward to if ahead is given, from
+   # place p; fails if there is none.
+   #
+   method step(p, ahead)
+      local from, onto, q
+      from := if /ahead then back else forward
+      onto := if /ahead then forward else back
+      while q := pull(from) do
+         if not same(p, q) then {
+            put(onto, p)
+            return q
+            }
+   end
+
+   #
+   # Succeeds if two places are on one line of one buffer.
+   #
+   method same(p, q)
+      return p.line = q.line &
+         (if \p.path then p.path === q.path else p.tab === q.tab)
+   end
+
+   initially
+      back := []
+      forward := []
+end

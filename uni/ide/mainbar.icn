@@ -12,9 +12,34 @@
 import gui
 $include "guih.icn"
 
-link io, font_dlg, shquote
+link io, font_dlg
 
-global gotoln, projectCreated, projectOpened
+# what is between two directories in PATH
+$ifdef _MS_WINDOWS_NT
+$define PATHSEP_LIST ";"
+$else
+$define PATHSEP_LIST ":"
+$endif
+
+
+
+
+$ifndef _MS_WINDOWS
+#
+# The toolkit's font dialog without its list of colors, which the IDE
+# has a window of its own for.
+#
+class IdeFontDialog : fdialog()
+   method component_setup()
+      self.fdialog.component_setup()
+      remove(label_4)
+      remove(edit_fontcolor)
+   end
+
+   initially
+      self.fdialog.initially()
+end
+$endif
 
 #
 # Class Mainbar manages an IDE toolbar, a dialog-like collection of components
@@ -23,32 +48,14 @@ global gotoln, projectCreated, projectOpened
 # collaborative virtual environment hosted at cve.sf.net.
 #
 class Mainbar(
-   uniconProject, open_Project, openUProj,
-   menu_1, exit_menu_item, classbrowser_100, classbrowser_50,
-   classbrowser_normal, classbrowser_submenu, close_file, compile_only,
-   compile_options, copy, cut,
-   gotoline, insert_class, insert_menu, insert_method, insert_proc,
-   ivib, make_exe, match_parenthesis,
-   menu_10, menu_11, menu_12, menu_2, menu_6, menu_7, menu_9,
-   menu_net, menu_separator_1, msgs_100, msgs_50,
-   msgs_normal, msgs_submenu, new_file, online_courses,
-   open_file, hide_toolbar, paste, print_file, replace,
-   run_arguments, run_program, save_file, saveas_file,
-   select_all, users_guide_menu, command_reference_menu,
-   about_menu, text_menu_item_3, text_menu_item_4,undo,
-   view_window_all, view_window_files, view_window_filesclassbrowser,
-   view_window_filesmsgs, window_submenu,menu_bar_1, projectname,
-   projecttype, make_compile_unicon, runProject, makeClean,
-   makeCleanAll, menu_separator, menu_separator2, connect_menu,
-   disconnect_menu, menu_act, pswd_menu, avt_menu, face_menu, reg_menu,
-   users_guide_file, language_ref, fileOpened,
-   icon_ref, unicon_ref, graphics_ref, icon_prog_library, languages_faq,
-   icon_faq, unicon_faq, modified, saveoptions, redo, new_Project,
-   ui_programming_envi, tutorial_overview, ivib_interface_builder,
-   cur_ide_win_setup, # the current setup for which windows are being displayed
-   cur_ide_tb_status, # the current state of the tool bar
-   tb_adj, # tool bar adjust value -4% when the tool bar isn't present
-   preferences, replace_dialog, debuggIt, unicon_manpage
+   menu_bar_1,
+   recent_menu, # the files that were open lately, a RecentMenu
+   view_outline, view_bottom, hide_toolbar, view_outlines, # items whose
+                # labels say what they do now
+   key_items,   # the menu items that belong to a command, each with its name
+   project,     # path of the project's .uprj file, or &null
+   cur_ide_win_setup, # which of the outline and the bottom pane are shown
+   cur_ide_tb_status  # "show" or "hide": the state of the tool bar
    )
 
    method on_print_file(ev)
@@ -75,62 +82,172 @@ class Mainbar(
       ide.on_saveas_btn(ev)
    end
 
-   method on_exit(ev)
-      local tab_item, modified, decision, i:=1
+   method on_quick_open(ev)
+      ide.quick.show()
+   end
 
-      if \ide.debugger = 1 then {
-         if not close(ide.pty) then {
-            write("Possible UDB zombie outbreak")
-            } else write("UDB closed")
-         }
+   method on_open_folder(ev)
+      ide.folder.ask()
+   end
+
+   method on_close_folder(ev)
+      ide.folder.open()
+   end
+
+   method on_save_all(ev)
+      ide.files.save_all()
+   end
+
+   method on_exit(ev)
+      local tab_item, modified, decision
 
       every tab_item := !uidlog.FileTabSet.children do {
-         if tab_item.label[-1] == "*" then {
+         if tab_item.is_modified() then {
             modified := 1
             break
             }
          }
-      if /modified then exit(0)
+      if /modified then quit()
       decision := asksave(,"Exit")
 
-      if decision === "Cancel" then fail
-      else if decision === "ExitWithoutSaving" then exit(0)
+      # closing the question is no answer
+      if /decision | decision === "Cancel" then fail
+      else if decision === "ExitWithoutSaving" then quit()
       else if decision === "Save" then {
-         while i <= *uidlog.FileTabSet.children do {
-            if \decision == "Cancel" then fail
-            tab_item := uidlog.FileTabSet.children[i]
-            if not (tab_item.label == ("scratch" | "scratch*")) then
-               decision := ide.handle_closefile(, tab_item)
-            else i +:= 1
-            }
-         if ide.CurrentTabItem().label == "scratch*" then {
-            decision := asksave("scratch")
-            if decision == "Save" then ide.on_save_btn(, ide.CurrentTabItem())
-            else if decision == "Cancel" then fail
-            }
+         # a question for each modified file
+         every tab_item := !::copy(uidlog.FileTabSet.children) do
+            if tab_item.is_modified() then {
+               uidlog.FileTabSet.set_which_one(tab_item)
+               decision := asksave(tab_item.buffer_name())
+               if decision === "Save" then {
+                  ide.on_save_btn(, tab_item)
+                  if tab_item.is_modified() then fail
+                  }
+               else if decision ~=== "No" then fail
+               }
          }
       else {
-         every tab_item := !uidlog.FileTabSet.children do
-            if tab_item.label[-1] == "*" then ide.on_save_btn(, tab_item)
+         every tab_item := !::copy(uidlog.FileTabSet.children) do
+            if tab_item.is_modified() then ide.on_save_btn(, tab_item)
+         # stay open if a file could not be saved
+         if (!uidlog.FileTabSet.children).is_modified() then fail
          }
+      quit()
+   end
+
+   #
+   # Leave the IDE.  What it runs ends too: the window does not wait for
+   # that, and the programs are told all at once.
+   #
+   method quit()
+      ide.files.quit()
+      ide.recovery.quit()
+      WAttrib(uidlog.win, "canvas=hidden")
+      WSync(uidlog.win)
+      every (ide.builder | uidlog.PtyBox | uidlog.TryBox | !uidlog.terminals).stop()
+      ide.lsp.quit()
+      ide.builder.quit()
+      uidlog.PtyBox.quit()
+      every (uidlog.TryBox | !::copy(uidlog.terminals)).quit()
+      ide.debug.quit()
+      save_debugger() |
+         write(&errout, "ui: cannot write ", config_name(), ": ", buffer_error)
       exit(0)
    end
 
+   method on_toggle_breakpoint(ev)
+      ide.debug.toggle_at_cursor()
+   end
+
+   method on_remove_breakpoints(ev)
+      ide.debug.remove_breakpoints()
+   end
+
+   method on_find(ev)
+      uidlog.Finder.open("find")
+   end
+
    method on_replace(ev)
-      replace_dialog := qu_replace()
-      replace_dialog.show_modeless()
+      uidlog.Finder.open("replace")
+   end
+
+   method on_search_files(ev)
+      uidlog.Finder.open("files")
+   end
+
+   method on_find_next(ev)
+      uidlog.Finder.on_next(ev)
+   end
+
+   method on_find_prev(ev)
+      uidlog.Finder.on_prev(ev)
    end
 
    method on_goto_line(ev)
-      ide.on_goto_line(ev)
+      uidlog.Finder.ask("Go to line:", , ide, "goto_place")
    end
 
-   method on_match_parenthesis(ev)
-      local file_contents := "", FileBuffer, mparens
-      FileBuffer := ide.CurrentEditBox().get_contents()
-      every file_contents ||:= !FileBuffer
-      mparens := MatchParen()
-      mparens.test(file_contents)
+   method on_match_bracket(ev)
+      ide.CurrentEditBox().goto_match()
+   end
+
+   #
+   # What the language server knows
+   #
+   method on_complete(ev)
+      ide.lsp.complete()
+   end
+
+   method on_signature(ev)
+      ide.lsp.signature_help()
+   end
+
+   method on_describe(ev)
+      ide.lsp.describe_cursor()
+   end
+
+   method on_definition(ev)
+      ide.lsp.go_definition()
+   end
+
+   method on_references(ev)
+      ide.lsp.find_references()
+   end
+
+   method on_rename(ev)
+      ide.lsp.rename()
+   end
+
+   method on_format(ev)
+      ide.lsp.format()
+   end
+
+   method on_back(ev)
+      ide.places.return_to()
+   end
+
+   method on_forward(ev)
+      ide.places.return_to(1)
+   end
+
+   method on_next_problem(ev)
+      ide.lsp.go_problem(1)
+   end
+
+   method on_prev_problem(ev)
+      ide.lsp.go_problem(-1)
+   end
+
+   method on_next_change(ev)
+      ide.git.step(1)
+   end
+
+   method on_prev_change(ev)
+      ide.git.step(-1)
+   end
+
+   method on_restart_server(ev)
+      ide.lsp.restart()
    end
 
    #
@@ -149,56 +266,71 @@ class Mainbar(
    end
 
    #
+   # Succeeds if a command that builds can be carried out now; else says
+   # what is in its way.
+   #
+   method can_build(command)
+      if ide.can_do(command) then return
+      ide.notice(
+         if ide.builder.is_running() then "Another build is running"
+         else if ide.debug.state() ~== "off" then
+            "The program is being debugged: stop it first (Shift+F5)")
+   end
+
+   #
    # Compile Code
    #
    method on_make_exe(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
-      uidlog.MsgBox.set_contents([""])
-      ide.complink()
+      if can_build("build") then ide.complink()
    end
 
    method on_compile_only(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
+      can_build("compile") | fail
+      # the compiler reads the file
+      ide.on_save_btn() | fail
       ide.compile()
    end
 
    method on_compile_options(ev)
-      local oldwindow := &window
-      dialogFor := "compile"
       /targs := ""
-      # Confusing historical semantics of functions like TextDialog().
-      # Do they open relative (e.g. centered) to an existing main &window?
-      # Or do they just modify &window such that it needs saved/restored?
-      &window := &null
-      if TextDialog("Enter compiler options: ",,targs,60) == "Okay" then
-         targs := dialog_value[1]
-      &window := oldwindow
-      # having obtained some compile options, where do they go? Project object?
+      uidlog.Finder.ask("Compiler options:", targs, self, "set_compile_options")
+   end
+
+   method set_compile_options(s)
+      targs := s
+      ide.notice("Compiler options: " || s)
    end
 
    #
    # Run Code
    #
    method on_run_program(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
-      ide.run()
+      if can_build("run") | uidlog.PtyBox.is_running() then ide.run()
+   end
+
+   method on_run_apart(ev)
+      if can_build("run_apart") then ide.run(1)
+   end
+
+   #
+   # Evaluate what is selected, or the line of the cursor, in the Try tab.
+   #
+   method on_try(ev)
+      uidlog.TryBox.try_selection()
+   end
+
+   method on_clear_try(ev)
+      uidlog.TryBox.start_afresh()
    end
 
    method on_run_arguments(ev)
-      local oldwindow := &window
-      dialogFor := "run"
       /xargs := ""
-      # Confusing historical semantics of functions like TextDialog().
-      # Do they open relative (e.g. centered) to an existing main &window?
-      # Or do they just modify &window such that it needs saved/restored?
-      &window := &null
-      if TextDialog("Enter command line arguments: ",,xargs,60) == "Okay" then
-         xargs := dialog_value[1]
-      &window := oldwindow
-      # having obtained some run arguments, where do they go? Project object?
+      uidlog.Finder.ask("Run arguments:", xargs, self, "set_run_arguments")
+   end
+
+   method set_run_arguments(s)
+      xargs := s
+      ide.notice("Run arguments: " || s)
    end
 
    #
@@ -228,150 +360,199 @@ class Mainbar(
       ide.CurrentEditBox().handle_select_all()
    end
 
-   method on_debuggIt(ev)
-      on_msgs_50(ev)
-      ide.debuggIt()
+   method on_toggle_comment(ev)
+      ide.CurrentEditBox().toggle_comment(ev)
+   end
+
+   #
+   # Start debugging, or go on after a stop.
+   #
+   method on_debug(ev)
+      ide.debug.go()
+   end
+
+   method on_udb_console(ev)
+      ide.debug.udb_console()
+   end
+
+   method on_pause(ev)
+      ide.debug.pause()
+   end
+
+   method on_stop(ev)
+      ide.debug.stop()
+   end
+
+   method on_restart(ev)
+      ide.debug.restart()
+   end
+
+   method on_step_over(ev)
+      ide.debug.step("step_over")
+   end
+
+   method on_step_into(ev)
+      ide.debug.step("step_in")
+   end
+
+   method on_step_out(ev)
+      ide.debug.step("step_out")
    end
 
    #
    # Project Code
    #
 
-   method on_open_uniconProject(ev)
-      local pname
-      projectname := ide.handle_openfile(ev)
-      projectOpened := "TRUE"
-
-      pname := file_name(\projectname)
-      projecttype := "Unicon"
-
-      uidlog.tab_item_1.set_label("Messages: (Project Mode)")
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
-      uidlog.tab_item_1.init()
-      uidlog.DevTabSet.resize()
-      make_compile_unicon.set_label("Make Unicon")
-   end
-
-   method on_new_UniconProject(ev)
-      local newUPro, pname
-
-      projectname := ide.ProjectSave()
-
-      if \projectname then {
-         pname := file_name(projectname)
-         filedirectory := projectname[1:(*projectname - *pname)]
-
-         newUPro := UProject(pname,filedirectory)
-
-         newUPro.show_modal()
-         }
-      projecttype := "Unicon"
-      projectCreated := "TRUE"
-      uidlog.tab_item_1.set_label("Messages: (Project Mode)")
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
-      uidlog.tab_item_1.init()
-      uidlog.DevTabSet.resize()
-      make_compile_unicon.set_label("Make Unicon")
+   method on_new_project(ev)
+      local p, path, dir, c
+      path := ide.ask_file("New Project: its directory and name", , "*.uprj") | fail
+      if map(path)[-4:0] == ".icn" then path[-4:0] := ""
+      if map(path)[-5:0] ~== ".uprj" then path ||:= ".uprj"
+      p := IdeProject(path)
+      if p.load() then return edit_project(p)
+      # the file one works at is most likely part of it
+      c := ide.CurrentTabItem()
+      if map(\c.path)[-4:0] == ".icn" & buffer_same_path(c.path, p.dir || c.filename) then
+         put(p.files, c.filename)
+      edit_project(p, 1)
    end
 
    #
-   # Method on_make_compile_Project; it allows making
-   # or compiling the Unicon projects
+   # Have the user change project p; a new one is made if is_new is
+   # not null.
    #
-   method on_make_compile_Project()
-      local console, pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().label
-      pname2 := pname[1:*pname-4]
+   method edit_project(p, is_new)
+      local d
+      d := ProjectDialog(p, is_new)
+      d.show_modal()
+      if \d.done then use_project(p)
+   end
 
-$ifdef _UNIX
-      console := "konsole --vt_sz 70x18 "
-$else # implies Windows for now
-      console := "cmd "
-$endif
+   method on_open_project(ev)
+      local p, path
+      path := ide.ask_file("Open Project", , "*.uprj") | fail
+      p := IdeProject(path)
+      if map(path)[-5:0] ~== ".uprj" | not p.load() then
+         return ide.notice("There is no project " || path)
+      use_project(p)
+   end
 
-      if \projecttype == "Unicon" then {
-         chdir(filedirectory)
-         ide.system("make deps")
-         ide.system("make -f " || pname2 || "_uprjMakefile > " ||
-                    wiconlog || " 2>&1", lst, 1)
-         ide.showanyerror(wiconlog, lst)
+   #
+   # Make p the project of the Project menu, and show its first file.
+   #
+   method use_project(p)
+      project := p.path
+      ide.handle_openfile( , p.dir || p.files[1])
+      ide.notice("Project " || p.name || ": " || *p.files ||
+                 (if *p.files = 1 then " file" else " files"))
+      ide.update_tools()
+   end
+
+   method on_edit_project(ev)
+      edit_project(the_project())
+   end
+
+   method on_close_project(ev)
+      project := &null
+      ide.update_tools()
+   end
+
+   #
+   # Succeeds if there is a project: one was opened, or the current tab
+   # has the file of one, which is taken then.
+   #
+   method has_project()
+      local s
+      s := ide.CurrentTabItem().path
+      if map(\s)[-5:0] == ".uprj" then project := s
+      return \project
+   end
+
+   #
+   # The project, as its files say it is now.
+   #
+   method the_project()
+      local p
+      if has_project() then {
+         p := IdeProject(project)
+         if p.load() then return p
+         ide.notice("Cannot read " || project)
          }
-      fileCompiled := "TRUE"
+      else ide.notice("No project is open")
    end
 
-   method on_project_check()
-      local sav
-      sav := &window
-      &window := &null
-      Notice("Project Path Unknown")
-      &window := sav
-   end
-
-   method on_open_Project(ev)
-      ide.handle_openfile(ev)
-      projectOpened := "TRUE"
-   end
-
-   method on_make_clean()
-      local pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().label
-      pname2 := pname[1:*pname-4]
-
-      if \ (projectCreated | projectOpened) == "TRUE" then {
-         if \projecttype == "Unicon" then {
-            chdir(filedirectory)
-            ide.system("make clean -f " || pname2 || "_uprjMakefile > " ||
-                   wiconlog || " 2>&1", lst, 1)
-            }
-         ide.showanyerror(wiconlog, lst)
+   #
+   # Save the files of project p that are open, and run make for each of
+   # the targets with its makefile.  When all is done say what, and go on
+   # as builder.run() has it.
+   #
+   method project_make(p, targets, what, next_[])
+      local c, s, L
+      can_build("build") | fail
+      every c := !::copy(uidlog.FileTabSet.children) do
+         if c.is_modified() & buffer_same_path(\c.path, p.path | (p.dir || !p.files)) then
+            ide.on_save_btn(, c) | fail
+      # the list of files may have been among them
+      p.load()
+      if *p.files = 0 then {
+         ide.notice("Project " || p.name || " has no source files")
+         fail
          }
-      else on_project_check()
+      use_own_tools()
+      p.save_makefile() | {
+         ide.show_output(["Cannot write " || p.dir || p.makefile() || ": " || buffer_error])
+         fail
+         }
+      L := []
+      every s := !targets do
+         put(L, ide_step(["make", "-f", p.makefile(), s]))
+      return ide.builder.run ! ([L, p.dir, what] ||| next_)
    end
 
-   method on_make_clean_all()
-      local pname, pname2
-      lst :=[]
-      pname := ide.CurrentTabItem().label
-      pname2 := pname[1:*pname-4]
-
-      if \projectCreated == "TRUE" then {
-         if \projecttype == "Unicon" then {
-            chdir(filedirectory)
-            ide.system("make clean -f "||pname2||"_uprjMakefile"||
-               " > "||wiconlog||" 2>&1",lst,1)
-            }
-         ide.showanyerror(wiconlog, lst)
-         }
-      else on_project_check()
+   #
+   # The makefile calls unicon and unidep by their names: where the
+   # user's PATH does not have them, those of this IDE are taken.
+   #
+   method use_own_tools()
+      local path, d
+      path := getenv("PATH") | ""
+      if not (pathfind("unicon" | "unicon.exe", path) & pathfind("unidep" | "unidep.exe", path)) then
+         setenv("PATH", path || PATHSEP_LIST || ide_bin_dir())
    end
 
-   method on_run_project()
-      local console, cmd, pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().label
-      pname2 := pname[1:*pname-4] || ".exe"
+   method on_build_project(ev)
+      local p
+      p := the_project() | fail
+      project_make(p, ["deps", "all"], "Built project " || p.name)
+   end
 
-$ifdef _UNIX
-      console := "konsole --vt_sz 70x18 "
-$else # implies Windows for now
-      console := "cmd "
-$endif
-      if \projecttype == "Unicon" then { #run unicon projects
-         chdir(filedirectory)
-$ifdef _UNIX
-         # path search, see if xterm exists on path, use it
-         if pathfind("xterm", getenv("PATH")) then {
-            console :="xterm -hold -e "
-            ide.system(console || " ./UProject")
-            }
-         else #just run without "console || ..."
-            ide.system(pname2)
-$else
-         ide.system(console || " ./UProject")
-$endif
-         }
+   method on_rebuild_project(ev)
+      local p
+      p := the_project() | fail
+      project_make(p, ["clean", "deps", "all"], "Built project " || p.name)
+   end
+
+   method on_clean_project(ev)
+      local p
+      p := the_project() | fail
+      project_make(p, ["clean"], "Cleaned project " || p.name)
+   end
+
+   #
+   # Build the project's program and run it in the Console tab.
+   #
+   method on_run_project(ev)
+      local p
+      if uidlog.PtyBox.is_running() then return ide.console_is_busy()
+      p := the_project() | fail
+      project_make(p, ["deps", "all"], "Built project " || p.name, self, "run_project", p)
+   end
+
+   method run_project(p)
+      local s
+      s := p.target
+      if map(s)[-4:0] == ".exe" then s := s[1:-4]
+      ide.run_program(p.dir || s, p.dir, p.dir || p.files[1])
    end
 
    #
@@ -379,7 +560,7 @@ $endif
    #
    method on_ui_programming_envi(ev)
       handle_help("doc/utr/utr12.html",
-                  "http://unicon.sourceforge.net/utr/utr12.html")
+                  "http://unicon.org/utr/utr12.html")
    end
 
    method on_tutorial_overview(ev)
@@ -389,12 +570,29 @@ $endif
 
    method on_icon_ref()
       handle_help("doc/icon/ipd266.htm",
-                  "http://www.cs.arizona.edu/icon/refernce/ref.htm")
+                  "http://www.cs.arizona.edu/icon/reference/ref.htm")
    end
 
    method on_unicon_ref()
       handle_help("doc/unicon/utr8.html",
-                  "http://unicon.sourceforge.net/utr/utr8.html")
+                  "http://unicon.org/utr/utr8.html")
+   end
+
+   #
+   # Show what the language reference says about the built-in function
+   # or the reserved word at the cursor.
+   #
+   method on_reference(ev)
+      local eb, s, p, L
+      eb := ide.CurrentEditBox()
+      s := eb.contents[eb.cursor_y]
+      p := eb.word_at(s, eb.cursor_x)
+      s := s[p[1]:p[2]]
+      if not any(&letters, s) then return ide.notice("There is no name at the cursor")
+      if L := buffer_read(\docpath || map("doc/unicon/utr8.html", "/", PATHSEP)).lines &
+         not find("name=\"" || s || "\"", !L) then
+         return ide.notice("The language reference has no entry for " || s)
+      handle_help("doc/unicon/utr8.html", "http://unicon.org/utr/utr8.html", "#" || s)
    end
 
    method on_graphics_ref()
@@ -433,308 +631,128 @@ $endif
    end
 
    #
-   # Launch online help, if we are online.
+   # Show the documentation in the file with the given name; where it is
+   # not installed, the page at URL.  The anchor, "#" and a name, is a
+   # place in it.
    #
-   method handle_help(filename, URL)
-      local URL2 := "", f, sysline, nonot, fout, fout2, foutname, foutname2
-      local line, p, s
+   method handle_help(filename, URL, anchor)
+      local name
+      name := \docpath || map(filename, "/", PATHSEP)
+      if stat(\name) then URL := "file://" || name
+      return show_page(URL || (\anchor | ""))
+   end
 
+   #
+   # Show the page at URL in a browser.
+   #
+   method show_page(URL)
       if /browser then {
-         uidlog.MsgBox.set_contents([
-            "Sorry, you must configure a browser in order for help to work."])
+         ide.notice("No program that shows web pages was found: set BROWSER")
          fail
          }
-
-$ifdef _UNIX
-      if not match("online", is_online()) then {
-         # use local copy since UI thinks we are offline
-         if \docpath then {
-            URL := "file://" || \docpath || filename
-            }
-         else URL := "file://" || filename
-         }
-
-      if find("netscape"|"firefox", \browser) then {
-         if /browserversion then {
-            if p := open(\browser || " -version", "p") then {
-               s := read(p)
-               close(p)
-               s ? {
-                  tab(upto(&digits))
-                  browserversion := real(tab(many(&digits)))
-                  }
-               }
-            }
-         if \browserversion <36 then
-            URL2 := " -remote 'openURL(" || URL || ")'"
-         else URL2 := " " || URL
-         }
-      else if browser=="open" then {
-         URL2 := " -a Safari " || URL
-         }
-      else URL2 := " " || URL
-
-      foutname := tempname("ui", ".err")
-      foutname2 := tempname("ui", ".err2")
-      fout := open(foutname,"w")
-      fout2 := open(foutname2,"w")
-
-      sysline := \browser || " " || URL2
-      uidlog.MsgBox.set_contents(["launching " || sysline])
-      proc("system",0)(sysline, , fout, fout2, "nowait")
-      delay(1000)
-      close(\fout)
-      close(\fout2)
-
-      if find("netscape"|"firefox", \browser) then {
-         if f := open("cat " ||
-                      (if \fout then shquote(foutname) else "") ||
-                      " "||
-                      (if \fout2 then shquote(foutname2) else ""),"p") then {
-            line := ""
-            while line ||:= read(f)
-            map(line) ? {
-               if tab(find(nonot:=("no"|"not")) + *nonot) & tab(many(' ')) &
-                  ="running" then {
-               #   write(&errout, \browser, " not running, reverting to URL")
-                  if \fout then remove(foutname)
-                  if \fout2 then remove(foutname2)
-                  fout := fout2 := &null
-                  fout := open(foutname,"w")
-                  fout2 := open(foutname2,"w")
-                  proc("system",0)(\browser||" "||URL, , fout, fout2, "nowait")
-                  close(\fout)
-                  close(\fout2)
-                  if \fout then remove(foutname)
-                  if \fout2 then remove(foutname2)
-                  }
-               else {
-               #   write(&errout, \browser, " was running, so we are good")
-                  }
-               }
-            close(f)
-            }
-         }
-$else
-      if \docpath then {
-         URL := "file://" || map(\docpath || filename,"/",PATHSEP)
-         }
-      uidlog.MsgBox.set_contents([
-         "launching " || browser || " " || URL])
-      proc("system",0)(\browser || " " || URL) # || " &")
-      #s := \browser[2:-1] || " " || URL
-      #proc("system",0)(s,,,,1)
-$endif
+      ide.notice("Opening " || URL)
+      return ide.builder.run_tool(browser ||| [URL])
    end
 
    method on_about(ev)
-      static d
-      initial { d := about() }
-      d.show_modal()
+      about().show_modal()
    end
 
    #
    # View Setup Code
    #
-   method on_view_window_all(ev)
-      local pos_y, size_y
-      pos_y := 8+tb_adj||"%"
-      size_y := 71-tb_adj||"%"
-      cur_ide_win_setup := "view_window_all"
-      uidlog.DevTabSet.set_pos("0", "79%")
-      uidlog.DevTabSet.set_size("100%", "21%")
-      uidlog.FileTabSet.set_pos("15%", pos_y)
-      uidlog.FileTabSet.set_size("85%", size_y)
-      uidlog.ClassTabSet.set_pos("0", pos_y)
-      uidlog.ClassTabSet.set_size("15%", size_y)
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.FileBrowser.set_pos("2", "2")
-      uidlog.FileBrowser.set_size("100%-4", "100%-4")
-      uidlog.DevTabSet.resize()
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-      uidlog.pnlToolbar.resize()
-   end
 
-   method on_view_window_files(ev)
-      local pos_y, size_y
-      pos_y := 8+tb_adj||"%"
-      size_y := 92-tb_adj||"%"
-      cur_ide_win_setup := "view_window_files"
-      uidlog.DevTabSet.set_pos("0", "110%")
-      uidlog.DevTabSet.set_size("0", "0")
-      uidlog.FileTabSet.set_pos("0", pos_y)
-      uidlog.FileTabSet.set_size("100%", size_y)
-      uidlog.ClassTabSet.set_pos("0", "110%")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.DevTabSet.resize()
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-      uidlog.pnlToolbar.resize()
-   end
-
-   method on_view_window_filesmsgs(ev)
-      local pos_y, size_y
-      pos_y := 8+tb_adj||"%"
-      size_y := 71-tb_adj||"%"
-      cur_ide_win_setup := "view_window_filesmsgs"
-      uidlog.DevTabSet.set_pos("0", "79%")
-      uidlog.DevTabSet.set_size("100%", "21%")
-      uidlog.FileTabSet.set_pos("0", pos_y)
-      uidlog.FileTabSet.set_size("100%", size_y)
-      uidlog.ClassTabSet.set_pos("0", "110%")
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.DevTabSet.resize()
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-      uidlog.pnlToolbar.resize()
-   end
-
-   method on_view_window_filesclassbrowser(ev)
-      local pos_y, size_y
-      pos_y := 8+tb_adj||"%"
-      size_y := 92-tb_adj||"%"
-      cur_ide_win_setup := "view_window_filesclassbrowser"
-      uidlog.DevTabSet.set_pos("0", "110%")
-      uidlog.DevTabSet.set_size("0", "0")
-      uidlog.FileTabSet.set_pos("15%", pos_y)
-      uidlog.FileTabSet.set_size("85%", size_y)
-      uidlog.ClassTabSet.set_pos("0", pos_y)
-      uidlog.ClassTabSet.set_size("15%", size_y)
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.DevTabSet.resize()
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-      uidlog.pnlToolbar.resize()
-   end
-
-   method update_view_window(ev)
-      case cur_ide_win_setup of {
-         "view_window_all" : on_view_window_all(ev)
-         "view_window_files" : on_view_window_files(ev)
-         "view_window_filesmsgs" : on_view_window_filesmsgs(ev)
-         "view_window_filesclassbrowser" : on_view_window_filesclassbrowser(ev)
-         default : write("ERROR")
+   #
+   # Succeeds if a part of the window is shown: "toolbar", "outline" or
+   # "bottom", the pane with the output.
+   #
+   method shows(part)
+      return case part of {
+         "toolbar": cur_ide_tb_status == "show"
+         "outline": cur_ide_win_setup ==
+            ("view_window_all" | "view_window_filesclassbrowser")
+         "bottom":  cur_ide_win_setup ==
+            ("view_window_all" | "view_window_filesmsgs")
          }
+   end
+
+   #
+   # Show a part of the window if on is not null, else hide it.
+   #
+   method set_shown(part, on)
+      local o, b
+      if part == "toolbar" then
+         cur_ide_tb_status := if \on then "show" else "hide"
+      else {
+         o := if part == "outline" then on else if shows("outline") then 1
+         b := if part == "bottom" then on else if shows("bottom") then 1
+         cur_ide_win_setup :=
+            if \o & \b then "view_window_all"
+            else if \o then "view_window_filesclassbrowser"
+            else if \b then "view_window_filesmsgs"
+            else "view_window_files"
+         }
+      show_view_labels()
+      ide.update_tools()
+      uidlog.relayout()
+   end
+
+   #
+   # The items of the View menu say what they do now.
+   #
+   method show_view_labels()
+      (\hide_toolbar).set_label((if shows("toolbar") then "Hide" else "Show") ||
+                                " Toolbar")
+      (\view_outline).set_label((if shows("outline") then "Hide" else "Show") ||
+                                " Side Pane")
+      (\view_bottom).set_label((if shows("bottom") then "Hide" else "Show") ||
+                               " Bottom Pane")
+      (\view_outlines).set_label(if ide_outlines === "current" then "Outline All Open Files"
+                                  else "Outline Only This File")
+   end
+
+   #
+   # Have the outline show all open files, or only that of the current tab.
+   #
+   method on_view_outlines(ev)
+      ide_outlines := if ide_outlines === "current" then "all" else "current"
+      show_view_labels()
+      uidlog.FileBrowser.show_files()
    end
 
    method on_hide_toolbar(ev)
-      if hide_toolbar.get_label() == "Hide Toolbar" then {
-         cur_ide_tb_status := "hide"
-         hide_toolbar.set_label("Show Toolbar")
-         uidlog.pnlToolbar.set_pos("0", "110%")
-         tb_adj := -4
-         }
-      else {
-         cur_ide_tb_status := "show"
-         hide_toolbar.set_label("Hide Toolbar")
-         uidlog.pnlToolbar.set_pos("0","4.5%")
-         tb_adj := 0
-         }
-      update_view_window(ev)
+      set_shown("toolbar", if shows("toolbar") then &null else 1)
    end
 
-   method on_msgs_100(ev)
-      uidlog.FileTabSet.set_pos("150", "50")
-      uidlog.FileTabSet.set_size("100%-150", "100%-260")
-      uidlog.ClassTabSet.set_pos("0", "50")
-      uidlog.ClassTabSet.set_size("150", "100%-260")
-      uidlog.DevTabSet.set_pos("0", "100%-210")
-      uidlog.DevTabSet.set_size("100%", "210")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.FileBrowser.set_pos("2", "2")
-      uidlog.FileBrowser.set_size("100%-4", "100%-4")
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-#      uidlog.DevTabSet.resize()
-      uidlog.pnlToolbar.resize()
+   method on_view_outline(ev)
+      set_shown("outline", if shows("outline") then &null else 1)
    end
 
-   method on_msgs_50(ev)
-      uidlog.FileTabSet.set_pos("150", "50")
-      uidlog.FileTabSet.set_size("100%-150", "100%-210")
-      uidlog.ClassTabSet.set_pos("0", "50")
-      uidlog.ClassTabSet.set_size("150", "100%-210")
-      uidlog.DevTabSet.set_pos("0", "100%-160")
-      uidlog.DevTabSet.set_size("100%", "160")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.FileBrowser.set_pos("2", "2")
-      uidlog.FileBrowser.set_size("100%-4", "100%-4")
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-#      uidlog.DevTabSet.resize()
-      uidlog.pnlToolbar.resize()
+   method on_view_bottom(ev)
+      set_shown("bottom", if shows("bottom") then &null else 1)
    end
 
-   method on_msgs_normal(ev)
-      update_view_window(ev)
+   method on_terminal(ev)
+      ide.toggle_terminal()
    end
 
-   method on_classbrowser_100(ev)
-      uidlog.FileTabSet.set_pos("250", "50")
-      uidlog.FileTabSet.set_size("100%-260", "100%-160")
-      uidlog.ClassTabSet.set_pos("0", "50")
-      uidlog.ClassTabSet.set_size("250", "100%-160")
-#      uidlog.DevTabSet.set_pos("0", "100%-110")
-#      uidlog.DevTabSet.set_size("100%", "110")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.FileBrowser.set_pos("2", "2")
-      uidlog.FileBrowser.set_size("100%-4", "100%-4")
-
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-#      uidlog.DevTabSet.resize()
-      uidlog.pnlToolbar.resize()
+   method on_new_terminal(ev)
+      if ide.can_do("new_terminal") then ide.new_terminal()
    end
 
-   method on_classbrowser_50(ev)
-      uidlog.FileTabSet.set_pos("200", "50")
-      uidlog.FileTabSet.set_size("100%-210", "100%-160")
-      uidlog.ClassTabSet.set_pos("0", "50")
-      uidlog.ClassTabSet.set_size("200", "100%-160")
-#      uidlog.DevTabSet.set_pos("0", "100%-110")
-#      uidlog.DevTabSet.set_size("100%", "110")
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.MsgBox.set_pos("2", "2")
-      uidlog.MsgBox.set_size("100%-4", "100%-4")
-      uidlog.FileBrowser.set_pos("2", "2")
-      uidlog.FileBrowser.set_size("100%-4", "100%-4")
-
-      uidlog.FileTabSet.resize()
-      uidlog.ClassTabSet.resize()
-#      uidlog.DevTabSet.resize()
-      uidlog.pnlToolbar.resize()
-   end
-
-   method on_classbrowser_normal(ev)
-      update_view_window(ev)
+   #
+   # Place the parts of the window as the settings have them.
+   #
+   method update_view_window(ev)
+      uidlog.relayout()
    end
 
    #
    # Config Code
    #
    method set_font(fname, fcolor)
-      local tab_item, buff_editable, type, size, style, l, i:=1,
-         prefs := uidlog.ui_Preferences
-      /fontname := "mono,16"
+      local tab_item, buff_editable, type, size, style, l, i
+      /fontname := "mono,14"
       if not (/fname := fontname) then fontname := fname
       fontname ? {
          type := tab(find(","))
@@ -750,22 +768,15 @@ $endif
          fontname ||:= \style
          }
       uidlog.MsgBox.set_attribs("font=" || fontname)
-
-      if \prefs.sample_box then {
-         l := prefs.sample_box.attribs
-         while i <= *l do {
-            if match("font=", l[i]) then
-               delete(l, i)
-            else
-               i +:= 1
-            }
-         prefs.sample_box.set_attribs("font=" || fontname)
-         i := 1
-         }
+      uidlog.PtyBox.set_font(fontname)
+      uidlog.TryBox.set_font(fontname)
+      every (!uidlog.terminals).set_font(fontname)
+      uidlog.DebugBox.set_font(fontname)
 
       every tab_item := !uidlog.FileTabSet.children do
          every buff_editable := !tab_item.children do {
             l := buff_editable.attribs
+            i := 1
             while i <= *l do {
                if match("font=", l[i]) then
                   delete(l, i)
@@ -780,33 +791,55 @@ $endif
    end
 
    method on_font()
-      local f
+      local f, d
+$ifndef _MS_WINDOWS
+      # the toolkit's dialog, as fontdialog() shows it, dressed as the
+      # IDE's dialogs are
+      d := IdeFontDialog()
+      d.cur_font := d.font := fontname
+      ide_dress(d, 520, 232)
+      d.show_modal()
+      f := d.font
+$else
       f := fontdialog(fontname)
+$endif
       fontname := \f
       set_font()
    end
 
+   method on_colours(ev)
+      ColoursDialog().show_modal()
+   end
+
+   #
+   # Use the colours that the user has chosen, and keep them.
+   #
+   method use_colours()
+      local bg
+      bg := ide_scheme().bg
+      ide_set_scheme(ide_scheme().name)
+      if bg ~== ide_scheme().bg then
+         ide.notice("The background of the panes changes when the IDE is started again")
+      every (!uidlog.terminals).set_colours()
+      uidlog.invalidate()
+      save_config()
+   end
+
    method on_preferences()
-      local tab_item, buff_editable, l, i:=1, ceb:=ide.CurrentEditBox()
-      local prefs := uidlog.ui_Preferences
+      uidlog.ui_Preferences.show_modal()
+   end
 
-      prefs.show_modal()
-
+   #
+   # Give every editor the settings of the preferences.
+   #
+   method apply_settings()
+      local tab_item, eb
       every tab_item := !uidlog.FileTabSet.children do
-         every buff_editable := !tab_item.children do {
-            l := buff_editable.attribs
-            while i <= *l do {
-               if match("bg=", l[i]) then
-                  delete(l, i)
-               else
-                  i +:= 1
+         every eb := !tab_item.children do {
+            eb.indent_width := integer(\ide_indent_width) | 3
+            eb.autoindent := if ide_autoindent === "off" then &null else 1
+            eb.invalidate()
             }
-            buff_editable.set_attribs("bg="||prefs.val_background_color)
-            WAttrib(\ (buff_editable.cbwin), "bg="||prefs.val_background_color)
-            WAttrib(\ (buff_editable.view.cbwin),
-                    "bg="||prefs.val_background_color)
-         }
-      ceb.display()
    end
 
 $ifdef _UNIX
@@ -816,8 +849,55 @@ $else
 $define PS "\\"
 $define FILE "_uirc"
 $endif
+
+   #
+   # The name of the file of settings.
+   #
+   method config_name()
+      return getenv("HOME" | "HOMEDIR" | "LOCALAPPDATA") || PS || FILE
+   end
+
+   #
+   # The file of settings as it is, a buffer_text.
+   #
+   method config_text()
+      return buffer_read(config_name()) | buffer_text([""], "LF", 1)
+   end
+
+   #
+   # Give the file of settings the lines of list L, unless it has them.
+   # Fails if it cannot be written.
+   #
+   method write_config(L)
+      local t
+      t := config_text()
+      if buffer_same(t.lines, L) then return
+      return buffer_write(config_name(), L, t.eol, 1)
+   end
+
+   #
+   # Write what the debugger keeps to the file of settings, and leave
+   # the other lines of the file as they are.
+   #
+   method save_debugger()
+      local L, line
+      L := []
+      every line := !config_text().lines do
+         if not match("breakpoint=" | "watch=", line) then put(L, line)
+      L |||:= ide.debug.settings()
+      if L[1] == "" & *L > 1 then pop(L)
+      return write_config(L)
+   end
+
+   #
+   # Save Options: keep the settings, the window's place among them.
+   #
+   method on_save_options(ev)
+      if save_config() then ide.notice("The options are saved in " || config_name())
+   end
+
    method save_config()
-      local f, pos_x, pos_y, prefs := uidlog.ui_Preferences
+      local pos_x, pos_y
       WAttrib("pos") ? {
          pos_x := tab(find(","))
          =","
@@ -830,40 +910,53 @@ $endif
       win_position := pos_x || "," || pos_y
       width := WAttrib("width")
       height := WAttrib("height")
-      if f := open(getenv("HOME"|"HOMEDIR"|"LOCALAPPDATA")||PS||FILE,"w") then {
-         write(f,  "position=",win_position, "\n",
-               "width=",width, "\n",
-               "height=",height,"\n",
-               "window_setup=", cur_ide_win_setup, "\n",
-               "toolbar_status=", cur_ide_tb_status, "\n",
-               "msglines=",msglines,"\n",
-               "font=",fontname, "\n",
-               "linebreak=",linebreak, "\n",
-               "val_background_color=", prefs.val_background_color, "\n",
-               "linenumber_highlight_color=", prefs.linenumber_highlight_color, "\n",
-               "default_text_color=", prefs.default_text_color, "\n",
-               "cursor_highlight_color=", prefs.cursor_highlight_color, "\n",
-               "cursor_text_color=", prefs.cursor_text_color, "\n",
-               "syntax_text_color=", prefs.syntax_text_color, "\n",
-               "glob_text_color=", prefs.glob_text_color, "\n",
-               "procedure_text_color=", prefs.procedure_text_color, "\n",
-               "quote_text_color=", prefs.quote_text_color, "\n",
-               "comment_text_color=", prefs.comment_text_color, "\n",
-               "linenumber_text_color=", prefs.linenumber_text_color, "\n",
-               "text_highlight_color=", prefs.text_highlight_color, "\n",
-               "error_text_color=", prefs.error_text_color, "\n",
-               "parentheses_match=", prefs.paren_check_box_state, "\n",
-               "syntax_highlighting=", prefs.syntax_check_box_state, "\n"
-               )
-         close(f)
+      write_config([
+         "position=" || win_position,
+         "width=" || width,
+         "height=" || height,
+         "window_setup=" || cur_ide_win_setup,
+         "toolbar_status=" || cur_ide_tb_status,
+         "msglines=" || msglines,
+         "font=" || fontname,
+         "linebreak=" || linebreak,
+         "keys=" || ide_keys,
+         "colours=" || (\ide_colours | "light"),
+         "indent=" || (integer(\ide_indent_width) | 3),
+         "autoindent=" || (\ide_autoindent | "on"),
+         "blockindent=" || (\ide_blockindent | "on"),
+         "highlight=" || (\ide_highlight | "on"),
+         "reopen=" || (\ide_reopen | "on"),
+         "uisize=" || (\ide_ui_size | ""),
+         "outlines=" || (\ide_outlines | "all")
+         ] ||| colour_lines() ||| ide.debug.settings()) | {
+         ide.show_output(["Cannot write " || config_name() || ": " || buffer_error])
+         fail
          }
-      else
-         uidlog.MsgBox.set_contents(["couldn't save settings"])
+      return
+   end
+
+   #
+   # The lines of the settings with the colours that the user has chosen.
+   #
+   method colour_lines()
+      local L, p
+      L := []
+      every p := !sort(ide_own_colours) do put(L, "colour." || p[1] || "=" || ide_to_hex(p[2]))
+      return L
+   end
+
+   #
+   # Take colour c, six digits, for name s: "light.com", say.  What
+   # makes no sense is passed over.
+   #
+   method load_colour(s, c)
+      s ? if =("light" | "dark") & ="." & tab(0) == (!ide_colour_parts())[1] then
+         ide_own_colours[s] := ide_colour_named(c)
    end
 
    method load_config()
-      local f, prefs := uidlog.ui_Preferences, line
-      if f := open(getenv("HOME"|"HOMEDIR"|"LOCALAPPDATA")||PS||FILE,"r") then {
+      local f, line, n
+      if f := open(config_name(), "r") then {
          while line := read(f) do {
             line ? {
                if ="position" then {
@@ -898,66 +991,49 @@ $endif
                   tab(many('= \t'))
                   linebreak := tab(0)
                   }
-               else if ="val_background_color" then {
+               else if ="keys" then {
                   tab(many('= \t'))
-                  prefs.val_background_color := tab(0)
+                  ide_set_keys(tab(0))
                   }
-               else if ="linenumber_highlight_color" then {
+               else if ="colour." then {
+                  n := tab(find("=")) | ""
+                  move(1)
+                  load_colour(n, tab(0))
+                  }
+               else if ="colours" then {
                   tab(many('= \t'))
-                  prefs.linenumber_highlight_color := tab(0)
+                  ide_colours := if tab(0) == "dark" then "dark" else "light"
                   }
-               else if ="default_text_color=" then {
+               else if ="indent" then {
                   tab(many('= \t'))
-                  prefs.default_text_color := tab(0)
+                  if 0 < (n := integer(tab(0))) <= 16 then
+                     ide_indent_width := n
                   }
-               else if ="cursor_highlight_color" then {
+               else if ="blockindent" then {
                   tab(many('= \t'))
-                  prefs.cursor_highlight_color := tab(0)
+                  ide_blockindent := tab(0)
                   }
-               else if ="cursor_text_color" then {
+               else if ="autoindent" then {
                   tab(many('= \t'))
-                  prefs.cursor_text_color := tab(0)
+                  ide_autoindent := tab(0)
                   }
-               else if ="syntax_text_color" then {
+               else if ="highlight" then {
                   tab(many('= \t'))
-                  prefs.syntax_text_color := tab(0)
+                  ide_highlight := tab(0)
                   }
-               else if ="glob_text_color" then {
+               else if ="reopen" then {
                   tab(many('= \t'))
-                  prefs.glob_text_color := tab(0)
+                  ide_reopen := tab(0)
                   }
-               else if ="procedure_text_color" then {
+               else if ="outlines" then {
                   tab(many('= \t'))
-                  prefs.procedure_text_color := tab(0)
+                  ide_outlines := tab(0)
                   }
-               else if ="quote_text_color" then {
+               else if ="uisize" then {
                   tab(many('= \t'))
-                  prefs.quote_text_color := tab(0)
+                  if 8 <= (n := integer(tab(0))) <= 32 then ide_ui_size := n
                   }
-               else if ="comment_text_color" then {
-                  tab(many('= \t'))
-                  prefs.comment_text_color := tab(0)
-                  }
-               else if ="linenumber_text_color" then {
-                  tab(many('= \t'))
-                  prefs.linenumber_text_color := tab(0)
-                  }
-               else if ="text_highlight_color" then {
-                  tab(many('= \t'))
-                  prefs.text_highlight_color := tab(0)
-                  }
-               else if ="error_text_color" then {
-                  tab(many('= \t'))
-                  prefs.error_text_color := tab(0)
-                  }
-               else if ="parentheses_match" then {
-                  tab(many('= \t'))
-                  prefs.paren_check_box_state := tab(0)
-                  }
-               else if ="syntax_highlighting" then {
-                  tab(many('= \t'))
-                  prefs.syntax_check_box_state := tab(0)
-                  }
+               else ide.debug.load_setting(tab(find("=")), move(1) & tab(0))
                }
             }
          close(f)
@@ -974,341 +1050,263 @@ $endif
    end
 
    #
+   # Add an item to a menu: its label, the method that handles it, the
+   # name of its command in the command table when it has one (its key
+   # is then shown at the right) and an image for its left.
+   #
+   method menu_item(menu, label, handler, command, img)
+      local m
+      m := IdeMenuItem()
+      m.set_label(label)
+      m.connect(self, handler, ACTION_EVENT)
+      m.set_img_left(\img)
+      if \command then {
+         put(key_items, [m, command])
+         m.set_label_right(ide_command_key(command))
+         }
+      menu.add(m)
+      return m
+   end
+
+   method add_separator(menu)
+      local m
+      m := MenuSeparator()
+      m.set_is_shaded()
+      menu.add(m)
+      return m
+   end
+
+   #
+   # Show beside each command's item the key it has now.
+   #
+   method show_keys()
+      local p, k
+      every p := !\key_items do {
+         k := ide_command_key(p[2]) | &null
+         p[1].set_label_right(k)
+         }
+      # the menus measure their labels when they are resized
+      if (\menu_bar_1).is_dialog_open() then menu_bar_1.resize()
+   end
+
+   #
+   # Use the standard keys or the Emacs keys, in the menus and in every
+   # editor.
+   #
+   method set_keys(s)
+      local tab_item, eb
+      ide_set_keys(s)
+      every tab_item := !uidlog.FileTabSet.children do
+         every eb := !tab_item.children do
+            (\eb.kmap).set_mode(ide_keys)
+      show_keys()
+   end
+
+   #
+   # Go to the tab n places after the current one (before it, if n is
+   # negative), round the ends.
+   #
+   method step_tab(n)
+      local cs, ct, i
+      cs := uidlog.FileTabSet.children
+      ct := ide.CurrentTabItem()
+      every i := 1 to *cs do
+         if cs[i] === ct then {
+            if *cs > 1 then {
+               uidlog.FileTabSet.set_which_one(cs[(i - 1 + n + *cs) % *cs + 1])
+               ide.handle_update()
+               }
+            return
+            }
+   end
+
+   method on_next_tab(ev)
+      step_tab(1)
+   end
+
+   method on_prev_tab(ev)
+      step_tab(-1)
+   end
+
+   #
    # IDE Main Menu Bar Method: Adds a simple menubar into the IDE tab.
    #
    method Menubar()
-   local graphics2D_ref, graphics3D_ref, new_UniconProject, font
-      menu_bar_1 := MenuBar()
-      menu_bar_1.set_pos("0", "0")
-      menu_bar_1.set_size("100%", "4.5%")
-      menu_bar_1.set_attribs("font=mono,bold,16", "resize=on")
-      menu_1 := Menu()
-      menu_1.set_label("File")
-      new_file := TextMenuItem()
-      new_file.set_label("New")
-      new_file.connect(self, "on_new_file", ACTION_EVENT)
-      new_file.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~>>>>>>>>>~~~~~~~>6666666>>~~~~~~>6666666>`>~~~~~>6666666>>>>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>>>>>>>>>>>>~~~~~~~~~~~~~~~~~~")
-      menu_1.add(new_file)
-      open_file := TextMenuItem()
-      open_file.set_label("Open")
-      open_file.connect(self, "on_open_file", ACTION_EVENT)
-      open_file.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>~~~~~~~~~~~~>~~~>~>~~~~~~~~~~~~~~>>~~>>>~~~~~~~~>>>~>`6`>>>>>>>~~~~~>6`6`6`6`6>~~~~~>`6`6`6`6`>~~~~~>6`6`>>>>>>>>>>>>`6`><<<<<<<<<>~>6`><<<<<<<<<>~~>`><<<<<<<<<>~~~>><<<<<<<<<>~~~~>>>>>>>>>>>~~~~~~~~~~~~~~~~~~~~~")
-      menu_1.add(open_file)
-      close_file := TextMenuItem()
-      close_file.set_label("Close")
-      close_file.connect(self, "on_close_file", ACTION_EVENT)
-      close_file.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~>>>>>>>>>~~~~~~AA6666666>>~A~~~AAAA66666>AA~~~~~AAAA6666AA>>~~~~>6AAA66AA66>~~~~>66AAAAA666>~~~~>666AAA6666>~~~~>66AAAAA666>~~~~>6AAA66AA66>~~~~>AAA6666AA6>~~~~AAA666666A6>~~~~AAA6666666A>~~~~>A666666666>~~~~>>>>>>>>>>>A~~~~~~~~~~~~~~~~~~")
-      menu_1.add(close_file)
-      print_file := TextMenuItem()
-      print_file.set_label("Print")
-      print_file.connect(self, "on_print_file", ACTION_EVENT)
-      print_file.set_img_left("16,c1,666<111111111<66666<122222221<66666<255555552<66666<2<<<<<<<2<66666<133333<<2<66666<133333<<2<66666<255555552<66666<255555552<66666<133333<52<66<<<22555555522<<12333<<<<<<<333212<<<2222222<<<212<<<<<<<<<<<<<212<<<<<<<<<<<<<2223<<<<<<<<<<432<<2222222222222<")
-      menu_1.add(print_file)
-      save_file := TextMenuItem()
-      save_file.set_label("Save")
-      save_file.connect(self, "on_save_file", ACTION_EVENT)
-      save_file.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~>`>66666666>6>~~>`>66666666>>>~~>`>66666666>`>~~>`>66666666>`>~~>`>66666666>`>~~>`>66666666>`>~~>``>>>>>>>>``>~~>````````````>~~>```>>>>>>>``>~~>``>>>>>>66>`>~~>``>>>>>>66>`>~~>``>>>>>>66>`>~~~>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      menu_1.add(save_file)
-      saveas_file := TextMenuItem()
-      saveas_file.set_label("Save As")
-      saveas_file.connect(self, "on_saveas_file", ACTION_EVENT)
-      saveas_file.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>~~~~~~~~>666666>>~~~~~~~>666666>>>~~~~~~>66666666>~~~~~~>666>>>>>>>>>>~~>666>`>6666>6>~~>666>`>6666>>>~~>666>`>6666>`>~~>666>``>>>>``>~~>666>````````>~~>666>``>>>>``>~~>>>>>`>>>>6>`>~~~~~~>`>>>>6>`>~~~~~~~>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      menu_1.add(saveas_file)
-      ivib := TextMenuItem()
-      ivib.set_label("Ivib")
-      ivib.connect(self, "on_ivib", ACTION_EVENT)
-      menu_1.add(ivib)
-      exit_menu_item := TextMenuItem()
-      exit_menu_item.set_label("Exit")
-      exit_menu_item.connect(self, "on_exit", ACTION_EVENT)
-      menu_1.add(exit_menu_item)
-      menu_bar_1.add(menu_1)
-      menu_6 := Menu()
-      menu_6.set_label("View")
-      window_submenu := Menu()
-      window_submenu.set_label("Window")
-      view_window_all := TextMenuItem()
-      view_window_all.set_label("All")
-      view_window_all.connect(self, "on_view_window_all", ACTION_EVENT)
-      view_window_all.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>>>>>>>>>>>>>>~~>666666666666>~~>666666666666>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      window_submenu.add(view_window_all)
-      view_window_files := TextMenuItem()
-      view_window_files.set_label("Files")
-      view_window_files.connect(self, "on_view_window_files", ACTION_EVENT)
-      view_window_files.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      window_submenu.add(view_window_files)
-      view_window_filesmsgs := TextMenuItem()
-      view_window_filesmsgs.set_label("Files/Messages")
-      view_window_filesmsgs.connect(self, "on_view_window_filesmsgs", ACTION_EVENT)
-      view_window_filesmsgs.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>>>>>>>>>>>>>>~~>666666666666>~~>666666666666>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      window_submenu.add(view_window_filesmsgs)
-      view_window_filesclassbrowser := TextMenuItem()
-      view_window_filesclassbrowser.set_label("Files/Class Browser")
-      view_window_filesclassbrowser.connect(self, "on_view_window_filesclassbrowser", ACTION_EVENT)
-      view_window_filesclassbrowser.set_img_left("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      window_submenu.add(view_window_filesclassbrowser)
-      menu_6.add(window_submenu)
-      hide_toolbar := TextMenuItem()
-      if cur_ide_tb_status == "show" then
-         hide_toolbar.set_label("Show Toolbar")
-      else
-         hide_toolbar.set_label("Hide Toolbar")
-      hide_toolbar.connect(self, "on_hide_toolbar", ACTION_EVENT)
-      menu_6.add(hide_toolbar)
-      msgs_submenu := Menu()
-      msgs_submenu.set_label("Messages")
-      msgs_normal := TextMenuItem()
-      msgs_normal.set_label("normal")
-      msgs_normal.connect(self, "on_msgs_normal", ACTION_EVENT)
-      msgs_submenu.add(msgs_normal)
-      msgs_50 := TextMenuItem()
-      msgs_50.set_label("+50")
-      msgs_50.connect(self, "on_msgs_50", ACTION_EVENT)
-      msgs_submenu.add(msgs_50)
-      msgs_100 := TextMenuItem()
-      msgs_100.set_label("+100")
-      msgs_100.connect(self, "on_msgs_100", ACTION_EVENT)
-      msgs_submenu.add(msgs_100)
-      menu_6.add(msgs_submenu)
-      classbrowser_submenu := Menu()
-      classbrowser_submenu.set_label("Class Browser")
-      classbrowser_normal := TextMenuItem()
-      classbrowser_normal.set_label("normal")
-      classbrowser_normal.connect(self, "on_classbrowser_normal", ACTION_EVENT)
-      classbrowser_submenu.add(classbrowser_normal)
-      classbrowser_50 := TextMenuItem()
-      classbrowser_50.set_label("+50")
-      classbrowser_50.connect(self, "on_classbrowser_50", ACTION_EVENT)
-      classbrowser_submenu.add(classbrowser_50)
-      classbrowser_100 := TextMenuItem()
-      classbrowser_100.set_label("+100")
-      classbrowser_100.connect(self, "on_classbrowser_100", ACTION_EVENT)
-      classbrowser_submenu.add(classbrowser_100)
-      menu_6.add(classbrowser_submenu)
-      menu_bar_1.add(menu_6)
-      menu_7 := Menu()
-      menu_7.set_label("Config")
-      font := TextMenuItem()
-      font.set_label("Font")
-      font.connect(self, "on_font", ACTION_EVENT)
-      menu_7.add(font)
-      preferences := TextMenuItem()
-      preferences.set_label("Preferences")
-      preferences.connect(self, "on_preferences", ACTION_EVENT)
-      menu_7.add(preferences)
-      saveoptions := TextMenuItem()
-      saveoptions.set_label("Save options")
-      saveoptions.connect(self, "save_config", ACTION_EVENT)
-      menu_7.add(saveoptions)
-      menu_bar_1.add(menu_7)
-      menu_11 := Menu()
-      menu_11.set_label("Edit")
-      undo := TextMenuItem()
-      undo.set_label("Undo")
-      undo.connect(self, "on_undo", ACTION_EVENT)
-      undo.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>~~~~~~~~~~>>>>>>>~~~~~~~~>>>~~~>>>~~~~~~>>>~~~~~>>>~~~~~>>~~~~~~~>>~~~>~>>~>~~~~~>>~~~~>>>>~~~~~~>>~~~~~>>~~~~~~>>>~~~~~~~~~~~~>>>~~~~~~~~~>>>>>>~~~~~~~~~~>>>>>~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      menu_11.add(undo)
-      redo := TextMenuItem()
-      redo.set_label("redo")
-      redo.connect(self, "on_redo", ACTION_EVENT)
-      redo.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>~~~~~~~~~~>>>>>>>~~~~~~~~>>>~~~>>>~~~~~~>>>~~~~~>>>~~~~~>>~~~~~~~>>~~~~~>>~~~~~>~>>~>~~~>>~~~~~~>>>>~~~~>>>~~~~~~>>~~~~~~>>>~~~~~~~~~~~~~~>>>>>>~~~~~~~~~~~~>>>>>~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      menu_11.add(redo)
-      menu_separator_1 := MenuSeparator()
-      menu_separator_1.set_is_shaded()
-      menu_11.add(menu_separator_1)
-      cut := TextMenuItem()
-      cut.set_label("Cut")
-      cut.connect(self, "on_cut", ACTION_EVENT)
-      cut.set_img_left("16,c1,~~~~v~~~~~v~~~~~~~~~v~~~~~v~~~~~~~~~~v~~~v~~~~~~~~~~~v~~~v~~~~~~~~~~~v~~~v~~~~~~~~~~~~v~v~~~~~~~~~~~~~v~v~~~~~~~~~~~~~~I~~~~~~~~~~~~~~VVV~~~~~~~~~~~~~V~VVV~~~~~~~~~VVV~V~~V~~~~~~~V~~V~V~~V~~~~~~~V~~V~V~~V~~~~~~~V~~V~~VV~~~~~~~~~VV~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      menu_11.add(cut)
-      copy := TextMenuItem()
-      copy.set_label("Copy")
-      copy.connect(self, "on_copy", ACTION_EVENT)
-      copy.set_img_left("16,c1,~~~~~~~~~~~~~~~~vvvvvv~~~~~~~~~~v6666vv~~~~~~~~~v6<<6v6v~~~~~~~~v6666v>>>>>>~~~~v6<<<6>6666>>~~~v66666>6``6>6>~~v6<<<<>6666>>>>~v66666>6```666>~v6<<<<>6666666>~v66666>6`````6>~vvvvvv>6666666>~~~~~~~>6`````6>~~~~~~~>6666666>~~~~~~~>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      menu_11.add(copy)
-      paste := TextMenuItem()
-      paste.set_label("Paste")
-      paste.connect(self, "on_paste", ACTION_EVENT)
-      paste.set_img_left("18,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>>~~~~~~~~~~~~>4565>~~~~~~~~~~~>>>>>>>>~~~~~~~~~>56566665>~~~~~~~~>55555654>~~~~~>>>>55555655>~~~~>566G05555654>~~~>>>>4650555655>~~~>4440J6G455654>~~~>5505045>55655>~~~>4>60>>6>55654>~~~~>60>5>5455655>~~~>60>65>>555654>~~>60~>>>>5555655>~4>0~~~~>44444444>>>~~~~~~~>>>>>>>>~ii<i<<~~~~~~~~~~~~")
-      menu_11.add(paste)
-      select_all := TextMenuItem()
-      select_all.set_label("Select All")
-      select_all.connect(self, "on_select_all", ACTION_EVENT)
-      menu_11.add(select_all)
+      local menu, sub
+      key_items := []
+      menu_bar_1 := IdeMenuBar()
+      menu_bar_1.set_pos(0, 0)
+      menu_bar_1.set_size("100%", uidlog.menu_h)
 
-      replace := TextMenuItem()
-      replace.set_label("Find & Replace")
-      replace.connect(self, "on_replace", ACTION_EVENT)
-      menu_11.add(replace)
-      gotoline := TextMenuItem()
-      gotoline.set_label("Go To Line ...")
-      gotoline.connect(self, "on_goto_line", ACTION_EVENT)
-      menu_11.add(gotoline)
-      match_parenthesis := TextMenuItem()
-      match_parenthesis.set_label("Match Parenthesis")
-      match_parenthesis.connect(self, "on_match_parenthesis", ACTION_EVENT)
-      menu_11.add(match_parenthesis)
-      menu_bar_1.add(menu_11)
-      insert_menu := Menu()
-      insert_menu.set_label("Insert")
-      insert_proc := TextMenuItem()
-      insert_proc.set_label("Procedure")
-      insert_proc.connect(self, "on_insert_proc", ACTION_EVENT)
-      insert_proc.set_img_left("16,c1,~~wwww~~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~~wwwwssss~~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~~ssssnnnn~~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~~nnnn~~")
-      insert_menu.add(insert_proc)
-      insert_class := TextMenuItem()
-      insert_class.set_label("Class")
-      insert_class.connect(self, "on_insert_class", ACTION_EVENT)
-      insert_class.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~wwwww~~~~~yy~~~wjjjjjw~~~yLLy~~wjjjjjw~~~yLLy~~wjjjsssss~~yy~~~wjjsFFS++s~~~~~~wjjsFFS++s~~~~~~~wwsSS+nnnnn~~~~~~~s++nAANaan~~~qq~s++nAANaan~~qDDq~ssnNNaaan~~qDDq~~~naaaaan~~~qq~uu~naaaaan~~~~~uHHu~nnnnn~~~~~~uHHu~~~~~~~~~~~~~uu~~~~~~~~~~")
-      insert_menu.add(insert_class)
-      insert_method := TextMenuItem()
-      insert_method.set_label("Method")
-      insert_method.connect(self, "on_insert_method", ACTION_EVENT)
-      insert_method.set_img_left("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~yy~~~~~~~~~~~~~yLLy~~~~~~~~~~~~yLLy~~~~~~~~~~~~~yy~~~~~qq~~~~~~~~~~~~~qDDq~~~~~~~~~~~~qDDq~~~~~~~~~~~~~qq~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~uu~~~~~~~~~~~~~uHHu~~~~~~~~~~~~uHHu~~~~~~~~~~~~~uu~~~~~~~~~~~~~~~~~~~~~~~~")
-      insert_menu.add(insert_method)
-      menu_bar_1.add(insert_menu)
-      menu_9 := Menu()
-      menu_9.set_label("Compile")
-      make_exe := TextMenuItem()
-      make_exe.set_label("Make executable")
-      make_exe.connect(self, "on_make_exe", ACTION_EVENT)
-      make_exe.set_img_left("18,c1,~~~~~~~~~~~~~~~~~~~3333333333333333~~3444444444444430~~34JJJJJJJJJJJJ30~~34JJJJJJ60606030~~3433333333333330~~3466666666666630~~3466666666666630~~3460060606006630~~3460660606066630~~3460066066006630~~3460660606066630~~3460060606006630~~3466666666666630~~3466666666666630~~3333333333333330~~0000000000000000~~~~~~~~~~~~~~~~~~~")
-      menu_9.add(make_exe)
-      compile_only := TextMenuItem()
-      compile_only.set_label("Compile only")
-      compile_only.connect(self, "on_compile_only", ACTION_EVENT)
-      menu_9.add(compile_only)
-      compile_options := TextMenuItem()
-      compile_options.set_label("Compile options")
-      compile_options.connect(self, "on_compile_options", ACTION_EVENT)
-      menu_9.add(compile_options)
-      menu_bar_1.add(menu_9)
-      menu_10 := Menu()
-      menu_10.set_label("Run")
-      run_program := TextMenuItem()
-      run_program.set_label("Run program")
-      run_program.connect(self, "on_run_program", ACTION_EVENT)
-      run_program.set_img_left("18,c1,~~~~~~~~~~~~~~~~~~~3333333333333333~SS444444444444430~S+SJJJJJJJJJJJJ30~S++SJJJJJ60606030~S+*+S333333333330~S+**+S66666666630~S+***+S6666666630~S+****+S666666630~SF*G*G*FS66666630~S+G*G*G+S66666630~SF*G*GFS666666630~SFGGGFS6666666630~SFGGFS66666666630~SFGFS666666666630~SFFS3333333333330~SFS00000000000000~SS~~~~~~~~~~~~~~~~")
-      menu_10.add(run_program)
-      run_arguments := TextMenuItem()
-      run_arguments.set_label("Run arguments")
-      run_arguments.connect(self, "on_run_arguments", ACTION_EVENT)
-      menu_10.add(run_arguments)
-      debuggIt := TextMenuItem()
-      debuggIt.set_label("Debug program")
-      debuggIt.connect(self, "on_debuggIt", ACTION_EVENT)
-      menu_10.add(debuggIt)
-      menu_bar_1.add(menu_10)
-      menu_12 := Menu()
-      menu_12.set_label("Project")
-      open_Project := Menu()
-      open_Project.set_label("Open")
-      openUProj := TextMenuItem()
-      openUProj.set_label("Unicon Project")
-      openUProj.connect(self, "on_open_uniconProject", ACTION_EVENT)
-      open_Project.add(openUProj)
-      menu_12.add(open_Project)
-      new_Project := Menu()
-      new_Project.set_label("New")
-      menu_12.add(new_Project)
-      new_UniconProject := TextMenuItem()
-      new_UniconProject.set_label("Unicon Project")
-      new_UniconProject.connect(self, "on_new_UniconProject", ACTION_EVENT)
-      new_Project.add(new_UniconProject)
-      menu_separator := MenuSeparator()
-      menu_separator.set_is_shaded()
-      menu_12.add(menu_separator)
-      make_compile_unicon := TextMenuItem()
-      make_compile_unicon.set_label("Compile Project")
-      make_compile_unicon.connect(self, "on_make_compile_Project", ACTION_EVENT)
-      menu_12.add(make_compile_unicon)
-      makeClean := TextMenuItem()
-      makeClean.set_label("Make Clean")
-      makeClean.connect(self, "on_make_clean", ACTION_EVENT)
-      menu_12.add(makeClean)
-      makeCleanAll := TextMenuItem()
-      makeCleanAll.set_label("Make Clean All")
-      makeCleanAll.connect(self, "on_make_clean_all", ACTION_EVENT)
-      menu_12.add(makeCleanAll)
-      menu_separator2 := MenuSeparator()
-      menu_separator2.set_is_shaded()
-      menu_12.add(menu_separator2)
-      runProject := TextMenuItem()
-      runProject.set_label("Run Project")
-      runProject.connect(self, "on_run_project", ACTION_EVENT)
-      menu_12.add(runProject)
-      menu_bar_1.add(menu_12)
-      menu_2 := Menu()
-      menu_2.set_label("Help")
-      ui_programming_envi := TextMenuItem()
-      ui_programming_envi.set_label("UI Programming Environment")
-      ui_programming_envi.connect(self, "on_ui_programming_envi", ACTION_EVENT)
-      menu_2.add(ui_programming_envi)
-      tutorial_overview := TextMenuItem()
-      tutorial_overview.set_label("Tutorial Overview")
-      tutorial_overview.connect(self, "on_tutorial_overview", ACTION_EVENT)
-      menu_2.add(tutorial_overview)
-   unicon_manpage := TextMenuItem()
-   unicon_manpage.set_label("Unicon Man Page")
-   unicon_manpage.connect(self, "on_unicon_manpage", ACTION_EVENT)
-   menu_2.add(unicon_manpage)
-      language_ref := Menu()
-      language_ref.set_label("Language References")
-      icon_ref := TextMenuItem()
-      icon_ref.set_label("Icon")
-      icon_ref.connect(self, "on_icon_ref", ACTION_EVENT)
-      language_ref.add(icon_ref)
-      unicon_ref := TextMenuItem()
-      unicon_ref.set_label("Unicon")
-      unicon_ref.connect(self, "on_unicon_ref", ACTION_EVENT)
-      language_ref.add(unicon_ref)
-      menu_2.add(language_ref)
-      graphics_ref := Menu()
-      graphics_ref.set_label("Graphics References")
-      graphics2D_ref := TextMenuItem()
-      graphics2D_ref.set_label("2D Graphics Facilities")
-      graphics2D_ref.connect(self, "on_graphics_ref", ACTION_EVENT)
-      graphics_ref.add(graphics2D_ref)
-      graphics3D_ref := TextMenuItem()
-      graphics3D_ref.set_label("3D Graphics Facilities")
-      graphics3D_ref.connect(self, "on_graphics3D_ref", ACTION_EVENT)
-      graphics_ref.add(graphics3D_ref)
-      menu_2.add(graphics_ref)
-      icon_prog_library := TextMenuItem()
-      icon_prog_library.set_label("Icon Program Library")
-      icon_prog_library.connect(self, "on_icon_prog_library", ACTION_EVENT)
-      menu_2.add(icon_prog_library)
-      ivib_interface_builder := TextMenuItem()
-      ivib_interface_builder.set_label("IVIB Interface Builder")
-      ivib_interface_builder.connect(self, "on_ivib_interface_builder", ACTION_EVENT)
-      menu_2.add(ivib_interface_builder)
-      languages_faq := Menu()
-      languages_faq.set_label("Frequently Asked Questions")
-      icon_faq := TextMenuItem()
-      icon_faq.set_label("Icon")
-      icon_faq.connect(self, "on_icon_faq", ACTION_EVENT)
-      languages_faq.add(icon_faq)
-      unicon_faq := TextMenuItem()
-      unicon_faq.set_label("Unicon")
-      unicon_faq.connect(self, "on_unicon_faq", ACTION_EVENT)
-      languages_faq.add(unicon_faq)
-      menu_2.add(languages_faq)
-      about_menu:= TextMenuItem()
-      about_menu.set_label("About")
-      about_menu.connect(self, "on_about", ACTION_EVENT)
-      menu_2.add(about_menu)
-      menu_bar_1.add(menu_2)
+      menu := add_menu("File")
+      menu_item(menu, "New", "on_new_file", "new")
+      menu_item(menu, "Open...", "on_open_file", "open")
+      menu.add(recent_menu := RecentMenu())
+      menu_item(menu, "Go to File...", "on_quick_open", "quick_open")
+      menu_item(menu, "Close", "on_close_file", "close")
+      add_separator(menu)
+      menu_item(menu, "Open Folder...", "on_open_folder")
+      menu_item(menu, "Close Folder", "on_close_folder", "close_folder")
+      add_separator(menu)
+      menu_item(menu, "Save", "on_save_file", "save")
+      menu_item(menu, "Save As...", "on_saveas_file", "save_as")
+      menu_item(menu, "Save All", "on_save_all", "save_all")
+      add_separator(menu)
+      menu_item(menu, "Print...", "on_print_file")
+      menu_item(menu, "Interface Builder (Ivib)", "on_ivib")
+      add_separator(menu)
+      menu_item(menu, "Exit", "on_exit", "quit")
+
+      menu := add_menu("Edit")
+      menu_item(menu, "Undo", "on_undo", "undo")
+      menu_item(menu, "Redo", "on_redo", "redo")
+      add_separator(menu)
+      menu_item(menu, "Cut", "on_cut", "cut")
+      menu_item(menu, "Copy", "on_copy", "copy")
+      menu_item(menu, "Paste", "on_paste", "paste")
+      menu_item(menu, "Select All", "on_select_all", "select_all")
+      add_separator(menu)
+      sub := add_submenu(menu, "Insert")
+      menu_item(sub, "Procedure", "on_insert_proc", "insert_procedure")
+      menu_item(sub, "Class", "on_insert_class", "insert_class")
+      menu_item(sub, "Method", "on_insert_method", "insert_method")
+      menu_item(menu, "Toggle Comment", "on_toggle_comment", "comment")
+      menu_item(menu, "Rename...", "on_rename", "rename")
+      menu_item(menu, "Format Document", "on_format", "format")
+      menu_item(menu, "Complete", "on_complete", "complete")
+      menu_item(menu, "Show Signature", "on_signature", "signature")
+      add_separator(menu)
+      menu_item(menu, "Font...", "on_font")
+      menu_item(menu, "Colors...", "on_colours")
+      menu_item(menu, "Preferences...", "on_preferences")
+      menu_item(menu, "Save Options", "on_save_options")
+
+      menu := add_menu("Search")
+      menu_item(menu, "Find...", "on_find", "find")
+      menu_item(menu, "Replace...", "on_replace", "replace")
+      menu_item(menu, "Search in Files...", "on_search_files", "search_files")
+      menu_item(menu, "Find Next", "on_find_next", "find_next")
+      menu_item(menu, "Find Previous", "on_find_prev", "find_prev")
+      add_separator(menu)
+      menu_item(menu, "Go to Line...", "on_goto_line", "goto_line")
+      menu_item(menu, "Go to Matching Bracket", "on_match_bracket", "match_bracket")
+      menu_item(menu, "Go to Definition", "on_definition", "definition")
+      menu_item(menu, "Find References", "on_references", "references")
+      menu_item(menu, "Describe Name", "on_describe", "describe")
+      add_separator(menu)
+      menu_item(menu, "Next Problem", "on_next_problem", "next_problem")
+      menu_item(menu, "Previous Problem", "on_prev_problem", "prev_problem")
+      menu_item(menu, "Next Change", "on_next_change", "next_change")
+      menu_item(menu, "Previous Change", "on_prev_change", "prev_change")
+      add_separator(menu)
+      menu_item(menu, "Back", "on_back", "back")
+      menu_item(menu, "Forward", "on_forward", "forward")
+
+      menu := add_menu("View")
+      view_outline := menu_item(menu, "Hide Side Pane", "on_view_outline", "outline")
+      view_bottom := menu_item(menu, "Hide Bottom Pane", "on_view_bottom", "bottom")
+      hide_toolbar := menu_item(menu, "Hide Toolbar", "on_hide_toolbar")
+      add_separator(menu)
+      view_outlines := menu_item(menu, "Outline Only This File", "on_view_outlines")
+      add_separator(menu)
+      menu_item(menu, "Terminal", "on_terminal", "terminal")
+      menu_item(menu, "New Terminal", "on_new_terminal", "new_terminal")
+      add_separator(menu)
+      menu_item(menu, "Next Tab", "on_next_tab", "next_tab")
+      menu_item(menu, "Previous Tab", "on_prev_tab", "prev_tab")
+      show_view_labels()
+
+      menu := add_menu("Build")
+      menu_item(menu, "Build", "on_make_exe", "build")
+      menu_item(menu, "Compile Only", "on_compile_only", "compile")
+      add_separator(menu)
+      menu_item(menu, "Stop", "on_stop", "stop")
+      add_separator(menu)
+      menu_item(menu, "Compile Options...", "on_compile_options")
+
+      menu := add_menu("Run")
+      menu_item(menu, "Run", "on_run_program", "run")
+      menu_item(menu, "Run in a Terminal", "on_run_apart", "run_apart")
+      menu_item(menu, "Run Arguments...", "on_run_arguments")
+      add_separator(menu)
+      menu_item(menu, "Try Selection", "on_try", "try")
+      menu_item(menu, "Clear Try", "on_clear_try")
+      add_separator(menu)
+      menu_item(menu, "Start Debugging", "on_debug", "debug")
+      menu_item(menu, "Continue", "on_debug", "continue")
+      menu_item(menu, "Pause", "on_pause", "pause")
+      menu_item(menu, "Stop", "on_stop", "stop")
+      menu_item(menu, "Restart", "on_restart", "restart")
+      add_separator(menu)
+      menu_item(menu, "Step Over", "on_step_over", "step_over")
+      menu_item(menu, "Step Into", "on_step_into", "step_into")
+      menu_item(menu, "Step Out", "on_step_out", "step_out")
+      add_separator(menu)
+      menu_item(menu, "Toggle Breakpoint", "on_toggle_breakpoint", "toggle_breakpoint")
+      menu_item(menu, "Remove All Breakpoints", "on_remove_breakpoints",
+                "remove_breakpoints")
+$ifdef _UNIX
+      add_separator(menu)
+      menu_item(menu, "udb Console", "on_udb_console", "udb_console")
+$endif
+
+      menu := add_menu("Project")
+      menu_item(menu, "New Project...", "on_new_project")
+      menu_item(menu, "Open Project...", "on_open_project")
+      menu_item(menu, "Files and Options...", "on_edit_project", "edit_project")
+      menu_item(menu, "Close Project", "on_close_project", "close_project")
+      add_separator(menu)
+      menu_item(menu, "Build Project", "on_build_project", "build_project")
+      menu_item(menu, "Rebuild Project", "on_rebuild_project", "rebuild_project")
+      menu_item(menu, "Clean Project", "on_clean_project", "clean_project")
+      add_separator(menu)
+      menu_item(menu, "Run Project", "on_run_project", "run_project")
+
+      menu := add_menu("Help")
+      menu_item(menu, "UI Programming Environment", "on_ui_programming_envi")
+      menu_item(menu, "Tutorial Overview", "on_tutorial_overview")
+      menu_item(menu, "Unicon Man Page", "on_unicon_manpage")
+      sub := add_submenu(menu, "Language References")
+      menu_item(sub, "Icon", "on_icon_ref")
+      menu_item(sub, "Unicon", "on_unicon_ref")
+      sub := add_submenu(menu, "Graphics References")
+      menu_item(sub, "2D Graphics Facilities", "on_graphics_ref")
+      menu_item(sub, "3D Graphics Facilities", "on_graphics3D_ref")
+      menu_item(menu, "Icon Program Library", "on_icon_prog_library")
+      menu_item(menu, "IVIB Interface Builder", "on_ivib_interface_builder")
+      sub := add_submenu(menu, "Frequently Asked Questions")
+      menu_item(sub, "Icon", "on_icon_faq")
+      menu_item(sub, "Unicon", "on_unicon_faq")
+      add_separator(menu)
+      menu_item(menu, "Reference for Name", "on_reference", "reference")
+      add_separator(menu)
+      menu_item(menu, "Restart Language Server", "on_restart_server")
+      add_separator(menu)
+      menu_item(menu, "About Unicon IDE", "on_about")
 
       uidlog.add(menu_bar_1)
-      #menu_bar_1.init()
-      #menu_bar_1.resize()
    end
 
-initially(newUniconProject)
-   uniconProject  := newUniconProject
-   projectCreated := "FALSE"
-   fileOpened     := "FALSE"
-   users_guide_file := 0
+   #
+   # Add a menu with the given label to the menu bar.
+   #
+   method add_menu(label)
+      local menu
+      menu := Menu()
+      menu.set_label(label)
+      menu_bar_1.add(menu)
+      return menu
+   end
+
+   method add_submenu(menu, label)
+      local sub
+      sub := Menu()
+      sub.set_label(label)
+      menu.add(sub)
+      return sub
+   end
+
+initially()
    if /cur_ide_win_setup then cur_ide_win_setup := "view_window_all"
    if /cur_ide_tb_status then cur_ide_tb_status := "show"
 end

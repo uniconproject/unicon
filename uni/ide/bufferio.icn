@@ -1,0 +1,393 @@
+#
+# bufferio.icn - the files of the IDE's buffers
+#
+# Paths, and reading and writing a file's lines so that what the editor
+# did not change is written back as it was read. No graphics here: the
+# procedures are also run by tests/ide.
+#
+
+#
+# The text of a file: its lines without their line ends, how the lines
+# end in the file ("LF" or "CRLF"), and whether the last line has a line
+# end too (non-null).
+#
+record buffer_text(lines, eol, final_newline)
+
+global buffer_error        # why a file could not be written
+
+#
+# The absolute path of p without ".", ".." and repeated separators.
+# A relative p is under dir, or under the current directory if dir is
+# omitted. Links are not followed.
+#
+procedure buffer_path(p, dir)
+$ifdef _MS_WINDOWS_NT
+   return buffer_normal_path(p, dir, 1)
+$else
+   return buffer_normal_path(p, dir)
+$endif
+end
+
+#
+# Succeeds if the paths a and b, as buffer_path() returns them, name one
+# file.
+#
+procedure buffer_same_path(a, b)
+$ifdef _MS_WINDOWS_NT
+   return map(a) == map(b)
+$else
+   return a == b
+$endif
+end
+
+#
+# The characters that separate the parts of a path.
+#
+procedure buffer_separators()
+$ifdef _MS_WINDOWS_NT
+   return '/\\'
+$else
+   return '/'
+$endif
+end
+
+#
+# buffer_path() by the rules of MS Windows if win is non-null: \ and /
+# separate, the result has \, and a drive, or the server and share of a
+# UNC name, stays in front as it is.
+#
+procedure buffer_normal_path(p, dir, win)
+   local seps, sep, prefix, parts, s
+
+   if \win then {
+      seps := '/\\'
+      sep := "\\"
+      }
+   else {
+      seps := '/'
+      sep := "/"
+      }
+
+   if not buffer_absolute_by(p, win) then {
+      /dir := chdir()
+      p := dir || sep || p
+      }
+
+   prefix := ""
+   if \win then p ? {
+      if prefix := tab(any(&letters)) || =":" then
+         p := tab(0)
+      else if any(seps) & move(1) & any(seps) & move(1) then {
+         prefix := "\\\\" || tab(upto(seps) | 0)
+         if move(1) then prefix ||:= "\\" || tab(upto(seps) | 0)
+         p := tab(0)
+         }
+      }
+
+   parts := []
+   p ? while tab(upto(~seps)) do {
+      s := tab(upto(seps) | 0)
+      if s == "." then next
+      else if s == ".." then pull(parts)
+      else put(parts, s)
+      }
+   s := ""
+   every s ||:= sep || !parts
+   if *s = 0 then s := sep
+   return prefix || s
+end
+
+#
+# Succeeds if p is an absolute path.
+#
+procedure buffer_is_absolute(p)
+$ifdef _MS_WINDOWS_NT
+   return buffer_absolute_by(p, 1)
+$else
+   return buffer_absolute_by(p)
+$endif
+end
+
+#
+# buffer_is_absolute() by the rules of MS Windows if win is non-null.
+#
+procedure buffer_absolute_by(p, win)
+   if /win then return p[1] == "/"
+   return p ? ((tab(any(&letters)) & =":" & any('/\\')) |
+               (any('/\\') & move(1) & any('/\\')))
+end
+
+#
+# Read the file at path; fails if it cannot be opened. The lines of a
+# file whose first line ends in CR LF lose the CR, and the file is
+# written back with CR LF.
+#
+procedure buffer_read(path)
+   return buffer_parse(buffer_contents(path))
+end
+
+#
+# The buffer_text of string s, the contents of a file.
+#
+procedure buffer_parse(s)
+   local lines, eol, final_newline, i
+
+   lines := []
+   s ? {
+      while put(lines, tab(find("\n"))) do move(1)
+      if pos(0) then final_newline := 1
+      else put(lines, tab(0))
+      }
+   # an empty file is one empty line; what is typed in it gets a line end
+   if *lines = 0 then lines := [""]
+
+   eol := "LF"
+   if find("\n", s) & lines[1][-1] == "\r" then {
+      eol := "CRLF"
+      every i := 1 to *lines do
+         if lines[i][-1] == "\r" then lines[i][-1] := ""
+      }
+   return buffer_text(lines, eol, final_newline)
+end
+
+#
+# Write lines to the file at path; fails, and the file is as it was, if
+# that cannot be done: buffer_error says why.  A buffer of one empty
+# line makes an empty file.
+#
+procedure buffer_write(path, lines, eol, final_newline)
+   local L, s, nl, i, crlf
+
+   if \eol == "CRLF" then {
+      nl := "\r\n"
+      crlf := 1
+      }
+   else nl := "\n"
+
+   L := []
+   s := ""
+   if not (*lines = 1 & *lines[1] = 0) then {
+      every i := 1 to *lines do {
+         # a CR LF line end has one CR, also after text pasted with its own
+         s ||:= bytes(if \crlf then trim(lines[i], '\r') else lines[i])
+         if i < *lines | \final_newline then s ||:= nl
+         if *s > 8000 then {
+            put(L, s)
+            s := ""
+            }
+         }
+      }
+   put(L, s)
+   return buffer_replace(path, L)
+end
+
+#
+# Give the file at path the strings of list L as its contents.  They are
+# written to a new file beside it that then takes its place, so that
+# the old contents are there until the new ones are.  A file that a link
+# names is replaced, not the link.  Fails, and the file is as it was, if
+# that cannot be done: buffer_error says why.
+#
+procedure buffer_replace(path, L)
+   local real, st, tmp, f, n
+
+   buffer_error := &null
+   real := buffer_real(path) | {
+      buffer_error := "the link cannot be followed"
+      fail
+      }
+   if st := stat(real) then {
+      if st.mode[1] == "d" then {
+         buffer_error := "it is a directory"
+         fail
+         }
+      # a device takes what is written; the other names of a file with
+      # more than one stay names of it
+      if st.mode[1] ~== "-" | st.nlink > 1 then
+         return buffer_overwrite(real, L, st)
+      # one that must not be written must not be replaced
+      close(open(real, "a")) | return buffer_failed()
+      }
+   tmp := buffer_beside(real)
+   # there may be no new files in the directory
+   f := open(tmp, "wu") | return buffer_overwrite(real, L, st)
+   if not (n := buffer_put(f, L)) then {
+      buffer_failed()
+      close(f)
+      remove(tmp)
+      fail
+      }
+   close(f)
+   if stat(tmp).size ~= n then {
+      buffer_error := "not all was written"
+      remove(tmp)
+      fail
+      }
+   # nor are the owner and the permissions changed
+   if \st & not buffer_alike(tmp, st) then {
+      remove(tmp)
+      return buffer_overwrite(real, L, st)
+      }
+   if rename(tmp, real) then return
+   buffer_failed()
+   if \st & not stat(real) then
+      # it was removed, but the new one could not get its name
+      buffer_error ||:= "; the text is in " || tmp
+   else remove(tmp)
+end
+
+#
+# The contents of the file at path as a string; fails if it cannot be
+# opened.
+#
+procedure buffer_contents(path)
+   local f, s
+
+   f := open(path, "ru") | fail
+   s := ""
+   while s ||:= reads(f, 65536)
+   close(f)
+   return s
+end
+
+#
+# Write the strings of list L over the file at path, of which st is the
+# stat(), or &null if there is none.  If that fails the old contents are
+# written again.
+#
+procedure buffer_overwrite(path, L, st)
+   local f, old
+   if (\st).mode[1] == "-" then old := buffer_contents(path)
+   f := open(path, "wu") | return buffer_failed()
+   if buffer_put(f, L) then {
+      close(f)
+      return
+      }
+   buffer_failed()
+   close(f)
+   if /st then remove(path)
+   else if f := open(\old & path, "wu") then {
+      buffer_put(f, [old])
+      close(f)
+      }
+end
+
+#
+# Write the strings of list L to file f, and return the number of bytes.
+# syswrite() fails where writes() would end the program.
+#
+procedure buffer_put(f, L)
+   local s, n, i
+   n := 0
+   every s := !L do
+      while *s > 0 do {
+         i := syswrite(f, s) | fail
+         n +:= i
+         s := s[i + 1:0]
+         }
+   return n
+end
+
+#
+# Note why the last call of a function failed, and fail.
+#
+procedure buffer_failed()
+   buffer_error := \&errortext | "it cannot be written"
+end
+
+#
+# Give the file at path the owner, group and permissions that st, a
+# stat(), has; fails if that cannot be done.
+#
+procedure buffer_alike(path, st)
+   local t, m, c
+   t := stat(path) | fail
+   if t.uid ~== st.uid then chown(path, st.uid)
+   if t.gid ~== st.gid then chown(path, , st.gid)
+   if t.mode ~== st.mode then {
+      m := 0
+      every c := !st.mode[2:0] do m := 2 * m + (if c == "-" then 0 else 1)
+      chmod(path, m)
+      }
+   t := stat(path) | fail
+   return t.uid == st.uid & t.gid == st.gid & t.mode == st.mode
+end
+
+#
+# A name for a new file beside the one at path, which is hidden and
+# used by no other.
+#
+procedure buffer_beside(path)
+   local i, dir, name, s
+   i := 0
+   every i := upto(buffer_separators(), path)
+   dir := path[1:i + 1]
+   name := path[i + 1:0]
+   every i := seq(getpid()) do {
+      s := dir || "." || name || "." || i || "~"
+      if not stat(s) then return s
+      }
+end
+
+#
+# The path of the file that path names in the end: path itself, or what
+# the link there names.  Fails if links lead to one another, or one is
+# too long for stat().
+#
+procedure buffer_real(path)
+   local s, i
+   every 1 to 40 do {
+      s := stat(path) | return path
+      if s.mode[1] ~== "l" then return path
+      if *s.symlink >= 255 then fail
+      i := 0
+      every i := find("/", path)
+      path := (if s.symlink[1] == "/" then "" else path[1:i + 1]) || s.symlink
+      }
+end
+
+#
+# Succeeds if lines, as read from a file, are not text: a NUL character
+# is among the first of them.
+#
+procedure buffer_is_binary(lines)
+   return upto('\0', lines[1 to (100 > *lines | 100)])
+end
+
+#
+# The stat() of the file or folder at path; if it is a link, that of what
+# the link names.
+#
+procedure buffer_stat(path)
+   return stat(buffer_real(path))
+end
+
+#
+# What tells which file path names, whatever the path is: a string that
+# is the same for a link and for the file.  Fails if there is none, or
+# where the system does not say.
+#
+procedure buffer_id(path)
+   local s
+   s := buffer_stat(path) | fail
+   if s.ino ~= 0 then return s.dev || " " || s.ino
+end
+
+#
+# What tells whether the file at path was written since: a string that
+# is another one then.  Fails if there is no such file.
+#
+procedure buffer_stamp(path)
+   local s
+   s := buffer_stat(path) | fail
+   return s.mtime || " " || s.ctime || " " || s.size || " " || s.ino
+end
+
+#
+# Succeeds if the lists of lines a and b are the same text.
+#
+procedure buffer_same(a, b)
+   local i
+   if *a ~= *b | (a[i := 1 to *a] ~== b[i]) then fail
+   return
+end

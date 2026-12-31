@@ -181,9 +181,9 @@ void uc_font_close(struct ucfont *f);
 int  uc_font_ascent(struct ucfont *f);
 int  uc_font_descent(struct ucfont *f);
 int  uc_font_maxwidth(struct ucfont *f);
-int  uc_text_width(struct ucfont *f, char *s, int n);
+int  uc_text_width(struct ucfont *f, char *s, int n, int utf8);
 void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
-                  int x, int y, char *s, int n, int image);
+                  int x, int y, char *s, int n, int image, int utf8);
 char *uc_font_error(void);
 int  uc_font_family_mono(char *family);
 

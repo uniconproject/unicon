@@ -1,0 +1,192 @@
+#
+# iderecovery.icn - copies of the text that is not saved, against its loss
+#
+# A buffer that was changed is copied to a file (recovery.icn) some
+# seconds after the last change.  Where an IDE has left copies, because
+# it or the computer failed, the user is asked about each: when the IDE
+# starts for text that has no file, and else when its file is opened.
+#
+
+import gui
+$include "guih.icn"
+
+$define QUIET_MS 3000         # without a change before a copy is made
+$define LATEST_MS 15000       # but not later than this after the first
+
+class IdeRecovery : Ticker(
+   store,       # the RecoveryStore
+   names,       # tab -> name of the file with its copy
+   first,       # tab -> time of the first change that is not copied
+   due,         # tab -> when it is copied
+   left,        # the copies that others left, as recovery_copys
+   asking,      # non-null if the user is to be asked about them
+   starting,    # non-null until that was done for the first time
+   told         # non-null when a failure was told
+   )
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   #
+   # The IDE has started: see what others have left.
+   #
+   method started()
+      store := RecoveryStore(directory()) | fail
+      left := store.left_behind()
+      starting := 1
+      if *left > 0 then ask_soon()
+   end
+
+   #
+   # The directory of the copies, beside the file of the session.
+   #
+   method directory()
+$ifdef _MS_WINDOWS_NT
+      return getenv("HOME" | "HOMEDIR" | "LOCALAPPDATA") || "\\_uirecovery"
+$else
+      return getenv("HOME") || "/.uirecovery"
+$endif
+   end
+
+   #
+   # The text of tab c was changed.
+   #
+   method changed(c)
+      local t
+      if /store then return
+      t := now()
+      /first[c] := t
+      due[c] := t + QUIET_MS
+      due[c] >:= first[c] + LATEST_MS
+      if not is_ticking() then start(1000, 1000)
+   end
+
+   #
+   # The text of tab c is in its file, or is given up: the copy goes.
+   #
+   method done(c)
+      delete(due, c)
+      delete(first, c)
+      remove(\names[c])
+      delete(names, c)
+      return
+   end
+
+   #
+   # A file was opened: ask about the copies of its text.
+   #
+   method opened(path)
+      if buffer_same_path((!left).path, path) then ask_soon()
+   end
+
+   method ask_soon()
+      asking := 1
+      if not is_ticking() then start(1000, 100)
+   end
+
+   method tick()
+      local c, t
+      t := now()
+      every c := key(copy(due)) do
+         if due[c] <= t then keep(c)
+      # not while another question or a menu is open
+      if \asking & /uidlog.is_blocked_flag & /uidlog.unique_flag then {
+         asking := &null
+         ask()
+         }
+      if *due = 0 & /asking then stop()
+   end
+
+   #
+   # Copy the text of tab c.
+   #
+   method keep(c)
+      local name
+      if not c.is_modified() then return done(c)
+      delete(due, c)
+      delete(first, c)
+      buffer_error := "the directory cannot be made"
+      if name := \names[c] | store.new_name() then {
+         if store.write_copy(name, c.path, c.children[1].contents, c.eol,
+                             c.final_newline) then return names[c] := name
+         }
+      if /told := 1 then
+         ide.notice("Text that is not saved cannot be kept in " || store.dir ||
+                    ": " || buffer_error)
+   end
+
+   #
+   # Ask about the copies that were left: those of the files that are
+   # open and, when the IDE starts, those that have no file.
+   #
+   method ask()
+      local r, c, waiting
+      every r := !copy(left) do {
+         if c := ide.find_tab(\r.path) then about(r, c)
+         else if \starting then {
+            if /r.path | not stat(r.path) then about(r)
+            else waiting := r.path
+            }
+         }
+      starting := &null
+      if \waiting then
+         ide.notice("Text of " || waiting ||
+                    " that was not saved is kept: open the file to see it")
+   end
+
+   #
+   # Ask what is done with copy r, which is of the file of tab c, or of
+   # none.  Without an answer it stays for another time.
+   #
+   method about(r, c)
+      local what, a, n
+      if (\c).is_text(r.lines, r.eol) then return forget(r)
+      n := *r.lines || (if *r.lines = 1 then " line" else " lines")
+      if \c then uidlog.FileTabSet.set_which_one(c)
+      ide.sync()
+      uidlog.validate()
+      what := if \c then "The changes of " || c.buffer_name() else \r.path | "Untitled text"
+      a := ide_question([what || " (" || n || ") had not been saved when the IDE",
+                         "ended without being closed, on " || ctime(r.time)[1:17] || "."],
+                        "Recover", "Discard") | return
+      if a ~== "Discard" then {
+         if /c then c := ide.new_tabitem( , 0, "", [""])
+         ide.files.put_text(c, r)
+         c.set_modified(1)
+         # the copy is this IDE's now
+         if n := store.new_name() & rename(r.name, n) then names[c] := n
+         changed(c)
+         ide.sync()
+         }
+      forget(r)
+   end
+
+   method forget(r)
+      local i
+      every i := 1 to *left do
+         if left[i] === r then {
+            delete(left, i)
+            break
+            }
+      remove(r.name)
+      return
+   end
+
+   #
+   # The IDE ends, and nothing that the user wants is lost.
+   #
+   method quit()
+      stop()
+      if /store then return
+      every remove(!names)
+      store.finish()
+   end
+
+   initially
+      self.Ticker.initially()
+      names := table()
+      first := table()
+      due := table()
+      left := []
+end

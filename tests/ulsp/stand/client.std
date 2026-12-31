@@ -1,0 +1,60 @@
+--- helpers
+"/home/me/a b/x#1.icn" -> file:///home/me/a%20b/x%231.icn -> "/home/me/a b/x#1.icn"
+"C:\\src\\prog.icn" -> file:///C%3A/src/prog.icn -> "C:/src/prog.icn"
+"/tmp/\xd8\xb3.icn" -> file:///tmp/%D8%B3.icn -> "/tmp/\xd8\xb3.icn"
+"/a%2zbA"
+8 bytes: 1=0 2=1 3=2 4=3 5=4 6=5 7=6 8=7 9=8 past: 11, not an index: fails
+2 bytes: 1=0 2=1 3=2 past: 5, not an index: fails
+20 bytes: 1=0 2=1 3=2 4=3 5=4 6=5 7=6 9=7 11=8 13=9 15=10 16=11 17=12 18=13 19=14 20=15 21=16 past: 23, not an index: fails
+14 bytes: 1=0 2=1 3=2 4=3 5=4 6=5 7=6 11=8 12=9 13=10 14=11 15=12 past: 17, not an index: fails
+in a pair: 5
+--- framing
+initialize: initialize
+state starting, 0 messages
+held back: yes
+state ready, capabilities {"x":1}
+then sent: initialized early
+3 messages, notes [1,2], early "null", waiting []
+notes [1,2,3], refused with -32601
+large: 1 note of 300000 bytes
+state dead, input none, request fails
+--- session
+state starting, start again fails
+state ready, ready yes, hover provider "__true__"
+hover: "(_local_) total : integer"
+hover after Arabic and an emoji, character 20: "(_local_) total : integer"
+definition: line 1 of a.icn
+highlights: 3
+completion: has items
+unknown method: error -32601
+diagnostic: line 3: "totl": undeclared identifier
+forgotten: &null, waiting []
+document of 1005 KB, unsent some
+answers: 4, hover: "(_procedure_) last(a)", unsent 0
+killed: state dead, terminated:SIGKILL, hover &null, notify fails
+restart succeeds, state starting
+state ready, hover: "(_local_) total : integer"
+stopped: state off, exited:0, process gone
+--- session, blocking writes
+state starting, start again fails
+state ready, ready yes, hover provider "__true__"
+hover: "(_local_) total : integer"
+hover after Arabic and an emoji, character 20: "(_local_) total : integer"
+definition: line 1 of a.icn
+highlights: 3
+completion: has items
+unknown method: error -32601
+diagnostic: line 3: "totl": undeclared identifier
+forgotten: &null, waiting []
+document of 1005 KB, unsent some
+answers: 4, hover: "(_procedure_) last(a)", unsent 0
+killed: state dead, terminated:SIGKILL, hover &null, notify fails
+restart succeeds, state starting
+state ready, hover: "(_local_) total : integer"
+stopped: state off, exited:0, process gone
+--- failures
+no such program: start fails, state unavailable, process fails
+none on the path: start fails, state unavailable
+not a server: state dead, exited:3
+silent: state starting, unsent 0
+stopped: state off, terminated:SIGKILL

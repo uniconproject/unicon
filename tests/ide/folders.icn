@@ -1,0 +1,172 @@
+#
+# folders.icn - the files of a folder: which are shown, finding them by
+# parts of their names, and searching in them and replacing
+#
+
+link bufferio, pattern, chartext, folder
+
+procedure main()
+   local root, w, s, L, open_files, n
+
+   root := buffer_path("local/folder.tmp")
+   clean(root)
+   mkdir(root)
+   every mkdir(root || "/" ||
+               ("src" | "src/Big parts" | "doc" | ".git" | "empty" | ".github"))
+   every put_file(root || "/" || ("README" | "makefile" | ".gitignore" |
+      "src/main.icn" | "src/main.u" | "src/textlist.icn" | "src/uniclass.dir" |
+      "src/Big parts/editabletextlist.icn" | "src/Big parts/a#b.icn" |
+      "src/Big parts/picture.PNG" | "src/old.icn~" | "doc/text.md" |
+      ".git/config" | ".github/list.yml"), "")
+   put_file(root || "/src/main.icn", "procedure main()\n   write(\"Total total\")\nend\n")
+   put_file(root || "/src/textlist.icn", "# total\r\nx := total + 1\r\n")
+   put_file(root || "/doc/text.md", "The TOTAL")
+   put_file(root || "/README", "total \0 total")
+   put_file(root || "/makefile", repl("x", 9000) || "total")
+
+   write("the tree")
+   tree(root, 1)
+
+   write("the walk")
+   w := FolderWalk(root)
+   while w.step(0)
+   every write("  ", rel(!w.files, root))
+   write("  a second time: ", if w.step(0) then "goes on" else "over")
+   write("  a folder that is not there: ",
+         if FolderWalk(root || "/no").step(9) then "goes on" else "over")
+
+   links(root)
+
+   write("by name")
+   every s := "text" | "text list" | "list src" | "LIST big" | "edtl" | "main" |
+              "zz" | "src/t" | "t" do {
+      writes("  ", left(image(s), 12))
+      every writes(" ", file(!folder_find(w.files, s, 3)))
+      write()
+      }
+   L := table()
+   L[in_root(root, "src/Big parts/editabletextlist.icn")] := 1
+   write("  among those as good, the one used last: ",
+         file(folder_find(w.files, "src/ list", 9, L)[1]))
+   every s := ["a|b|c", "a|b"] | ["a|bc", "a|b"] | ["a|b", "a|b"] do
+      write("  ", s[1], " in ", s[2], ": ", path_in(s[1], s[2]))
+
+   write("search")
+   look(root, "total", 1)
+   look(root, "total")
+   write("  expression")
+   look(root, "[a-z]+ :=|l$", 1, 1)
+   write("  in an open file, whose text is another one")
+   open_files := table()
+   open_files[in_root(root, "src/main.icn")] := ["", "my total"]
+   look(root, "total", , , open_files)
+   write("  in some files only")
+   s := FolderSearch(ide_plain("total"), "total", , [in_root(root, "src/main.icn")])
+   while s.step(0)
+   every hit(root, !s.take())
+   s := FolderSearch(ide_plain("total", 1), "total", FolderWalk(root))
+   s.limit := 2
+   while s.step(0)
+   write("  no more than two: ", s.count, " ", \s.more)
+
+   write("replace")
+   write("  ", folder_replaced("a total, total", [[3, 8], [10, 15]], "sum"))
+   write("  ", folder_replaced("total", [[1, 6]], ""), "|")
+   clean(root)
+end
+
+#
+# Files and folders that links name are in the tree and in the walk, but
+# a folder is walked through once.  Not every system has links.
+#
+procedure links(root)
+   local dir, w, e, n, m, s
+   dir := root || "/linked"
+   mkdir(dir)
+   if symlink("../src/main.icn", dir || "/main.icn") then {
+      symlink("..", dir || "/up")
+      symlink("nowhere", dir || "/gone")
+      n := m := 0
+      every e := !folder_list(dir) do
+         if \e.is_folder then n +:= 1 else m +:= 1
+      w := FolderWalk(dir)
+      while w.step(0)
+      s := FolderSearch(ide_plain("Total"), "Total", FolderWalk(dir))
+      while s.step(0)
+      }
+   if (\s).count ~= 1 then write("  found through links: ", s.count)
+   if \n ~= 1 | \m ~= 1 then write("  links: ", n, " folders, ", m, " files")
+   if (\w).files[1] ~== dir || "/main.icn" | *(\w).files < 10 then
+      write("  walk with links: ", *w.files)
+   every remove(dir || ("/main.icn" | "/up" | "/gone"))
+   rmdir(dir)
+end
+
+#
+# The path of file name in folder root, as the system writes it.
+#
+procedure in_root(root, name)
+   return buffer_path(root || "/" || name)
+end
+
+procedure file(p)
+   local i
+   every i := upto('/\\', p)
+   return p[\i + 1:0]
+end
+
+#
+# Path p as it is named in dir, with / between its parts.
+#
+procedure rel(p, dir)
+   return map(folder_relative(p, dir), "\\", "/")
+end
+
+procedure path_in(p, dir)
+   return map(folder_relative(map(p, "|", folder_separator()),
+                              map(dir, "|", folder_separator())), "\\", "/")
+end
+
+procedure tree(dir, n)
+   local e
+   every e := !folder_list(dir) do {
+      write(repl("  ", n), e.name, if \e.is_folder then "/" else "")
+      if \e.is_folder then tree(e.path, n + 1)
+      }
+end
+
+procedure look(root, s, nocase, regex, op)
+   local p, f, plain
+   if /regex then plain := s
+   p := if \regex then ide_regex(s, nocase) else ide_plain(s, nocase)
+   f := FolderSearch(p, plain, FolderWalk(root), , op)
+   while f.step(0)
+   every hit(root, !f.take())
+   write("  ", f.count, " in ", f.found_in, " files")
+end
+
+procedure hit(root, h)
+   local p
+   writes("    ", rel(h.path, root), ":", h.line)
+   every p := !h.spans do writes(" ", p[1], "-", p[2])
+   write(" ", h.text)
+end
+
+procedure clean(dir)
+   local f, s, L
+   L := []
+   f := open(dir) | fail
+   while s := read(f) do
+      if not (s == ("." | "..")) then put(L, dir || "/" || s)
+   close(f)
+   every s := !L do
+      if stat(s).mode[1] == "d" then clean(s) else remove(s)
+   rmdir(dir)
+end
+
+procedure put_file(name, s)
+   local f
+   f := open(name, "wu") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end

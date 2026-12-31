@@ -476,3 +476,18 @@ procedure ThemeRaisedFace(W, x, y, w, h, state, face)
       BevelRectangle(W, x, y, w, h, BORDER_WIDTH)
    return W
 end
+
+#
+# Succeed if the palette's input background is dark, so that marks
+# drawn on it need a light colour.
+# @return   non-null when the input background is nearer black than white
+#
+procedure ThemeIsDark()
+   local r, g, b
+   GuiThemePalette().input_bg ? {
+      r := integer(tab(many(&digits))) & ="," &
+      g := integer(tab(many(&digits))) & ="," &
+      b := integer(tab(many(&digits))) | fail
+      }
+   return r + g + b < 3 * 32768
+end

@@ -1,0 +1,28 @@
+package cite
+
+# numbers is a field here, and the name of other things too
+class CitationTable(entries, order, numbers)
+   method add(key)
+      if /numbers[key] then {
+         put(order, key)
+         numbers[key] := *order
+      }
+      return self.numbers[key]
+   end
+   method label(key)
+      return "numbers" || numbers[key]
+   end
+   method find_all(numbers)
+      every suspend self.numbers[!numbers]
+   end
+   method merge(other)
+      local pages
+      pages := []
+      every add(!other.order)
+      return other.numbers
+   end
+initially
+   numbers := table()
+   order := []
+   entries := table()
+end

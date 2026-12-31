@@ -135,6 +135,10 @@ class CompletionHandler(
       }
    end
 
+   method addInternalRecords(results_table, filehandler)
+      every put(results_table["items"], table("label", key(filehandler.getInternalRecords()), "kind", 22))
+   end
+
    method addInternalObjects(results_table, filehandler)
       local _object
       every _object := key(filehandler.getObjects()) do {
@@ -157,6 +161,7 @@ class CompletionHandler(
       addPreprocessorCompletionItems(results_table)
       addSyntaxReservedWordsCompletionItems(results_table)
       addWordspaceClasses(results_table, filehandler)
+      addInternalRecords(results_table, filehandler)
       addFileHandlerProcedures(results_table, filehandler)
       addInternalObjects(results_table, filehandler)
       addInternalVariables(results_table, filehandler)

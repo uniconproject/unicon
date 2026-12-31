@@ -273,7 +273,12 @@ class JSON_HTTPSocket(sock, osock)
    method read_chunk(n, timeout)
       local chunk
       if osock === sock then {
-         *select(\sock, timeout) > 0 | fail
+         \sock | fail
+         # a signal that the program traps ends select(): wait again,
+         # unless the socket is what it fails for
+         while not (chunk := select(sock, timeout)) do
+            select(sock, 0) | select(sock, 0) | fail
+         *chunk > 0 | fail
          chunk := ready(sock, n)
       }
       else
@@ -335,7 +340,8 @@ class JSON_HTTPSocket(sock, osock)
    method send_msg(t)
       local body
       body := tojson(t) | fail
-      writes(osock, CONTENT_LENGTH, *body, "\r\n\r\n", body)
+      # in one piece: parts sent to a socket wait for each other's acknowledgement
+      writes(osock, CONTENT_LENGTH || *body || "\r\n\r\n" || body)
       flush(osock)
    end
 

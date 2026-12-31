@@ -94,6 +94,7 @@
 #define NamedSemaphores
 #define INTMAIN
 #define PROFIL_CHAR_P
+#define NoProfil                        /* the kernel has no profil() call */
 #endif                                  /* MacOS */
 
 #if SUN
@@ -973,10 +974,10 @@ Deliberate Syntax Error
 #define HAVE_LIBODBC 0
 #endif                                  /* NoODBC */
 
-#ifdef NoProfil
+#if defined(NoProfil) || !UNIX         /* only UNIX has EVInit() start it */
 #undef HAVE_PROFIL
 #define HAVE_PROFIL 0
-#endif                                  /* NoProfil */
+#endif                                  /* NoProfil || !UNIX */
 
 #ifndef HAVE_LIBZ
 #define HAVE_LIBZ 0

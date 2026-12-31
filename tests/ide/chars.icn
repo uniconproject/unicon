@@ -1,0 +1,79 @@
+#
+# chars.icn - the IDE finds the characters of UTF-8 text: each string is
+# written with the columns where its characters begin, their code points
+# and kinds
+#
+
+link chartext
+
+procedure show(s)
+   local i, L
+   s := bytes(s)
+   writes(image(s), ":")
+   L := []
+   i := 1
+   while put(L, i) & writes(" ", i, "=", hex(ch_code(s, i, ch_size(s, i))), " ",
+                            ch_kind(s, i)) do
+      i := ch_next(s, i) | break
+   write()
+   # going back finds the same places
+   i := *s + 1
+   while pull(L) = i do i := ch_prev(s, i) | break
+   if *L > 0 then write("   back: ", i, " not among them")
+   # and so does any column in between
+   every i := 1 to *s do
+      if ch_start(s, i) > i | (ch_next(s, ch_start(s, i)) <= i) then
+         write("   start of ", i, ": ", ch_start(s, i))
+end
+
+procedure hex(n)
+   local s
+   s := ""
+   while s := "0123456789ABCDEF"[n % 16 + 1] || s do
+      if (n /:= 16) = 0 then return s
+end
+
+procedure main()
+   local s, i, t
+   write("characters")
+   every show("abc_1 (x)" | "é\tà" | "سلام، 12" | "שלום" | "中文。" | "→∑" |
+              "" | "\x80\xbf")
+   write("marks")
+   every show("e\xcc\x81x" | "مَرْحَ" | "n\xcc\x83o" | "\xcc\x81a" | "ّ")
+   write("emoji")
+   every show("😀a" | "👍🏽!" | "👩‍💻 x" | "✓️.")
+   write("bytes that are no characters")
+   every show("caf\xe9 au" | "\xff\xd8 \xd8" | "\xe2\x86" | "\xc0\xaf" |
+              "\xed\xa0\x80" | "\xf0\x80\x80\x80" | "\xf4\x90\x80\x80" |
+              "\xf5a" | "\xe9é")
+   every s := "é" | "\xe9" | "é\xe9" | "" | "é\xd8" do
+      if ch_broken(bytes(s)) then write("  ", image(bytes(s)), " is broken")
+
+   write("columns")
+   s := bytes("aé中🙂e\xcc\x81z")
+   every i := 1 to *s + 1 do writes(" ", ch_count(s, i))
+   write()
+   every i := 1 to 9 do writes(" ", ch_column(s, i) | "none")
+   write()
+   every i := 1 to 5 do writes(" ", ch_column("abc", i) | "none")
+   write()
+
+   write("what is typed")
+   every s := "abc" | "é" | "caf\xe9" do
+      every t := "x" | "\xe9" | "س" | "\r" do
+         writes("  ", image(ch_typed(t, bytes(s))))
+   write()
+
+   write("code points")
+   every i := 16r41 | 16rE9 | 16r7FF | 16r800 | 16rFEFB | 16rFFFF | 16r10000 |
+              16r1F600 | 16r10FFFF do {
+      s := ch_char(i)
+      writes(" ", image(s), if ch_code(s, 1, ch_size(s, 1)) = i then "" else " wrong")
+      }
+   write()
+
+   write("images")
+   every s := "\"\\xd8\\xb3\\xd9\\x84\"" | "\"\\xe9\\n\\x41\"" |
+              "\"\\\\xd8\\\\xb3\"" | "\"\\xe2\\x80\\x8f\\xC3\\xA9\"" | "12" do
+      write("  ", s, " ", image(bytes(ch_image(s))))
+end

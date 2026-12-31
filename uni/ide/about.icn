@@ -1,128 +1,200 @@
+#
+# about.icn - the window that tells about the IDE: its version, the
+# Unicon it runs with, who wrote it and where to report a problem
+#
+
 import gui
 $include "guih.icn"
 
-class about : Dialog(label_1, label_2, label_3, label_4, text_button_1, label_5)
-   method component_setup()
-      self.setup()
+$define UNICON_SITE "https://unicon.org"
+$define UNICON_ISSUES "https://github.com/uniconproject/unicon/issues"
+$define CONTACT "Questions and comments: Clinton Jeffery, jeffery@unicon.org"
+
+#
+# Those who have written parts of the IDE, by their last names.
+#
+procedure ide_authors()
+   return ["Jafar Al-Gharaibeh", "Hani Bani Salameh", "Nolan Clayton",
+           "Sean Harris", "Ben Jeffery", "Clinton Jeffery",
+           "Serendel Macphereson", "Shea Newton"]
+end
+
+#
+# The version of Unicon and the graphics system that it has, which a
+# report of a problem should tell.
+#
+procedure ide_runs_with()
+   local s, g
+   s := &version
+   s ? if tab(find("Version ") + 8) then
+      s := "Unicon " || tab(find(". ")) || ", " ||
+           2(move(1) & tab(many(' ')), tab(0))
+   if g := ("SDL graphics" | "X Windows" | "MS Windows") & g == &features then
+      s ||:= ", " || g
+   return s
+end
+
+#
+# The picture and the text of the window.
+#
+class AboutPanel : Component(
+   mark,        # size of the picture
+   room,        # room at the edges
+   big, bold, small,    # fonts
+   big_h, line_h        # heights of the title and of a line of text
+   )
+
+   #
+   # Choose the fonts, and return the size that the text needs, as a
+   # list of the width and the height.
+   #
+   method measure()
+      local W, w, names, contact, f
+      f := uidlog.dialog_font
+      W := Clone(uidlog.cwin, "font=" || f)
+      line_h := WAttrib(W, "fheight") + 6
+      room := line_h + 4
+      small := f
+      bold := f || ",bold"
+      big := uidlog.font_of_size(f, line_h + 5) || ",bold"
+      w := TextWidth(W, ide_runs_with())
+      names := 0
+      every names <:= TextWidth(W, !ide_authors())
+      contact := TextWidth(W, CONTACT)
+      WAttrib(W, "font=" || big)
+      big_h := WAttrib(W, "fheight") + 4
+      Uncouple(W)
+      mark := big_h + 2 * line_h
+      w +:= mark + room
+      w <:= 2 * names + 2 * room
+      w <:= contact
+      return [w + 2 * room,
+              mark + ((*ide_authors() + 1) / 2 + 2) * line_h + 4 * room + room / 2]
    end
 
-   method end_dialog()
+   method title()
+      return "Unicon IDE"
+   end
+
+   #
+   # The picture of the IDE, a U with a horn, in a square of size n.
+   #
+   method draw_mark(W, x, y, n, sch)
+      local cw, r, lw, x1, x2, y1, y2
+      cw := Clone(W, "fg=" || sch.accent, "fillstyle=solid", "drawop=copy",
+                  "linestyle=solid")
+      r := n / 6
+      FillRectangle(cw, x + r, y, n - 2 * r, n, x, y + r, n, n - 2 * r)
+      every FillArc(cw, x | (x + n - 2 * r), y | (y + n - 2 * r), 2 * r, 2 * r)
+      Fg(cw, "65535,65535,65535")
+      lw := n / 8
+      x1 := x + n * 27 / 100
+      x2 := x + n - n * 27 / 100 - lw
+      y1 := y + n * 34 / 100
+      y2 := y + n * 60 / 100
+      # the stems, and the half ring that joins them
+      FillRectangle(cw, x1, y1, lw, y2 - y1, x2, y1, lw, y2 - y1)
+      r := (x2 + lw - x1) / 2
+      FillArc(cw, x1, y2 - r, 2 * r, 2 * r, 0, &pi)
+      Fg(cw, sch.accent)
+      FillArc(cw, x1 + lw, y2 - r + lw, 2 * (r - lw), 2 * (r - lw), 0, &pi)
+      FillRectangle(cw, x1 + lw, y1, x2 - x1 - lw, y2 - y1)
+      # the horn
+      Fg(cw, "65535,50000,12000")
+      FillPolygon(cw, x2, y1 - 2, x2 + lw, y1 - 2,
+                  x2 + lw + n / 9, y + n * 12 / 100)
+      Uncouple(cw)
+   end
+
+   method display(buffer_flag)
+      local W, sch, x1, y1, i, L, col
+      sch := ide_scheme()
+      W := Clone(cbwin, "bg=" || sch.bg, "fg=" || sch.fg, "font=" || big)
+      EraseRectangle(W, x, y, w, h)
+      x1 := x + room
+      y1 := y + room
+      draw_mark(W, x1, y1, mark, sch)
+      x1 +:= mark + room
+      left_string(W, x1, y1 + big_h / 2, title())
+      WAttrib(W, "font=" || small, "fg=" || sch.muted)
+      left_string(W, x1, y1 + big_h + line_h / 2, "Version " || UIDE_VERS)
+      left_string(W, x1, y1 + big_h + line_h * 3 / 2, ide_runs_with())
+
+      x1 := x + room
+      y1 +:= mark + room
+      Fg(W, sch.border)
+      DrawLine(W, x1, y1, x + w - room - 1, y1)
+      y1 +:= room
+      WAttrib(W, "font=" || bold, "fg=" || sch.fg)
+      left_string(W, x1, y1 + line_h / 2 - 4, "Written by")
+      y1 +:= line_h
+      WAttrib(W, "font=" || small)
+      L := ide_authors()
+      col := (*L + 1) / 2
+      left_string(W, x1, y1 + col * line_h + room / 2 + line_h / 2, CONTACT)
+      # down the first column, then down the second
+      every i := 0 to *L - 1 do
+         left_string(W, x1 + i / col * ((w - 2 * room) / 2),
+                     y1 + i % col * line_h + line_h / 2, L[i + 1])
+      Uncouple(W)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+end
+
+class about : Dialog(panel, ok)
+   method component_setup()
+      local d, b, W, bh, bx, s, t
+      panel := AboutPanel()
+      d := panel.measure()
+      W := uidlog.cwin
+      bh := panel.line_h + 6
+      bx := panel.room
+      every s := "Unicon Web Site" | "Report a Problem" | "OK" do {
+         b := TextButton()
+         b.set_label(s)
+         t := TextWidth(W, s) + 28
+         t <:= 76
+         if s == "OK" then {
+            d[1] <:= bx + t + panel.room
+            b.set_pos(d[1] - panel.room - t, d[2] + 12)
+            ok := b
+            }
+         else {
+            b.set_pos(bx, d[2] + 12)
+            bx +:= t + 10
+            }
+         b.set_size(t, bh)
+         b.connect(self, "on_button", ACTION_EVENT)
+         add(b)
+         }
+      panel.set_pos(0, 0)
+      panel.set_size("100%", d[2])
+      add(panel)
+      d[2] +:= bh + 24
+      set_attribs("size=" || d[1] || "," || d[2], "label=About Unicon IDE")
+      ide_dress(self, d[1], d[2])
+      connect(self, "dispose", CLOSE_BUTTON_EVENT)
    end
 
    method init_dialog()
-      label_1.set_label("Unicon IDE " || \UIDE_VERS)
+      set_focus(ok)
    end
 
-   method on_OK(ev)
-       dispose()
+   method on_button(ev)
+      local s
+      s := ev.get_source().label
+      dispose()
+      case s of {
+         "Unicon Web Site":  uidlog.menubar.show_page(UNICON_SITE)
+         "Report a Problem": uidlog.menubar.show_page(UNICON_ISSUES)
+         }
    end
 
-   method setup()
-      self.set_attribs("size=644,399")
-      label_1 := Label()
-      label_1.set_pos("2", "60")
-      label_1.set_size("642", "31")
-      label_1.set_attribs("font=sans,24,bold")
-      label_1.set_internal_alignment("c")
-      label_1.set_label("Unicon IDE 0.95")
-      self.add(label_1)
-      text_button_1 := TextButton()
-      text_button_1.set_pos(299, 348)
-      text_button_1.connect(self, "on_OK", ACTION_EVENT)
-      text_button_1.clear_toggles()
-      text_button_1.set_label("Okay")
-      text_button_1.set_internal_alignment("c")
-      self.add(text_button_1)
-      label_2 := Label()
-      label_2.set_pos("1", "121")
-      label_2.set_size("642", "32")
-      label_2.set_attribs("font=sans,18,bold")
-      label_2.set_internal_alignment("c")
-      label_2.set_label("with contributions by")
-      self.add(label_2)
-      label_3 := Label()
-      label_3.set_pos("3", "184")
-      label_3.set_size("638", "31")
-      label_3.set_attribs("font=sans,16,bold")
-      label_3.set_internal_alignment("c")
-      label_3.set_label("Hani Bani Salameh, Nolan Clayton, Sean Harris")
-      self.add(label_3)
-      label_4 := Label()
-      label_4.set_pos(6, 285)
-      label_4.set_size("638", "31")
-      label_4.set_attribs("font=sans,16,bold")
-      label_4.set_internal_alignment("c")
-      label_4.set_label("bug reports to: Clint Jeffery, jeffery@uidaho.edu")
-      self.add(label_4)
-      label_5 := Label()
-      label_5.set_pos("6", "232")
-      label_5.set_size("638", "31")
-      label_5.set_attribs("font=sans,16,bold")
-      label_5.set_internal_alignment("c")
-      label_5.set_label(" Ben Jeffery, Serendel Macphereson, Shea Newton")
-      self.add(label_5)
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.Dialog.process_event(e)
    end
 
    initially
       self.Dialog.initially()
 end
-
-### Ivib-v2 layout ##
-#class|Canvas|17|Name Table|table|integer|0|2|string|label|integer|5|st
-#ring|text_button|integer|1|SuperClass Name|string|Dialog|Import Name|s
-#tring|gui|Button Groups|class|ButtonGroupSet|2|Parent Canvas|1|Boxes|l
-#ist|0|Checkbox Groups|class|CheckBoxGroupSet|2|Parent Canvas|1|Boxes|l
-#ist|0|Gen Indent|integer|3|Gen Main|null|Gen Component Setup|integer|1
-#|Gen Init Dialog|integer|1|Gen Initially|integer|1|Dialog Struct|class
-#|CDialog|4|Min Width|null|Min Height|null|Ticker Rate|null|Attribs|lis
-#t|0|Name|string|about|Width|integer|644|Height|integer|399|Items|list|
-#6|class|CanvasLabel|27|Parent Canvas|1|Name|string|label_1|Class Name|
-#string|Label|Import Name|string|gui|X Fix|null|Y Fix|null|W Fix|null|H
-# Fix|null|W Default|null|H Default|null|X Spec|string|2|Y Spec|string|
-#60|W Spec|string|642|H Spec|string|31|X Align|string|l|Y Align|string|
-#t|Is shaded|null|Is Button Subclass|null|Draw Border|null|Attribs|list
-#|1|string|font=sans,24,bold|Tooltip|null|Accel|null|Event Handlers|lis
-#t|0|Class Variable|integer|1|Parent Component|1|Label|string|Unicon ID
-#E 0.95|Internal Align|string|c|class|CanvasTextButton|36|Parent Canvas
-#|1|Name|string|text_button_1|Class Name|string|TextButton|Import Name|
-#string|gui|X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W Default|integ
-#er|1|H Default|integer|1|X Spec|integer|299|Y Spec|integer|348|W Spec|
-#integer|40|H Spec|integer|23|X Align|string|l|Y Align|string|t|Is shad
-#ed|null|Is Button Subclass|integer|1|Draw Border|null|Attribs|list|0|T
-#ooltip|null|Accel|null|Event Handlers|list|1|list|2|string|ACTION_EVEN
-#T|string|on_OK|Class Variable|integer|1|Parent Component|1|Label|strin
-#g|Okay|No Keyboard|null|Img Up|null|Img Down|null|Img Width|null|Img H
-#eight|null|Is Checked Flag|null|Is Checkbox Flag|null|Parent CheckBoxG
-#roup|null|Parent Button Group|null|Internal Align|string|c|class|Canva
-#sLabel|27|Parent Canvas|1|Name|string|label_2|Class Name|string|Label|
-#Import Name|string|gui|X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W D
-#efault|null|H Default|null|X Spec|string|1|Y Spec|string|121|W Spec|st
-#ring|642|H Spec|string|32|X Align|string|l|Y Align|string|t|Is shaded|
-#null|Is Button Subclass|null|Draw Border|null|Attribs|list|1|string|fo
-#nt=sans,18,bold|Tooltip|null|Accel|null|Event Handlers|list|0|Class Va
-#riable|integer|1|Parent Component|1|Label|string|with contributions by
-#|Internal Align|string|c|class|CanvasLabel|27|Parent Canvas|1|Name|str
-#ing|label_3|Class Name|string|Label|Import Name|string|gui|X Fix|null|
-#Y Fix|null|W Fix|null|H Fix|null|W Default|null|H Default|null|X Spec|
-#string|3|Y Spec|string|184|W Spec|string|638|H Spec|string|31|X Align|
-#string|l|Y Align|string|t|Is shaded|null|Is Button Subclass|null|Draw 
-#Border|null|Attribs|list|1|string|font=sans,16,bold|Tooltip|null|Accel
-#|null|Event Handlers|list|0|Class Variable|integer|1|Parent Component|
-#1|Label|string|Hani Bani Salameh, Nolan Clayton, Sean Harris|Internal 
-#Align|string|c|class|CanvasLabel|27|Parent Canvas|1|Name|string|label_
-#4|Class Name|string|Label|Import Name|string|gui|X Fix|null|Y Fix|null
-#|W Fix|null|H Fix|null|W Default|null|H Default|null|X Spec|integer|6|
-#Y Spec|integer|285|W Spec|string|638|H Spec|string|31|X Align|string|l
-#|Y Align|string|t|Is shaded|null|Is Button Subclass|null|Draw Border|n
-#ull|Attribs|list|1|string|font=sans,16,bold|Tooltip|null|Accel|null|Ev
-#ent Handlers|list|0|Class Variable|integer|1|Parent Component|1|Label|
-#string|bug reports to: Clint Jeffery, jeffery@uidaho.edu|Internal Alig
-#n|string|c|class|CanvasLabel|27|Parent Canvas|1|Name|string|label_5|Cl
-#ass Name|string|Label|Import Name|string|gui|X Fix|null|Y Fix|null|W F
-#ix|null|H Fix|null|W Default|null|H Default|null|X Spec|string|6|Y Spe
-#c|string|232|W Spec|string|638|H Spec|string|31|X Align|string|l|Y Ali
-#gn|string|t|Is shaded|null|Is Button Subclass|null|Draw Border|null|At
-#tribs|list|1|string|font=sans,16,bold|Tooltip|null|Accel|null|Event Ha
-#ndlers|list|0|Class Variable|integer|1|Parent Component|1|Label|string
-#| Ben Jeffery, Serendel Macphereson, Shea Newton|Internal Align|string
-#|c|Initial Focus|null|Event Handlers|list|0|

@@ -1,0 +1,110 @@
+#
+# diff.icn - the lines in which two texts differ, and the edits that
+# make one of them out of the other
+#
+
+link linediff
+
+procedure main()
+   local i, n, bad, old, new, H, t
+
+   write("by hand")
+   show("abcd", "abcd")
+   show("", "ab")
+   show("ab", "")
+   show("abcd", "axcd")
+   show("abcd", "abxycd")
+   show("abcd", "ad")
+   show("abcd", "abcdx")
+   show("abcd", "abc")
+   show("abcdefgh", "xbcdfgyz")
+   show("aaaa", "aa")
+   show("abcabba", "cbabac")
+
+   # the edits always give the old text again
+   write("at random")
+   bad := 0
+   every n := 1 to 2000 do {
+      old := []
+      every 1 to ?9 do put(old, ?"abcd")
+      new := []
+      every 1 to ?9 do put(new, ?"abcde")
+      if not check(old, new) then bad +:= 1
+      }
+   write("  wrong: ", bad)
+
+   write("long texts")
+   old := []
+   every i := 1 to 6000 do put(old, "line " || i || " " || i % 7)
+   new := copy(old)
+   every i := 100 to 5900 by 10 do new[i] := "changed " || i
+   H := diff_lines(old, new)
+   write("  every tenth line: ", *H, if check(old, new) then "" else " wrong")
+   new := old[3000:0] ||| old[1:3000]
+   write("  the halves change places: ", if check(old, new) then "right" else "wrong")
+   new := []
+   every i := 1 to 6000 do put(new, "other " || i)
+   H := diff_lines(old, new)
+   write("  nothing the same: ", *H, " ", H[1].an, " ", H[1].bn)
+   old := []
+   new := []
+   every i := 1 to 3000 do {
+      put(old, string(i % 3))
+      put(new, string(i % 5))
+      }
+   write("  few kinds of lines: ", if check(old, new) then "right" else "wrong")
+
+   write("the difference at a line")
+   H := diff_lines(letters("abcdefgh"), letters("xbcdfgyz"))
+   every i := 1 to 9 do
+      writes("  ", (t := diff_hunk_at(H, i), t.an || "/" || t.bn) | "-")
+   write()
+end
+
+procedure letters(s)
+   local L
+   L := []
+   every put(L, !s)
+   return L
+end
+
+procedure show(a, b)
+   local old, new, h
+   old := letters(a)
+   new := letters(b)
+   writes("  ", left(a, 9), left(b, 9))
+   every h := !diff_lines(old, new) do
+      writes(" ", h.a, "+", h.an, "/", h.b, "+", h.bn)
+   write(if check(old, new) then "" else "  WRONG")
+end
+
+#
+# Succeeds if the edits make old of new.  An editor has one line at
+# least.
+#
+procedure check(old, new)
+   local L, r, i, H
+   if *old = 0 then old := [""]
+   if *new = 0 then new := [""]
+   H := diff_lines(old, new)
+   # hunks are in order and do not touch
+   every i := 2 to *H do
+      if H[i].b <= H[i - 1].b + H[i - 1].bn then fail
+   L := copy(new)
+   r := diff_edits(old, new, H)
+   every i := *r to 1 by -1 do L := replace(L, r[i])
+   if *L ~= *old then fail
+   if L[i := 1 to *L] ~== old[i] then fail
+   return
+end
+
+procedure replace(L, r)
+   local s, M
+   s := L[r[1]][1:r[2]] || r[5] || L[r[3]][r[4]:0]
+   M := []
+   s ? {
+      while put(M, tab(find("\n"))) do move(1)
+      put(M, tab(0))
+      }
+   return L[1:r[1]] ||| M ||| L[r[3] + 1:0]
+end

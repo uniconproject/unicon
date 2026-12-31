@@ -12,8 +12,13 @@ procedure templates(s)
           "      }",
           " "]
       "class":
-         ["   class    ( ) ",
-          " "] ||| templates("method") ||| templates("initially")
+         ["class Name()",
+          "\tmethod name()",
+          "",
+          "\tend",
+          "initially",
+          "",
+          "end"]
       "every":
          ["      every   do   {",
           " ",
@@ -33,17 +38,13 @@ procedure templates(s)
           "      end",
           " "]
       "method":
-         ["      method   ()",
-          "         local ",
-          " ",
-          "      end",
-          " "]
+         ["\tmethod name()",
+          "",
+          "\tend"]
       "procedure":
-         ["   procedure   ()",
-          "      local ",
-          " ",
-          "      end",
-          " "]
+         ["procedure name()",
+          "",
+          "end"]
        "repeat":
          ["      repeat   {   }   ",
           " "]
@@ -63,4 +64,25 @@ procedure templates(s)
           "      }",
           " "]
    }
+end
+
+#
+# A name that no line of list L declares: name itself, or else with the
+# first number from 2 up that makes it one.
+#
+procedure free_name(L, name)
+   local used, n, word
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+   used := set()
+   every !L ? {
+      tab(many(' \t'))
+      if word := tab(many(&letters)) &
+         word == ("class" | "method" | "procedure" | "record") &
+         tab(many(' \t')) then
+         insert(used, tab(many(idchars)))
+      }
+   if not member(used, name) then return name
+   every n := seq(2) do
+      if not member(used, name || n) then return name || n
 end

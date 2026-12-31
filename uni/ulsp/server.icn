@@ -41,7 +41,8 @@ class Server(
    pending,                      # uri -> the version whose diagnostics are not sent yet
    pending_order,                # the uris in pending, in the order they changed
    versions,                     # uri -> the version the client last sent
-   can_wait                      # non-null if run() can wait for input to arrive
+   can_wait,                     # non-null if run() can wait for input to arrive
+   can_confirm                   # non-null if the client asks the user about edits marked so
    )
 
    method handle_request(msg)
@@ -240,10 +241,17 @@ class Server(
 # Follow the LSP specifications on how to add a particular capability to your initialize string.
 
    method initialize(msg)
-      local capabilitiesTable, rename
+      local capabilitiesTable, rename, edit
+      # names are looked for in the files of the folder that is open
+      scopeHandler.ws.set_root(\(\msg.get_params())["rootUri"] | &null)
+
       # rename options may only be given to a client that can prepare a rename
       rename := if (\(\(\(\msg.get_params())["capabilities"])["textDocument"])["rename"])["prepareSupport"] === "__true__"
                 then table("prepareProvider", "__true__") else "__true__"
+
+      # and edits for the user to confirm only to a client that asks for that
+      edit := \(\(\(\msg.get_params())["capabilities"])["workspace"])["workspaceEdit"] | &null
+      can_confirm := if (\edit)["documentChanges"] === "__true__" & \edit["changeAnnotationSupport"] then 1 else &null
 
       capabilitiesTable := [
          "capabilities": [
@@ -460,10 +468,15 @@ class Server(
       local filehandler_object, result
       filehandler_object := doc(msg.get_param_uri())
       # a name declared in this document, then the database
-      if not (result := scopeHandler.definition(filehandler_object, msg.get_params(), msg.get_param_uri())) then {
+      if not (result := scopeHandler.definition(filehandler_object, msg.get_params(), msg.get_param_uri(), documents())) then {
          definitionHandler.setVariables(filehandler_object, msg.get_params())
          if result := definitionHandler.getResult() then
             \result["uri"] := path_to_uri(result["uri"])
+         # what the class of an object did not tell, the names of the
+         # fields and methods of the program may
+         if /(\result)["uri"] | /result then
+            result := scopeHandler.field_definitions(filehandler_object, msg.get_params(),
+                                                     documents()) | &null
       }
       msg.make_result_response(result)
       jrpc_handler.send_msg(msg)
@@ -479,15 +492,26 @@ class Server(
       jrpc_handler.send_msg(msg)
    end
 
+   #
+   # The open documents, up to date with what the client sent: a list
+   # with the path, the uri and the FileHandler of each.
+   #
+   method documents()
+      local L, u
+      L := []
+      every u := key(openFiles) do put(L, [uri_to_path(u), u, doc(u)])
+      return L
+   end
+
    method referencesHelp(msg)
       msg.make_result_response(scopeHandler.references(doc(msg.get_param_uri()), msg.get_params(),
-                                                       msg.get_param_uri()))
+                                                       msg.get_param_uri(), documents()))
       jrpc_handler.send_msg(msg)
    end
 
    method prepareRenameHelp(msg)
       local result
-      result := scopeHandler.prepare_rename(doc(msg.get_param_uri()), msg.get_params())
+      result := scopeHandler.prepare_rename(doc(msg.get_param_uri()), msg.get_params(), documents())
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -497,7 +521,11 @@ class Server(
 
    method renameHelp(msg)
       local result
-      result := scopeHandler.rename(doc(msg.get_param_uri()), msg.get_params(), msg.get_param_uri())
+      result := scopeHandler.rename(doc(msg.get_param_uri()), msg.get_params(), msg.get_param_uri(),
+                                    documents(), can_confirm)
+      if \scopeHandler.unsure then
+         jrpc_handler.send_msg(JRPC_Message().make_notification("window/showMessage",
+            table("type", 2, "message", scopeHandler.unsure)))
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -569,7 +597,7 @@ class Server(
       foldingRangeHandler := FoldingRangeHandler()
       formattingHandler := FormattingHandler()
       diagnosticsHandler := DiagnosticsHandler()
-      scopeHandler := ScopeHandler()
+      scopeHandler := ScopeHandler(Workspace(lsp_database))
    end
 
    method connect()

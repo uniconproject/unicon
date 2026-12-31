@@ -39,16 +39,25 @@ end
 
 # If multiprog matches --dapproxy or --adapterfactory it wil NEVER RETURN!
 procedure multiprog(argv)
-   local opts, arg
-   opts := xoptions(argv, "--dapproxy+ --adapterfactory+ --adapter+ -h! --help! --line$ --noline$", usage)
+   local opts, arg, host
+   opts := xoptions(argv, "--dapproxy+ --adapterfactory+ --adapter+ --connect+ --host: -h! --help! --line$ --noline$", usage)
+   # the address of the adapter's ports goes with one of its three options
+   host := \opts["-host"]
+   delete(opts, "-host")
+   if \host & not (key(opts) == ("-dapproxy" | "-adapterfactory" | "-adapter")) then
+      usage("--host goes with --adapter, --adapterfactory or --dapproxy.")
    if *opts > 1 then {
       usage("Please only use one argument.")
    }
    arg := key(opts)
    case arg of {
-      "-dapproxy": { dapproxy(opts[arg]) }
-      "-adapterfactory": { factory(opts[arg]) }
-      "-adapter": { return ["--adapter", opts[arg]] }
+      "-dapproxy": { dapproxy(opts[arg], host) }
+      "-adapterfactory": { factory(opts[arg], host) }
+      "-adapter": { return ["--adapter", opts[arg], host, &null] }
+      "-connect": {
+         return ["--adapter", opts[arg], "127.0.0.1", read()] |
+            usage("--connect needs the word of the editor on standard input.")
+         }
       "-line": { return ["--line", \opts[arg]] | ["--line"] }
       "-noline": { return ["--noline", \opts[arg]] | ["--noline"] }
       "h" |
@@ -62,9 +71,9 @@ end
 # Pass what udb sends on the socket to the terminal and what is typed there
 # to udb, until udb closes the socket.
 #
-procedure dapproxy(portArg)
+procedure dapproxy(portArg, host)
    local port, files, s
-   port := (if &features == "MacOS" then "127.0.0.1" else "") || ":" || portArg
+   port := (\host | if &features == "MacOS" then "127.0.0.1" else "") || ":" || portArg
    every trap("SIGINT" | "SIGHUP" | "SIGPIPE", dapproxyExit)
    every !5 do
       if dapproxySock := open(port, "n") then
@@ -83,9 +92,9 @@ procedure dapproxy(portArg)
          writes(dapproxySock, ready()) | (files := [dapproxySock]) # no more input
 end
 
-procedure factory(portArg)
+procedure factory(portArg, host)
    repeat {
-      system("udb --adapter " || portArg)
+      system(["udb", "--adapter", string(portArg)] ||| (["--host", \host] | []))
    }
 end
 
@@ -96,8 +105,10 @@ procedure usage(msg)
    write("\t--line: Run udb without interactive command line.\n")
    write("\tUsed with the debug adapter protocol client-server contexts, will not accept file argument:")
    write("\t--adapter <PORT>: Run udb in adapter mode.")
+   write("\t--connect <PORT>: Run udb in adapter mode, connected to an editor that listens on PORT of this machine.\n\t\tThe first line of standard input is the word that udb begins each connection with.")
    write("\t--adapterfactory <PORT>: A service used for creating udb adapter instances.")
-   write("\t--dapproxy <PORT>: A service for facilitating communication between a target program and a client embedded terminal.\n")
+   write("\t--dapproxy <PORT>: A service for facilitating communication between a target program and a client embedded terminal.")
+   write("\t--host <ADDRESS>: With one of the three options above, the address to listen on (--dapproxy: to connect to).\n\t\tBy default udb listens on all addresses, on macOS on 127.0.0.1.\n")
    write("\t-h: Show this help\n")
    exit(-1)
 end

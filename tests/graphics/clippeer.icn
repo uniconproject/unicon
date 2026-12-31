@@ -1,0 +1,56 @@
+#
+# The clipboard and the primary selection of X11 between two programs, the
+# second of which is this one, run again to own one of them.
+#
+global w, texts
+
+procedure main(argv)
+   local attr
+   w := open("clippeer", "g", "size=100,50") | stop("no window")
+   texts := table()
+   texts["short"] := "x \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 h\xc3\xa9\nline 2\n"
+   texts["long"] := repl("0123456789 \xc3\xa9\n", 200000)
+   texts["latin"] := "caf\xe9"
+   if attr := argv[2] then {
+      WAttrib(w, attr || "=" || texts[argv[1]])
+      # answer until the first program closes the pipe
+      until *select(&input, 20) > 0 do Pending(w)
+      return
+      }
+
+   ask("clipboard", "short", "clipboard", texts["short"])
+   ask("clipboard", "long", "clipboard", texts["long"])
+   ask("selection", "latin", "selection", "caf\xe9")
+   ask("selection", "latin", "clipboard", "caf\xc3\xa9")
+
+   # what this program had is no more its own
+   WAttrib(w, "clipboard=mine")
+   ask("clipboard", "short", "clipboard", texts["short"])
+   WAttrib(w, "clipboard=mine")
+   check("taken back", WAttrib(w, "clipboard") == "mine" | &null)
+   close(w)
+end
+
+#
+# Whether attribute from is text s here when the second program has set
+# attribute attr to text name, and that it has no value when that program
+# has ended.
+#
+procedure ask(attr, name, from, s)
+   local p, i, t
+   p := open(&progname || " " || name || " " || attr, "pw") |
+      stop("cannot run ", &progname)
+   # it takes a while to start
+   every i := 1 to 200 do {
+      if (t := WAttrib(w, from)) == s then break
+      delay(50)
+      }
+   close(p)
+   check(attr || " " || name || " to " || from, t == s | &null)
+   if t := WAttrib(w, from) then write("  still ", image(t))
+end
+
+procedure check(what, ok)
+   write(what, ": ", if \ok then "ok" else "wrong")
+   return
+end

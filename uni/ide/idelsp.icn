@@ -1,0 +1,1614 @@
+#
+# idelsp.icn - what the IDE does with the Unicon language server
+#
+# IdeLsp starts ulsp and keeps it informed of the text of the open
+# buffers.  It shows what ulsp finds wrong with them, proposes
+# completions, shows the signature of the call that is typed and
+# describes the name under the mouse, and it carries out the commands
+# that go to definitions and uses, rename and format.
+#
+# Nothing here waits for the server.  Requests are answered in
+# callbacks; an answer that is about an older text than the buffer has
+# now is dropped.  What is to happen a little later, such as sending
+# the text once the user pauses, is noted in the table due and done by
+# tick().  Without the server the IDE works as before, less what only
+# the server knows.
+#
+
+import gui
+import lsp
+$include "guih.icn"
+
+$define FLUSH_MS 150          # pause in typing before the text is sent
+$define USES_MS 300           # rest of the cursor before uses are marked
+$define HOVER_MS 600          # rest of the mouse before a name is described
+$define ANSWER_MS 15000       # time after which an answer is not expected
+$define OPEN_MANY 20          # more files than this are not opened unasked
+$define DEATHS 3              # the server is started again until it has
+$define DEATHS_MS 60000       #   ended this often in this time
+
+#
+# A buffer as the server knows it.
+#
+record lsp_doc(
+   tab,         # the tab of the buffer
+   uri,
+   version,     # of the text the server has
+   opened,      # non-null while the server has the document open
+   dirty,       # non-null if the text differs from what the server has
+   checked,     # non-null once the server has told what is wrong with it
+   broken,      # non-null if the text has an error
+   items,       # the completions that hold anywhere in it, or &null
+   items_time   # when they were asked for
+   )
+
+#
+# What a request was for: the document and the version of its text, the
+# place, anything else the callback needs, the id of the request and
+# the method that gets the answer.
+#
+record lsp_ask(doc, version, line, col, what, id, callback)
+
+#
+# The word completions are wanted for: where it begins, and whether
+# its line and the text before it limit what can stand there (after a
+# dot, a link).  asked is non-null if the user asked for them.
+#
+record lsp_word(doc, line, col, limited, asked, items)
+
+class IdeLsp : Ticker(
+   client,      # the LspClient, or &null before the first start
+   inf,         # the file the dispatcher reads the server from
+   state,       # "off", "starting", "ready", "unavailable"
+   docs,        # tab -> lsp_doc
+   untitled,    # number of the last buffer without a file
+   log,         # file with the server's standard error
+   deaths,      # the times at which the server ended by itself
+   due,         # name of a method -> the time to call it
+   asked,       # id of a request without an answer -> its time
+   latest,      # name of a request -> id of the last one
+   overlay,     # the boxes over the text
+   hover_first, # an object asked before the server, or &null
+   # typing
+   typed_char,  # the character typed in this event, or &null
+   renaming,    # lsp_ask of the name the bar asks a new one for
+   word,        # lsp_word whose completions are shown or awaited
+   call,        # code_call the cursor is in, while its signature is wanted
+   signature,   # its signature from the server, a table, or &null
+   # the cursor
+   last_eb, last_y, last_x,
+   uses,        # [editor, line, first and last column] of the name whose
+                #   uses are marked
+   # the mouse
+   mouse_eb, mouse_x, mouse_y, tip_mx, tip_my
+   )
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   # ------------------------------------------------------------------
+   # Things to do later
+   # ------------------------------------------------------------------
+
+   #
+   # Call method name in ms milliseconds, instead of when it was due.
+   #
+   method later(name, ms)
+      due[name] := now() + ms
+      set_time()
+      return
+   end
+
+   #
+   # Have tick() called when the first thing is due.
+   #
+   method set_time()
+      local t, n
+      if *due = 0 then return stop()
+      every t := !due do {
+         /n := t
+         n >:= t
+         }
+      n -:= now()
+      n <:= 10
+      start(n, n)
+   end
+
+   method tick()
+      local L, k, t
+      t := now()
+      L := []
+      every k := key(due) do if due[k] <= t then put(L, k)
+      every k := !L do {
+         delete(due, k)
+         self.__m[k](self)
+         }
+      set_time()
+   end
+
+   # ------------------------------------------------------------------
+   # The server
+   # ------------------------------------------------------------------
+
+   method is_ready()
+      return state == "ready"
+   end
+
+   method is_connected()
+      return state == ("starting" | "ready")
+   end
+
+   #
+   # Start the server: the program beside this one, or the first on the
+   # path.  Fails if there is none.
+   #
+   method start_server()
+      local cmd
+      delete(due, "start_server")
+      if is_connected() then return
+      /log := tempname("ulsp", ".log")
+      cmd := [bintool("ulsp") | "ulsp", "--stdio", "--loglevel", "0"]
+      client := LspClient(cmd, log)
+      client.listen("textDocument/publishDiagnostics", self, "on_diagnostics")
+      # without a folder, a file is looked at with those in its directory
+      if client.start(path_to_uri(\ide.folder.path) | &null, capabilities()) then {
+         state := "starting"
+         gui::dispatcher.add_input(inf := client.input(), self)
+         every open_doc(!docs)
+         }
+      else {
+         if state ~== "unavailable" then
+            ide.notice("ulsp was not found: the language features are off")
+         state := "unavailable"
+         }
+      show_state()
+      return is_connected()
+   end
+
+   #
+   # What the server is told of this client: it asks for the new name when
+   # the old one can be renamed, and has the user look at the edits that
+   # are not certain.
+   #
+   method capabilities()
+      return table("textDocument", table("rename", table("prepareSupport", "__true__")),
+                   "workspace", table("workspaceEdit",
+                      table("documentChanges", "__true__", "changeAnnotationSupport", table())))
+   end
+
+   #
+   # The dispatcher has input from the server.
+   #
+   method on_input(f)
+      client.process()
+      check_client()
+      return
+   end
+
+   #
+   # Notice that the server has become ready or has ended.
+   #
+   method check_client()
+      if client.is_ready() then {
+         if state == "starting" then {
+            state := "ready"
+            show_state()
+            }
+         if client.unsent() > 0 then later("send_more", 10)
+         }
+      else if client.state == "dead" & is_connected() then lost()
+   end
+
+   #
+   # Go on with a long message that did not fit in the pipe.
+   #
+   method send_more()
+      if is_connected() then {
+         client.process()
+         check_client()
+         }
+   end
+
+   #
+   # The server has ended.  It is started again after a second, then
+   # after five; after that it is up to the user.
+   #
+   method lost()
+      local t, f, L, s
+      disconnect()
+      t := now()
+      while deaths[1] < t - DEATHS_MS do pop(deaths)
+      put(deaths, t)
+      # what it had to say
+      L := []
+      if f := open(\log) then {
+         while s := read(f) do {
+            put(L, "ulsp: " || s)
+            if *L > 12 then pop(L)
+            }
+         close(f)
+         }
+      if *deaths < DEATHS then {
+         later("start_server", if *deaths = 1 then 1000 else 5000)
+         ide.notice("The language server ended; it is started again")
+         }
+      else {
+         ide.notice("The language server ended " || DEATHS ||
+                    " times and is off; a click on \"ulsp off\" starts it")
+         if *L > 0 then ide.show_output(L)
+         }
+      show_state()
+   end
+
+   #
+   # Nothing the server said holds any more.
+   #
+   method disconnect()
+      local d
+      gui::dispatcher.remove_input(\inf)
+      inf := &null
+      state := "off"
+      every d := !docs do {
+         d.opened := d.items := d.checked := d.broken := &null
+         d.tab.children[1].set_decorations("problems")
+         d.tab.children[1].set_decorations("uses")
+         }
+      asked := table()
+      latest := table()
+      due := table()
+      word := call := signature := uses := &null
+      overlay.close_all()
+      show_problems()
+   end
+
+   #
+   # Stop the server and start it anew.
+   #
+   method restart()
+      deaths := []
+      if is_connected() then {
+         gui::dispatcher.remove_input(inf)
+         client.stop()
+         }
+      disconnect()
+      if start_server() then ide.notice("The language server is started again")
+      else ide.notice("ulsp was not found: the language features are off")
+   end
+
+   #
+   # Another folder is open: the server looks for names in its files.
+   #
+   method folder_changed()
+      if is_connected() then restart()
+   end
+
+   #
+   # The IDE ends.
+   #
+   method quit()
+      if is_connected() then {
+         gui::dispatcher.remove_input(inf)
+         # it has nothing to save
+         client.stop(100)
+         state := "off"
+         }
+      remove(\log)
+   end
+
+   #
+   # Show the state of the server in the status bar, beside a file it
+   # is for.
+   #
+   method show_state()
+      local sch
+      sch := ide_scheme()
+      if not is_unicon(ide.CurrentTabItem()) | state == "unavailable" then
+         uidlog.Status.set_item("ulsp")
+      else case state of {
+         "ready":    uidlog.Status.set_item("ulsp", "ulsp", sch.go)
+         "starting": uidlog.Status.set_item("ulsp", "ulsp...", sch.muted)
+         default:
+            if member(due, "start_server") then
+               uidlog.Status.set_item("ulsp", "ulsp...", sch.muted)
+            else if *deaths > 0 then
+               uidlog.Status.set_item("ulsp", "ulsp off", "ring")
+            else uidlog.Status.set_item("ulsp")
+         }
+   end
+
+   # ------------------------------------------------------------------
+   # Documents
+   # ------------------------------------------------------------------
+
+   #
+   # Succeeds if tab c holds Unicon source.
+   #
+   method is_unicon(c)
+      return \c.children[1].language
+   end
+
+   #
+   # Make the documents of the server agree with the tabs: called when
+   # a file is opened, closed or has got another name.  A new buffer
+   # without a file is sent when something is written in it.
+   #
+   method update_docs()
+      local c, d, u, tabs, dir
+      tabs := uidlog.FileTabSet.children
+      every d := !copy(docs) do
+         if not (d.tab === !tabs) | not is_unicon(d.tab) |
+            (\d.tab.path & d.uri ~== path_to_uri(d.tab.path)) then
+            close_doc(d)
+      every c := !tabs do
+         if is_unicon(c) & /docs[c] & (\c.path | c.is_modified()) then {
+            if /(u := c.path) then {
+               dir := ("" ~== \c.filedirectory) | &null
+               u := buffer_path("Untitled-" || (untitled +:= 1) || ".icn", dir)
+               }
+            u := path_to_uri(u)
+            docs[c] := d := lsp_doc(c, u, 0)
+            if is_connected() then open_doc(d)
+            else if state == "off" & *deaths = 0 then start_server()
+            }
+      show_problems()
+      show_state()
+   end
+
+   method open_doc(d)
+      d.version +:= 1
+      d.opened := 1
+      d.dirty := &null
+      client.notify("textDocument/didOpen", table("textDocument",
+         table("uri", d.uri, "languageId", "unicon", "version", d.version,
+               "text", text_of(d))))
+      check_client()
+   end
+
+   method close_doc(d)
+      delete(docs, d.tab)
+      d.tab.children[1].set_decorations("problems")
+      d.tab.children[1].set_decorations("uses")
+      if \d.opened & is_connected() then
+         client.notify("textDocument/didClose",
+                       table("textDocument", table("uri", d.uri)))
+      d.opened := &null
+   end
+
+   method text_of(d)
+      local s, l
+      s := ""
+      every l := !d.tab.children[1].contents do {
+         s ||:= l
+         s ||:= "\n"
+         }
+      return s
+   end
+
+   #
+   # Tab c was saved.
+   #
+   method saved(c)
+      local d
+      update_docs()
+      if d := \docs[c] & \d.opened then {
+         flush(d)
+         check_again(d)
+         }
+   end
+
+   #
+   # Files were compiled: a document may link one that was not there.
+   #
+   method built()
+      local d
+      every d := !docs do
+         if \d.opened & find("cannot resolve reference to file",
+                             (!d.tab.children[1].get_decorations("problems")).text)
+         then check_again(d)
+   end
+
+   #
+   # The server checks document d again when it is told that it was saved.
+   #
+   method check_again(d)
+      client.notify("textDocument/didSave",
+                    table("textDocument", table("uri", d.uri)))
+   end
+
+   #
+   # The text of tab c changed.
+   #
+   method changed(c)
+      local d
+      if /docs[c] then update_docs()
+      if d := \docs[c] then {
+         d.dirty := 1
+         if \d.opened then later("flush_all", FLUSH_MS + *c.children[1].contents / 20)
+         }
+      forget_uses()
+   end
+
+   #
+   # Send the texts that changed.
+   #
+   method flush_all()
+      every flush(!docs)
+   end
+
+   #
+   # Send the text of document d if the server has an older one.
+   #
+   method flush(d)
+      if \d.opened & \d.dirty then {
+         d.version +:= 1
+         d.dirty := &null
+         client.notify("textDocument/didChange",
+            table("textDocument", table("uri", d.uri, "version", d.version),
+                  "contentChanges", [table("text", text_of(d))]))
+         check_client()
+         }
+   end
+
+   #
+   # The document of uri u; fails if it is not open.
+   #
+   method doc_named(u)
+      local d
+      every d := !docs do
+         if d.uri == u then return d
+      u := uri_to_path(u)
+      every d := !docs do
+         if buffer_same_path(uri_to_path(d.uri), u) then return d
+   end
+
+   # ------------------------------------------------------------------
+   # Requests
+   # ------------------------------------------------------------------
+
+   #
+   # Send request name about document d with the params in table t (the
+   # document is added), after the text if that changed.  callback is
+   # called with the result, the error and ask, an lsp_ask.  Fails if
+   # the server is not connected.
+   #
+   method request(name, d, t, callback, ask)
+      local id
+      \d.opened | fail
+      flush(d)
+      is_connected() | fail
+      t["textDocument"] := table("uri", d.uri)
+      ask.version := d.version
+      ask.callback := callback
+      id := client.request("textDocument/" || name, t, self, "on_answer", ask) | fail
+      ask.id := id
+      asked[id] := now()
+      latest[name] := id
+      if /due["give_up"] then later("give_up", ANSWER_MS)
+      check_client()
+      return id
+   end
+
+   method on_answer(result, error, ask)
+      delete(asked, ask.id)
+      if *asked = 0 then delete(due, "give_up")
+      self.__m[ask.callback](self, result, error, ask)
+   end
+
+   #
+   # Request name about the place (line, col) of the current editor;
+   # what is passed on in the lsp_ask.  Fails if the server cannot be
+   # asked about it.
+   #
+   method request_at(name, line, col, callback, what, t)
+      local c, d, s
+      c := ide.CurrentTabItem()
+      d := \docs[c] | fail
+      s := c.children[1].contents[line] | fail
+      /t := table()
+      t["position"] := table("line", line - 1, "character",
+                             utf16_col(s, col) | utf16_col(s, *s + 1))
+      return request(name, d, t, callback, lsp_ask(d, , line, col, what))
+   end
+
+   #
+   # Succeeds if the last request name has no answer yet.
+   #
+   method is_waiting(name)
+      return \latest[name] === client.waiting()
+   end
+
+   #
+   # Forget requests that got no answer for a long time.
+   #
+   method give_up()
+      local id, t, first
+      t := now()
+      every id := key(copy(asked)) do
+         if asked[id] <= t - ANSWER_MS then {
+            client.forget(id)
+            delete(asked, id)
+            ide.notice("The language server did not answer")
+            }
+         else {
+            /first := asked[id]
+            first >:= asked[id]
+            }
+      if \first then later("give_up", first + ANSWER_MS - t)
+   end
+
+   #
+   # Succeeds if an answer to ask is about the text as it is now, in
+   # the current tab.
+   #
+   method is_current(ask)
+      local d
+      d := ask.doc
+      return \d.opened & /d.dirty & ask.version = d.version &
+         docs[d.tab] === d & d.tab === ide.CurrentTabItem()
+   end
+
+   #
+   # The place in lines L of an LSP position: a list of line and column.
+   #
+   method place_in(L, p)
+      local i
+      i := p["line"] + 1
+      if i > *L then return [*L, *L[-1] + 1]
+      return [i, 0 < (*L[i] + 1 >= utf16_index(L[i], p["character"])) | *L[i] + 1]
+   end
+
+   # ------------------------------------------------------------------
+   # Problems
+   # ------------------------------------------------------------------
+
+   #
+   # The server's diagnostics of a document, in place of the earlier.
+   #
+   method on_diagnostics(params)
+      local d, L, t, a, b, lines, kind
+      d := doc_named(params["uri"]) | return
+      # a newer text is on its way: so are its diagnostics
+      if /d.opened | \d.dirty | \params["version"] ~= d.version then return
+      lines := d.tab.children[1].contents
+      L := []
+      d.checked := 1
+      d.broken := &null
+      every t := !params["diagnostics"] do {
+         a := place_in(lines, t["range"]["start"])
+         b := place_in(lines, t["range"]["end"])
+         if b[1] < a[1] | (b[1] = a[1] & b[2] <= a[2]) then b := [a[1], a[2] + 1]
+         kind := case t["severity"] of {
+            1 | &null: "error"
+            2:         "warning"
+            default:   "info"
+            }
+         # an error of the linker does not keep the server from reading
+         # the text
+         if kind == "error" & not find("cannot resolve reference to file" |
+            "inconsistent redeclaration", t["message"]) then d.broken := 1
+         put(L, ide_decoration(kind, a[1], a[2], b[1], b[2],
+                               map(t["message"], "\n\r\t", "   ")))
+         }
+      d.tab.children[1].set_decorations("problems", L)
+      show_problems()
+      # the outline of a text with an error would lack what the server
+      # cannot see in it
+      if /d.broken then outline(d)
+      else uidlog.FileBrowser.check(d.tab)
+   end
+
+   #
+   # The rows of the Problems tab: by file, in the order of the tabs,
+   # and by place.
+   #
+   method problem_rows()
+      local rows, c, L, x
+      rows := []
+      every c := !uidlog.FileTabSet.children do
+         if \docs[c] then {
+            L := []
+            every x := !c.children[1].get_decorations("problems") do
+               put(L, [x.line * 10000 + x.col, x])
+            every x := (!sortf(L, 1))[2] do
+               put(rows, ide_place_row(c, c.path, c.buffer_name(), x.line, x.col,
+                                       x.endline, x.endcol, x.kind, x.text, x))
+            }
+      return rows
+   end
+
+   #
+   # Show the problems in their tab and count them in the status bar.
+   #
+   method show_problems()
+      local rows, e, w, r, s
+      if /uidlog.FileTabSet then return
+      rows := problem_rows()
+      e := w := 0
+      every r := !rows do
+         case r.kind of {
+            "error":   e +:= 1
+            "warning": w +:= 1
+            }
+      uidlog.ProblemBox.set_rows(rows)
+      uidlog.ProblemBox.set_empty(
+         if state == "unavailable" then
+            "The language server, ulsp, was not found."
+         else if state == "off" & *deaths >= DEATHS then
+            "The language server is not running."
+         else if *docs > 0 & not /(!docs).checked then "No problems found."
+         else "")
+      s := "Problems" || (if *rows > 0 then " " || *rows else "")
+      if s ~== uidlog.tab_problems.label then {
+         uidlog.tab_problems.set_label(s)
+         if \uidlog.is_open then uidlog.DevTabSet.layout_tabs()
+         }
+      if is_connected() then uidlog.Status.set_counts(e, w)
+      else uidlog.Status.set_counts()
+      show_message()
+   end
+
+   #
+   # Show the problem on the cursor's line in the status bar: the one at
+   # the cursor, or else the worst.
+   #
+   method show_message()
+      local eb, d, best, p, w, s
+      static rank
+      initial rank := table("info", 1, "warning", 2, "error", 3)
+      eb := ide.CurrentEditBox()
+      if \eb.get_decorations("problems") then
+         every d := eb.decorations_on(eb.cursor_y) do
+            if w := \rank[d.kind] then {
+               p := eb.decoration_span(d, eb.cursor_y) | next
+               if p[1] <= eb.cursor_x <= p[2] then w +:= 10
+               if /best | w > best[1] then best := [w, d]
+               }
+      s := (\best)[2].text | &null
+      ide.problem(s)
+   end
+
+   #
+   # Go to the next problem after the cursor, or, if dir is -1, the one
+   # before, through all open files.
+   #
+   method go_problem(dir)
+      local rows, i, k, c, eb, here, p
+      rows := problem_rows()
+      if *rows = 0 then return ide.notice("No problems")
+      c := ide.CurrentTabItem()
+      eb := c.children[1]
+      # where the cursor is among them: after the first i
+      i := 0
+      here := &null
+      every k := 1 to *rows do {
+         if rows[k].tab === c then {
+            here := 1
+            p := rows[k].line * 10000 + rows[k].col
+            if p < eb.cursor_y * 10000 + eb.cursor_x then i := k
+            else if p = eb.cursor_y * 10000 + eb.cursor_x & dir > 0 then i := k
+            else break
+            }
+         else if /here then {
+            if tab_index(rows[k].tab) < tab_index(c) then i := k
+            }
+         }
+      if dir > 0 then i := i % *rows + 1
+      else if i = 0 then i := *rows
+      uidlog.ProblemBox.choose(i)
+      # the cursor goes to the place, and nothing is selected
+      p := rows[i]
+      ide.places.go(ide_place_row(p.tab, p.path, , p.line, p.col, p.line, p.col))
+      show_message()
+   end
+
+   method tab_index(c)
+      local i
+      every i := 1 to *uidlog.FileTabSet.children do
+         if uidlog.FileTabSet.children[i] === c then return i
+      return 0
+   end
+
+   # ------------------------------------------------------------------
+   # What follows an event
+   # ------------------------------------------------------------------
+
+   #
+   # Character e was typed in the current editor.
+   #
+   method typed(e)
+      typed_char := e
+   end
+
+   #
+   # An event was handled, and tab c is shown: make what is shown over
+   # and beside its text agree with it.
+   #
+   method follow(c)
+      local eb, moved, other
+      eb := c.children[1]
+      if eb ~=== last_eb then {
+         other := 1
+         last_eb := eb
+         overlay.put_on(eb)
+         word := call := signature := &null
+         forget_uses()
+         show_state()
+         }
+      if \other | eb.cursor_y ~=== last_y | eb.cursor_x ~=== last_x then
+         moved := 1
+      if \docs[c] then {
+         follow_word(eb)
+         follow_call(eb)
+         if \moved | \typed_char then follow_uses(eb)
+         }
+      typed_char := &null
+      last_y := eb.cursor_y
+      last_x := eb.cursor_x
+      if \moved then show_message()
+   end
+
+   #
+   # A command was given with its key: what is shown over the text goes.
+   #
+   method command_given()
+      overlay.dismiss()
+      overlay.close_tip()
+      mouse_used()
+   end
+
+   # ------------------------------------------------------------------
+   # Completion
+   # ------------------------------------------------------------------
+
+   #
+   # Keep the list of completions to the word at the cursor, or propose
+   # some for a word that has begun.
+   #
+   method follow_word(eb)
+      if \word then {
+         if \overlay.dismissed then word := &null
+         else filter_items(eb)
+         }
+      overlay.dismissed := &null
+      if /word & \typed_char then propose(eb)
+   end
+
+   #
+   # What is typed of the word: from its first column to the cursor.
+   # Fails if the cursor is not in or just after the word.
+   #
+   method typed_part(eb)
+      local s
+      static ident
+      initial ident := &letters ++ &digits ++ '_'
+      if eb.cursor_y ~= word.line | eb.cursor_x < word.col | eb.has_region() then
+         fail
+      s := eb.contents[word.line][word.col:eb.cursor_x] | fail
+      return s ? ((tab(any('&$')) | "") & (tab(many(ident)) | "") & pos(0) & s)
+   end
+
+   #
+   # Show the completions of the word that begin as what is typed of it.
+   #
+   method filter_items(eb)
+      local s, L
+      if not (s := typed_part(eb)) | (s == "" & /word.limited & /word.asked) then {
+         word := &null
+         overlay.close_list()
+         return
+         }
+      if /word.items then return
+      L := code_choose(word.items, s, own_names(), if word.col = 1 then 1 else &null)
+      # a word that is complete needs no list, nor does a reserved word
+      if *L = 0 | (L[1].label == s & (*L = 1 | L[1].kind = 0)) then {
+         overlay.close_list()
+         if \word.asked & *L = 0 & not is_waiting("completion") then {
+            ide.notice("No completions")
+            word := &null
+            }
+         return
+         }
+      overlay.show_list(L, word.line, word.col, *s)
+   end
+
+   #
+   # The set of the names that the outline of the current file shows.
+   #
+   method own_names()
+      local S, N
+      S := set()
+      every N := (\uidlog.FileBrowser.files[ide.browser_key(ide.CurrentTabItem())]).generate_all_preorder() do
+         insert(S, N.label)
+      return S
+   end
+
+   #
+   # Look whether the character typed begins something to propose
+   # completions for: the second letter of a name, a dot after an
+   # object, the :: after a package.
+   #
+   method propose(eb)
+      local s, x, a, e, limited
+      static ident
+      initial ident := &letters ++ &digits ++ '_'
+      e := typed_char
+      s := eb.contents[eb.cursor_y]
+      x := eb.cursor_x
+      if x = 1 | eb.has_region() | eb.in_literal(eb.cursor_y, x - 1) then return
+      case e of {
+         ".":
+            if any(ident ++ ')]', s, 0 < x - 2) &
+               not code_number(s, x - 1) then
+               want_items(eb, x, 1, ".")
+         ":":
+            if s[0 < x - 2] == ":" & any(ident, s, 0 < x - 3) then
+               want_items(eb, x, 1, ":")
+         default:
+            if a := code_word_start(s, x) & x - a = 2 & not code_declares(s, a) then {
+               limited := is_limited(s, a) | &null
+               want_items(eb, a, limited)
+               }
+         }
+      return
+   end
+
+   #
+   # Succeeds, and returns 1, if what can stand at column a of line s
+   # depends on the text before it.
+   #
+   method is_limited(s, a)
+      if s[0 < a - 1] == ("." | ":") & not (s[0 < a - 1] == ":" & s[0 < a - 2] ~== ":")
+      then return 1
+      return s ? ((tab(many(' \t')) | "") & =("link" | "import" | "package") &
+                  any(' \t') & 1)
+   end
+
+   #
+   # Get completions for the word that begins at column a of the
+   # cursor's line.
+   #
+   method want_items(eb, a, limited, trigger, by_user)
+      local d, t, c, w
+      /limited := &null
+      c := ide.CurrentTabItem()
+      d := \docs[c] | fail
+      # filter_items() forgets the word when nothing completes it
+      w := word := lsp_word(d, eb.cursor_y, a, limited, by_user)
+      if /limited & \d.items then {
+         # those that hold anywhere are shown at once, and asked for
+         # again when they are some time old
+         word.items := d.items
+         filter_items(eb)
+         # where there is no word, or none begins as it does, that is all
+         if /word | now() - d.items_time < *eb.contents | is_waiting("completion") then
+            return
+         }
+      t := table("context", table("triggerKind", 1))
+      if \trigger then t["context"] := table("triggerKind", 2, "triggerCharacter", trigger)
+      if not request_at("completion", eb.cursor_y, eb.cursor_x, "on_completion",
+                        w, t) then
+         word := &null
+   end
+
+   method on_completion(result, error, ask)
+      local w, L
+      w := ask.what
+      L := if type(result) == "table" then result["items"] else result
+      if type(L) ~== "list" then L := []
+      if /w.limited then {
+         w.doc.items := L
+         w.doc.items_time := now()
+         }
+      if w === word & ask.doc.tab === ide.CurrentTabItem() then {
+         w.items := L
+         filter_items(ide.CurrentEditBox())
+         }
+   end
+
+   #
+   # The command Complete: the list for the word at the cursor.
+   #
+   method complete()
+      local eb, a, s, limited
+      eb := ide.CurrentEditBox()
+      check_command() | fail
+      s := eb.contents[eb.cursor_y]
+      a := code_word_start(s, eb.cursor_x) | eb.cursor_x
+      overlay.put_on(eb)
+      overlay.close_list()
+      limited := is_limited(s, a) | &null
+      want_items(eb, a, limited, , 1)
+   end
+
+   # ------------------------------------------------------------------
+   # Signatures
+   # ------------------------------------------------------------------
+
+   #
+   # Show the signature of the call the cursor is in, from its "(" on
+   # until the cursor leaves it.
+   #
+   method follow_call(eb)
+      local k, same
+      if \typed_char == "(" & not eb.in_literal(eb.cursor_y, eb.cursor_x - 1) then {
+         if k := code_call_at(eb, eb.cursor_y, eb.cursor_x) then begin_call(k)
+         return
+         }
+      if /call then return
+      # closed by the user
+      if \signature & /overlay.sig then {
+         call := signature := &null
+         return
+         }
+      if k := code_call_at(eb, eb.cursor_y, eb.cursor_x) & not eb.has_region() then {
+         same := (k.line = call.line & k.col = call.col & k.name == call.name)
+         if \same then {
+            call := k
+            show_signature(eb)
+            return
+            }
+         # into a call within the call, or out of it again
+         if \typed_char | k.line = call.line then {
+            begin_call(k)
+            return
+            }
+         }
+      call := signature := &null
+      overlay.close_signature()
+   end
+
+   method begin_call(k)
+      call := k
+      signature := &null
+      overlay.close_signature()
+      if not request_at("signatureHelp", k.line, k.col, "on_signature", k,
+                        table("context",
+                              table("triggerKind", 2, "triggerCharacter", "(",
+                                    "isRetrigger", "__false__"))) then
+         call := &null
+   end
+
+   method on_signature(result, error, ask)
+      local L, eb
+      if /call | call.line ~= ask.what.line | call.col ~= ask.what.col |
+         ask.doc.tab ~=== ide.CurrentTabItem() then return
+      eb := ide.CurrentEditBox()
+      L := (\result)["signatures"] | []
+      signature := L[(\result["activeSignature"] + 1) | 1] | &null
+      show_signature(eb)
+   end
+
+   #
+   # Show the signature with the parameter the cursor is at in colour;
+   # the last one stands for all that follow.
+   #
+   method show_signature(eb)
+      local s, spans, n, a, i, p
+      s := (\signature)["label"] | return
+      spans := []
+      s ? {
+         tab(upto('(') + 1)
+         a := &pos
+         every i := upto(',)') do
+            if i > a then {
+               put(spans, [a, i])
+               a := i + 1
+               if s[a] == " " then a +:= 1
+               }
+         }
+      n := call.arg + 1
+      n >:= *spans
+      p := spans[0 < n] | [1, 1]
+      # over the name that is called
+      a := eb.cursor_x
+      if call.line = eb.cursor_y then a := call.col - *call.name - 1
+      overlay.put_on(eb)
+      overlay.show_signature(s, p[1], p[2], eb.cursor_y, a)
+   end
+
+   #
+   # The command Signature Help: the signature of the call round the
+   # cursor.
+   #
+   method signature_help()
+      local eb, k
+      eb := ide.CurrentEditBox()
+      check_command() | fail
+      if k := code_call_at(eb, eb.cursor_y, eb.cursor_x) then begin_call(k)
+      else ide.notice("The cursor is not in a call")
+   end
+
+   # ------------------------------------------------------------------
+   # The name at a place
+   # ------------------------------------------------------------------
+
+   #
+   # The name in line i of editor eb that column c is in or just after:
+   # a list of its first column, the one after its last, and the name.
+   # Fails where there is no name the server could know.
+   #
+   method name_at(eb, i, c)
+      local s, p, r
+      static first
+      initial first := &letters ++ '_'
+      s := eb.contents[i] | fail
+      p := eb.word_at(s, c)
+      any(first, s, p[1]) | fail
+      every r := !eb.line_runs(i) do
+         if r.col <= p[1] < r.col + r.len then fail
+      return [p[1], p[2], s[p[1]:p[2]]]
+   end
+
+   #
+   # Mark the uses of the name at the cursor when the cursor has rested
+   # there.
+   #
+   method follow_uses(eb)
+      local p
+      p := (not eb.has_region() & name_at(eb, eb.cursor_y, eb.cursor_x)) | &null
+      if \uses then {
+         if \p & uses[1] === eb & uses[2] = eb.cursor_y & uses[3] = p[1] then return
+         forget_uses()
+         }
+      if \p & is_ready() then {
+         uses := [eb, eb.cursor_y, p[1], p[2]]
+         later("ask_uses", USES_MS)
+         }
+      else delete(due, "ask_uses")
+   end
+
+   method forget_uses()
+      if \uses then {
+         uses[1].set_decorations("uses")
+         uses := &null
+         }
+      delete(due, "ask_uses")
+   end
+
+   method ask_uses()
+      if /uses | not is_ready() then return
+      # one at a time: the server may be busy with a long text
+      if is_waiting("documentHighlight") then return later("ask_uses", USES_MS)
+      request_at("documentHighlight", uses[2], uses[3], "on_uses", uses)
+   end
+
+   method on_uses(result, error, ask)
+      local L, t, a, b, eb
+      if /uses | ask.what ~=== uses | not is_current(ask) then return
+      eb := uses[1]
+      L := []
+      every t := !\result do {
+         a := place_in(eb.contents, t["range"]["start"])
+         b := place_in(eb.contents, t["range"]["end"])
+         put(L, ide_decoration(if t["kind"] === 3 then "write" else "read",
+                               a[1], a[2], b[1], b[2]))
+         }
+      # a name used once stands out by itself
+      if *L > 1 then eb.set_decorations("uses", L)
+   end
+
+   # ------------------------------------------------------------------
+   # Descriptions
+   # ------------------------------------------------------------------
+
+   #
+   # The mouse moved over editor eb, with no button down.
+   #
+   method mouse_moved(eb)
+      mouse_eb := eb
+      mouse_x := &x
+      mouse_y := &y
+      if \overlay.tip then {
+         if /tip_mx | (abs(&x - tip_mx) <= 8 & abs(&y - tip_my) <= 8) |
+            overlay.over_tip() then return
+         overlay.close_tip()
+         }
+      later("mouse_rests", HOVER_MS)
+   end
+
+   #
+   # A key or a button was pressed: the mouse tells nothing until it is
+   # moved again.
+   #
+   method mouse_used()
+      delete(due, "mouse_rests")
+   end
+
+   #
+   # The mouse has rested over the text: describe what is under it.
+   #
+   method mouse_rests()
+      local eb, i, c, s, px
+      eb := mouse_eb
+      if eb ~=== ide.CurrentEditBox() | \overlay.items | \uidlog.unique_flag |
+         \uidlog.is_blocked_flag | not eb.view.in_region(mouse_x, mouse_y) then return
+      i := (mouse_y - eb.view.y) / eb.line_height + eb.get_first_line()
+      s := eb.contents[i] | return
+      tip_mx := mouse_x
+      tip_my := mouse_y
+      if mouse_x < eb.view.x + eb.gutter_width() then
+         return describe_line(eb, i)
+      px := mouse_x - eb.get_left_pos()
+      if c := eb.col_at(s, px) then describe(eb, i, c)
+   end
+
+   #
+   # The box_lines of the problems in line i, at column c if given.
+   #
+   method problem_lines(eb, i, c)
+      local L, d, p
+      L := []
+      every d := eb.decorations_on(i) do
+         if d.kind == ("error" | "warning" | "info") & \d.text then {
+            p := eb.decoration_span(d, i) | next
+            if /c | p[1] <= c < p[2] then
+               every put(L, !box_message(d.text, d.kind))
+            }
+      return L
+   end
+
+   method describe_line(eb, i)
+      local L
+      L := problem_lines(eb, i)
+      overlay.show_tip(eb, L, i, 1)
+   end
+
+   #
+   # Describe what is at column c of line i of editor eb: the problem
+   # there and what the server says of the name.  The object in
+   # hover_first, if there is one, is asked first: when its method
+   # on_hover(eb, line, name, col, endcol) succeeds it describes the
+   # name itself.  Fails if there is nothing to describe.
+   #
+   method describe(eb, i, c)
+      local L, p
+      if p := name_at(eb, i, c) &
+         (\hover_first).on_hover(eb, i, p[3], p[1], p[2]) then return
+      return ask_hover(eb, i, c)
+   end
+
+   method ask_hover(eb, i, c)
+      local L, p
+      L := problem_lines(eb, i, c)
+      if p := name_at(eb, i, c) &
+         request_at("hover", i, p[1], "on_hover", [eb, L, p]) then return
+      if *L = 0 then fail
+      overlay.show_tip(eb, L, i, c)
+      return
+   end
+
+   method on_hover(result, error, ask)
+      local eb, L, s, i, own
+      if not is_current(ask) then return
+      eb := ask.what[1]
+      L := ask.what[2]
+      own := uri_to_path(ask.doc.uri)
+      if s := string((\result)["contents"]["value"]) then {
+         i := 0
+         every s := !code_markdown(s, 80, own) do
+            if (i +:= 1) <= 12 then
+               put(L, box_line(s, if i = 1 then "code"
+                                  else if match("Source: ", s) then "muted"
+                                  else "text"))
+         }
+      if *L = 0 then {
+         if /tip_mx then ide.notice("Nothing is known about " || ask.what[3][3])
+         return
+         }
+      overlay.show_tip(eb, L, ask.line, ask.what[3][1])
+   end
+
+   #
+   # The command that describes the name at the cursor.
+   #
+   method describe_cursor()
+      local eb
+      eb := ide.CurrentEditBox()
+      tip_mx := &null
+      overlay.close_tip()
+      describe(eb, eb.cursor_y, eb.cursor_x) |
+         ide.notice("There is no name at the cursor")
+   end
+
+   # ------------------------------------------------------------------
+   # Commands
+   # ------------------------------------------------------------------
+
+   #
+   # Succeeds if the server can be asked about the current file; else
+   # the status bar says why not.
+   #
+   method check_command()
+      local c
+      c := ide.CurrentTabItem()
+      if not is_unicon(c) then
+         ide.notice("This is for Unicon source")
+      else if state == "unavailable" then
+         ide.notice("ulsp was not found: the language features are off")
+      else if /docs[c] then ide.notice("There is nothing in this buffer")
+      else if not is_connected() then
+         ide.notice("The language server is not running")
+      else return
+      fail
+   end
+
+   #
+   # Request name about the name at the cursor, for a command.
+   #
+   method ask_name(name, callback, t)
+      local eb, p
+      check_command() | fail
+      eb := ide.CurrentEditBox()
+      if p := name_at(eb, eb.cursor_y, eb.cursor_x) then
+         return request_at(name, eb.cursor_y, p[1], callback, p, t)
+      ide.notice("There is no name at the cursor")
+   end
+
+   method go_definition()
+      ask_name("definition", "on_definition")
+   end
+
+   method on_definition(result, error, ask)
+      local r, L
+      if not is_current(ask) then return
+      if type(result) == "list" then {
+         # a field or method that several classes have: the user chooses
+         if *result > 1 then return show_places(result, ask, "declaration")
+         result := result[1] | &null
+         }
+      if /result | not (r := row_of(result)) then {
+         ide.notice("No definition of " || ask.what[3] || " was found")
+         return
+         }
+      ide.places.go(r) | ide.notice("Cannot open " || r.path)
+   end
+
+   #
+   # The place of an LSP Location.  Its columns are those of the text
+   # of the open buffer or of the file; texts is a table that keeps the
+   # lines of files that are read, by their paths, for the next call.
+   #
+   method row_of(loc, texts)
+      local d, a, b, u, r, c, lines
+      u := loc["uri"]
+      r := ide_place_row()
+      if d := doc_named(u) then {
+         r.tab := d.tab
+         r.path := d.tab.path
+         r.name := d.tab.buffer_name()
+         lines := d.tab.children[1].contents
+         }
+      else {
+         r.path := buffer_path(uri_to_path(u))
+         r.name := file_name(r.path)
+         if c := ide.find_tab(r.path) then lines := c.children[1].contents
+         /lines := \(\texts)[r.path]
+         if /lines then {
+            lines := (buffer_read(r.path) | fail).lines
+            if \texts then texts[r.path] := lines
+            }
+         }
+      a := place_in(lines, loc["range"]["start"])
+      b := place_in(lines, loc["range"]["end"])
+      r.line := a[1]
+      r.col := a[2]
+      r.endline := b[1]
+      r.endcol := b[2]
+      r.text := trim(lines[a[1]], ' \t', 0)
+      return r
+   end
+
+   method find_references()
+      if ask_name("references", "on_references",
+                  table("context", table("includeDeclaration", "__true__"))) then
+         ide.notice("Looking for the uses...")
+   end
+
+   method on_references(result, error, ask)
+      if not is_current(ask) then return
+      show_places(result, ask, "use")
+   end
+
+   #
+   # The ide_place_rows of the Locations in list result, in order.
+   #
+   method place_rows(result)
+      local rows, r, L, x, texts, some
+      texts := table()
+      L := []
+      every r := row_of(!\result, texts) do {
+         put(L, [r.name, r.line, r.col, r])
+         if r.path ~=== L[1][4].path then some := 1
+         }
+      # in several files, a file is named as it is in the folder
+      if \some then
+         every x := !L do x[1] := x[4].name := ide.search.name_of(\x[4].path)
+      rows := []
+      every x := !sortf(sortf(sortf(L, 3), 2), 1) do put(rows, x[4])
+      return rows
+   end
+
+   #
+   # Show rows, a list of ide_place_rows, in the Results tab.
+   #
+   method show_rows(rows)
+      ide.search.clear()
+      uidlog.ResultBox.set_rows(rows)
+      ide.show_tab("results")
+   end
+
+   #
+   # Show the Locations of list result, each of them a what of the name
+   # that ask was about, in the Results tab.
+   #
+   method show_places(result, ask, what)
+      local rows
+      rows := place_rows(result)
+      if *rows = 0 then {
+         ide.notice("No " || what || "s of " || ask.what[3] || " were found")
+         return
+         }
+      show_rows(rows)
+      ide.notice(*rows || " " || what || (if *rows = 1 then "" else "s") || " of " ||
+                 ask.what[3])
+   end
+
+   # ------------------------------------------------------------------
+   # Changes to the text
+   # ------------------------------------------------------------------
+
+   #
+   # The command Rename: the server says whether the name can be
+   # renamed, the bar asks for the new one.
+   #
+   method rename()
+      ask_name("prepareRename", "on_prepare_rename")
+   end
+
+   method on_prepare_rename(result, error, ask)
+      local s
+      if not is_current(ask) then return
+      if /result then
+         return refuse(ask, "Cannot rename " || ask.what[3] || ": " ||
+                            refusal(error, "it is not a name in this file"))
+      s := \result["placeholder"] | ask.what[3]
+      ask_new_name(s, ask)
+   end
+
+   #
+   # Say s, why something was not done, at the name that ask was about.
+   #
+   method refuse(ask, s)
+      tip_mx := &null
+      overlay.show_tip(ide.CurrentEditBox(), box_message(s, "error"), ask.line, ask.col)
+      ide.notice(s)
+   end
+
+   #
+   # Show the bar that asks for the new name, with s in it and, if the
+   # last one was no good, the reason.
+   #
+   method ask_new_name(s, ask, reason)
+      renaming := ask
+      uidlog.Finder.ask("Rename " || ask.what[3] || " to:", s, self, "on_new_name")
+      if \reason then uidlog.Finder.complain(reason)
+   end
+
+   method on_new_name(s)
+      local ask
+      ask := \renaming | return
+      renaming := &null
+      s := trim(s, ' \t', 0)
+      if s == ("" | ask.what[3]) then return
+      if not is_current(ask) then
+         return ide.notice("The text has changed: nothing is renamed")
+      if not (s ? (any(&letters ++ '_') & tab(many(&letters ++ &digits ++ '_')) &
+                   pos(0))) then
+         return ask_new_name(s, ask, "Not a name")
+      # the server is to know the texts of all the documents
+      flush_all()
+      request_at("rename", ask.line, ask.col, "on_rename", [s, ask, versions()],
+                 table("newName", s))
+   end
+
+   #
+   # The versions of the texts that the server has: document -> version.
+   #
+   method versions()
+      local T, d
+      T := table()
+      every d := !docs do if \d.opened then T[d] := d.version
+      return T
+   end
+
+   #
+   # Succeeds if the text of document d is still the one in table T of
+   # versions(); of one that was opened later, if it is that of its file.
+   #
+   method is_same(d, T)
+      if /T[d] then return not d.tab.is_modified() & d
+      return /d.dirty & d.version = T[d] & d
+   end
+
+   #
+   # Make the edits of the WorkspaceEdit result, and list those that the
+   # server is not certain of: they are not made.
+   #
+   method on_rename(result, error, ask)
+      local t, n, u, d, c, files, x, e, unsure, old, new
+      if not is_current(ask) then return
+      if /result then {
+         ask_new_name(ask.what[1], ask.what[2],
+                      refusal(error, "It cannot be renamed"))
+         return
+         }
+      n := files := 0
+      unsure := []
+      t := \result["changes"] | &null
+      if /t then {
+         t := table()
+         every x := !\result["documentChanges"] do {
+            u := x["textDocument"]["uri"]
+            every e := !x["edits"] do
+               if \e["annotationId"] then put(unsure, table("uri", u, "range", e["range"]))
+               else {
+                  /t[u] := []
+                  put(t[u], e)
+                  }
+            }
+         }
+      every d := doc_named(key(t) | (!unsure)["uri"]) do
+         if not is_same(d, ask.what[3]) then
+            return ide.notice("The text of " || d.tab.buffer_name() ||
+                              " has changed: nothing is renamed")
+      # each file is opened, so that Undo works and nothing is saved yet
+      every u := key(t) do
+         if not doc_named(u) then files +:= 1
+      if files > OPEN_MANY then
+         if not (ide_question(["The name is in " || files || " files that are not open here.",
+                               "They are opened, and are not saved until you save them."],
+                              "Rename", "Cancel") == "Rename") then return
+      files := 0
+      c := ide.CurrentTabItem()
+      every u := key(t) do {
+         d := (doc_named(u).tab | ide.handle_openfile( , buffer_path(uri_to_path(u)))) | next
+         n +:= *t[u]
+         files +:= 1
+         apply_edits(d, t[u])
+         }
+      if ide.CurrentTabItem() ~=== c then uidlog.FileTabSet.set_which_one(c)
+      old := ask.what[2].what[3]
+      new := ask.what[1]
+      every x := !unsure do move_place(x["range"], \t[x["uri"]], *new - *old)
+      if *(x := place_rows(unsure)) > 0 then {
+         push(x, copy(x[1]))
+         x[1].kind := "file"
+         x[1].name := "Not renamed: " || count_uses(*unsure, old) || " to check"
+         x[1].text := string((!\result["changeAnnotations"])["description"]) | ""
+         show_rows(x)
+         }
+      ide.notice("Renamed " || count_uses(n, old) || " to " || new ||
+                 (if files > 1 then " in " || files || " files, which are not saved yet" else "") ||
+                 (if *unsure > 0 then "; " || count_uses(*unsure) || " to check" else ""))
+      ide.sync()
+   end
+
+   #
+   # "n uses of name", or only "n uses".
+   #
+   method count_uses(n, name)
+      return n || (if n = 1 then " use" else " uses") || (" of " || \name | "")
+   end
+
+   #
+   # Move the LSP Range r by what the TextEdits of list L before it on its
+   # line change: each makes the line n characters longer.
+   #
+   method move_place(r, L, n)
+      local e, k
+      k := 0
+      every e := (!L)["range"]["start"] do
+         if e["line"] = r["start"]["line"] & e["character"] < r["start"]["character"] then k +:= n
+      every (r["start" | "end"])["character"] +:= k
+      return
+   end
+
+   #
+   # Make the TextEdits of list L in the text of tab c, as one step for
+   # Undo.  The cursor stays where it is in the text.
+   #
+   method apply_edits(c, L)
+      local eb, R, t, a, b, s
+      eb := c.children[1]
+      R := []
+      every t := !L do {
+         a := place_in(eb.contents, t["range"]["start"])
+         b := place_in(eb.contents, t["range"]["end"])
+         # up to the beginning of a line that the text does not have
+         s := t["newText"]
+         if t["range"]["end"]["line"] >= *eb.contents then s := trim(s, '\n')
+         put(R, [a[1], a[2], b[1], b[2], s, a[1] * 100000 + a[2]])
+         }
+      if *R = 0 then return
+      eb.change_text(sortf(R, 6))
+      return
+   end
+
+   #
+   # The command Format Document.
+   #
+   method format()
+      local c, d
+      check_command() | fail
+      c := ide.CurrentTabItem()
+      d := docs[c]
+      request("formatting", d,
+              table("options", table("tabSize", c.children[1].indent_width,
+                                     "insertSpaces",
+                                     if c.children[1].uses_tabs() then "__false__"
+                                     else "__true__")),
+              "on_format", lsp_ask(d))
+   end
+
+   method on_format(result, error, ask)
+      if not is_current(ask) then
+         return ide.notice("The text has changed: it is not formatted")
+      if /result then {
+         ide.notice("Not formatted: " || refusal(error, "the server gave no answer"))
+         return
+         }
+      if *result = 0 then
+         ide.notice(if \ask.doc.broken then "Not formatted: the text has an error"
+                    else "Formatted: nothing to change")
+      else {
+         apply_edits(ask.doc.tab, result)
+         ide.notice("Formatted: " || *result ||
+                    (if *result = 1 then " line" else " lines") || " changed")
+         }
+      ide.sync()
+   end
+
+   #
+   # The message of the error the server answered with, or else s.
+   #
+   method refusal(error, s)
+      return ("" ~== string((\error)["message"])) | s
+   end
+
+   # ------------------------------------------------------------------
+   # Outline
+   # ------------------------------------------------------------------
+
+   #
+   # Succeeds if the outline of tab c comes from the server.
+   #
+   method outlines(c)
+      return \ (\docs[c]).opened & is_ready()
+   end
+
+   #
+   # Get the outline of document d.
+   #
+   method outline(d)
+      request("documentSymbol", d, table(), "on_outline", lsp_ask(d))
+   end
+
+   method on_outline(result, error, ask)
+      local d
+      d := ask.doc
+      if /result | docs[d.tab] ~=== d | \d.dirty | ask.version ~= d.version then return
+      uidlog.FileBrowser.show_symbols(result, d.tab)
+   end
+
+   initially
+      self.Ticker.initially()
+      state := "off"
+      docs := table()
+      untitled := 0
+      deaths := []
+      due := table()
+      asked := table()
+      latest := table()
+      overlay := EditorOverlay()
+end

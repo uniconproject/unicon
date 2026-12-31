@@ -1,0 +1,139 @@
+#
+# members.icn: the uses of a field or method, and renaming it: in its class
+# or record, in the classes that share it, and after a dot
+#
+link lspclient
+
+global labels, ids
+
+procedure main()
+   local r, i, meth
+   lsp_init()
+   # as a client that asks the user about the edits that are marked
+   lsp_msgs[1]["params"]["capabilities"]["workspace"] :=
+      table("workspaceEdit", table("documentChanges", "__true__",
+                                   "changeAnnotationSupport", table("groupsOnLabel", "__true__")))
+   labels := []
+   ids := []
+
+   # from the header of the class, a use in a method, one after self, one
+   # after a variable whose class is known, and a field of the same name
+   # in another class and in a record
+   rename("numbers, in the class", "cite.icn", "numbers)", "places")
+   rename("numbers, in a method", "sorted.icn", "numbers[key]", "places")
+   rename("numbers, after self", "cite.icn", "self.numbers", "places", 5)
+   rename("numbers, after a variable", "use.icn", "t.numbers", "places", 2)
+   rename("numbers of Index", "use.icn", "numbers, lines", "places")
+   rename("numbers of page", "use.icn", "p.numbers", "places", 2)
+   # no other class has these
+   rename("order", "cite.icn", "order", "sequence")
+   rename("lines", "use.icn", "lines", "rows")
+   rename("width", "use.icn", "p.width", "breadth", 2)
+   # a method that a subclass overrides, and calls with the name of the class
+   rename("add", "sorted.icn", "add(key)", "insert_key")
+   # a method that the base class only calls, and stat() has a field size
+   rename("size", "shapes.icn", "size()", "extent")
+   rename("side", "shapes.icn", "side)", "edge")
+   # the class that self.C names
+   rename("CitationTable, after self", "sorted.icn", "self.CitationTable", "References", 5)
+
+   ask("uses of numbers", "textDocument/references", "cite.icn", "numbers)")
+   ask("uses of add", "textDocument/references", "use.icn", "t.add", 2)
+   ask("definition of order", "textDocument/definition", "sorted.icn", "order :=")
+   ask("definition of width", "textDocument/definition", "use.icn", "p.width", 2)
+
+   # what a rename must not do
+   rename("numbers of what is not known", "use.icn", "x.numbers", "places", 2)
+   rename("info of a library", "shapes.icn", "info(s)", "tell")
+   rename("decoration of a library", "shapes.icn", "r.decoration", "level", 2)
+   rename("what nothing declares", "shapes.icn", "r.nothing", "something", 2)
+   rename("rate, whose class is not all here", "shapes.icn", "rate)", "speed")
+   rename("depth, in a $define", "shapes.icn", "depth)", "height")
+   rename("numbers", "cite.icn", "numbers)", "entries")
+   rename("numbers", "cite.icn", "numbers)", "first")
+   rename("numbers", "cite.icn", "numbers)", "key")
+   rename("add", "cite.icn", "add(key)", "put")
+   rename("add", "cite.icn", "add(key)", "delete")
+   rename("size", "shapes.icn", "size()", "width")
+   rename("size", "shapes.icn", "size()", "Shape")
+   rename("width", "use.icn", "width", "numbers")
+   rename("numbers", "cite.icn", "numbers)", "end")
+   rename("numbers", "cite.icn", "numbers)", "self")
+   rename("numbers", "cite.icn", "numbers)", "2nd")
+
+   r := lsp_run("members")
+   every i := 1 to *ids do show(labels[i], lsp_reply(r, ids[i]))
+
+   # a client that cannot ask is told
+   lsp_init()
+   labels := []
+   ids := []
+   rename("numbers, for another client", "cite.icn", "numbers)", "places")
+   r := lsp_run("members2")
+   show(labels[1], lsp_reply(r, ids[1]))
+   every write("   told: ", lsp_notifications(r, "window/showMessage")["message"])
+end
+
+procedure rename(label, f, s, new, skip)
+   ask("rename " || label || " to " || new, "textDocument/rename", f, s, skip, new)
+end
+
+#
+# Queue request meth at the place where s begins in the file
+# src/members/f, or skip characters after it; the document is opened for it.
+#
+procedure ask(label, meth, f, s, skip, new)
+   local in, text, i, line, t
+   static opened, session
+   if session ~=== lsp_msgs then {
+      session := lsp_msgs
+      opened := set()
+      }
+   f := "members/" || f
+   in := open("src/" || f) | stop("cannot open src/", f)
+   text := reads(in, -1)
+   close(in)
+   if not member(opened, f) then {
+      insert(opened, f)
+      lsp_open(f)
+      }
+   i := find(s, text) + (\skip | 0) | stop("no ", s, " in ", f)
+   line := 0
+   text[1:i] ? {
+      while tab(find("\n") + 1) do line +:= 1
+      t := table("context", table("includeDeclaration", "__true__"))
+      t["newName"] := \new
+      put(labels, label)
+      put(ids, lsp_at(meth, f, line, *tab(0), t))
+      }
+end
+
+#
+# Write a reply: Locations and edits as file:line:column, in order, with
+# a ? before the edits that the user is to confirm.
+#
+procedure show(label, x)
+   local u, L, e
+   write(label)
+   if type(x) == "table" & \x["message"] then return write("   refused: ", x["message"])
+   L := []
+   if type(x) == "table" & \x["changes"] then
+      every put(L, place(u := key(x["changes"]), (!x["changes"][u])["range"]))
+   else if type(x) == "table" & \x["documentChanges"] then {
+      every u := !x["documentChanges"] do
+         every e := !u["edits"] do
+            put(L, place(u["textDocument"]["uri"], e["range"]) ||
+                   (if \e["annotationId"] then " ?" else ""))
+      put(L, "~ " || (!x["changeAnnotations"])["description"])
+      }
+   else if type(x) == "list" then every u := !x do put(L, place(u["uri"], u["range"]))
+   else if type(x) == "table" & \x["uri"] then put(L, place(x["uri"], x["range"]))
+   else return write("   ", lsp_canon(x))
+   every write("   ", !sort(L))
+end
+
+procedure place(uri, r)
+   uri := uri[*lsp_uri("src/members/") + 1:0]
+   return uri || " " || right(r["start"]["line"] + 1, 2) || ":" ||
+      (r["start"]["character"] + 1) || "-" || (r["end"]["character"] + 1)
+end

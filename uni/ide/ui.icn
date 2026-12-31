@@ -41,46 +41,76 @@ $else
 $define SL "/"
 $endif
 
-#
-# You may alter your Makedefs and/or makefile to add directories in which
-# to find these files to your IPATH.
-#
-link unigram, idol, tree, preproce, unilex, unicon, yyerror
+global linebreak, uidlog, browser, docpath, UIDE_VERS,
+       is_MSWindows, win_dialogs, PATHSEP, win_position,
+       fontname,
+       ide_ui_size      # size of the font of menus, tabs and bars, or &null
 
-global linebreak, uidlog, browser, browserversion, docpath, UIDE_VERS,
-       is_MSWindows, win_dialogs, PATHSEP, env, win_position,
-       fontname
+$define DIALOG_FONT 14        # the dialogs have no room for a larger one
+$define DEBUG_LINES 14        # lines of the bottom pane with the Debug tab
+$define EDGE 4                # as near to the edge of a pane, it is dragged
+$define MIN_EDITOR 200        # what the panes leave of the editor
 
 #$define lpr "enscript -b \" \" -1 -Plex3normal"
 ##$define HELP_PATH "help"
+
+#
+# An edge of a pane that the mouse can drag: the index of the pane in
+# panes, the pointer that shows it, and how far from the mouse it is.
+#
+record pane_edge(i, pointer, off)
 
 class UIDE : Dialog(
    #
    # The class variables, generally representing components in the dialog.
    #
-   startfile,
+   startfiles,          # list of the files to open first
    pnlToolbar, menubar,
    MsgBox, EditBox, PtyBox,
-   FileTabSet,ClassTabSet, DevTabSet,
+   FileTabSet, OutlinePane, DevTabSet,
    FileBrowser,
-   tab_item_1, tab_item_2, tab_item_3, tab_item_4,
-   ui_Preferences
+   EditMenu,            # the menu of the right button in an editor
+   TerminalMenu,        # the same in a terminal
+   tab_item_1, tab_item_2, tab_item_4,
+   tab_problems, ProblemBox,    # the problems of the open files
+   tab_results, ResultBox,      # the uses of a name
+   debug_tab, DebugBox, # the Debug tab and its pane
+   try_tab, TryBox,     # the Try tab and its pane
+   terminals,           # the TermPanes, each in a tab of its own
+   Status,              # the status bar
+   Finder,              # the bar for searching, under the editor
+   ui_Preferences,
+   # the measures of the window's parts, from the font of the window
+   chrome_font,         # font of menus, tabs and bars
+   dialog_font,         # font of the dialogs
+   menu_h, tool_h, row_h, status_h,
+   outline_w,           # width of the outline
+   bottom_lines,        # lines of the bottom pane while a tab needs more
+                        # than the usual number, or &null
+   panes,               # what the user made the width of the outline and
+                        # the height of the bottom pane: a list of two,
+                        # &null for one with its usual size
+   edges,               # the edges of these panes, as pane_edges
+   dragged,             # the one that the mouse drags, or &null
+   title                # the label of the window as it was set last
    )
 
    # as inherited from Dialog, except non-fatal if the requested font fails.
    method open_win()
-      local i
-      if not (self.win := (WOpen ! (["inputmask=mc"] ||| self.attribs))) then {
-         every i := 1 to *self.attribs do if match("font=", self.attribs[i]) then {
-            delete(self.attribs, i)
-            if not (self.win := (WOpen ! (["inputmask=mc"] ||| self.attribs))) then fatal("couldn't open window")
+      local i, attrs
+      attrs := (GuiThemeDialogAttribs() | []) ||| self.attribs
+      if not (self.win := (WOpen ! (["inputmask=mc"] ||| attrs))) then {
+         every i := 1 to *attrs do if match("font=", attrs[i]) then {
+            delete(attrs, i)
+            if not (self.win := (WOpen ! (["inputmask=mc"] ||| attrs))) then fatal("couldn't open window")
             else break # might need to do more here to indicate font setting was lost
             }
          }
-      self.buffer_win := (WOpen ! (["canvas=hidden"] ||| self.attribs)) | fatal("couldn't open window")
+      self.buffer_win := (WOpen ! (["canvas=hidden"] ||| attrs)) | fatal("couldn't open window")
       WAttrib(self.buffer_win, "size=" || WAttrib(self.win, "width") || "," ||
          WAttrib(self.win, "height"))
       Raise(self.win)
+      get_clipboard().set_window(self.win)
       return
    end
 
@@ -89,55 +119,74 @@ class UIDE : Dialog(
       # most error messages are reported in a MsgBox, but this one is fatal
       if error_msg === "can't open window" then stop(error_msg)
       self.setup()
-      pnlToolbar := Panel()
-      pnlToolbar.set_pos("0", "4.5%")
-      pnlToolbar.set_size("100%", "4.5%")
-      pnlToolbar.set_draw_border()
-      pnlToolbar.set_attribs("resize=on", "font=mono,16")
-      self.add(pnlToolbar)
       menubar.Menubar()
       ide.Toolbar(pnlToolbar) #This call to add a toolbar
-      FileBrowser.addreplace("file_contents", "tab_label", 0)
-      MsgBox.set_contents([\error_msg])
+      layout()
    end
 
    method IDEDialog()
    end
 
    #
-   # Set Doc Path Proc:
+   # Find the directory that has the documentation in doc: that of the
+   # sources, or the one that bin is in.
    #
    method set_docpath()
-      # Out of tree, the documentation is in the source tree.
-      if docpath := (&features ? (="Sources at " & tab(0) || "/")) then
-         return
-      match("Binaries at ", docpath := &features) |
-      Notice("What, no binaries?" ||
-             "Have you added Unicon's bin directory to your path?")
-      docpath ?:= (="Binaries at " & tab(0))
-      if map(docpath[-4:0])==("bin/"|"bin\\") then docpath[-4:0] := ""
-      else write("did not find expected Unicon binaries in a bin/ directory")
+      local dir
+      docpath := &null
+      every dir := (&features ? (="Sources at " & tab(0) || PATHSEP)) |
+                   (ide_bin_dir() || ".." || PATHSEP) do
+         if stat(dir || "doc") then return docpath := dir
+   end
+
+   #
+   # Font f, as "sans,12", in size n.
+   #
+   method font_of_size(f, n)
+      return f ? (tab(upto(&digits)) || n || (tab(many(&digits)) & tab(0)))
    end
 
    #
    # pre initialization procedure
    #
    method pre_ui_initialize()
-      local blank_window, error_msg
+      local blank_window, error_msg, fh
       ui_Preferences := DialogPreferences()
+      ide_own_colours := table()
       error_msg := menubar.load_config()
-      if \ui_Preferences.paren_check_box_state == "" then
-          ui_Preferences.paren_check_box_state := &null
-      if \ui_Preferences.syntax_check_box_state == "" then
-          ui_Preferences.syntax_check_box_state := &null
-      if not (blank_window := open("u_ide_blank", "g", "canvas=hidden")) then
-         return "can't open window"
+      /ide_keys := ide_default_keys()
+      # The dark colours bring a palette for the toolkit's components.
+      # The light ones are the toolkit's own: no theme is set for them,
+      # so that UGUI_THEME chooses it.
+      if \ide_colours == "dark" then {
+         ide_set_scheme("dark")
+         if GuiThemeIsFlat() then SetGuiTheme("flat", ide_palette())
+         }
+      else ide_set_scheme("light")
+      chrome_font := GuiThemePickFont() | "sans,12"
+      dialog_font := chrome_font
+      if \ide_ui_size then {
+         dialog_font := font_of_size(chrome_font, ide_ui_size > DIALOG_FONT | ide_ui_size)
+         chrome_font := font_of_size(chrome_font, ide_ui_size)
+         }
+      if not (blank_window := open("u_ide_blank", "g", "canvas=hidden",
+                                   "font=" || chrome_font)) then
+         if not (blank_window := open("u_ide_blank", "g", "canvas=hidden"))
+         then return "can't open window"
+      ide.files.load(blank_window)
       if /win_position then win_position := "2,3"
       if /height then height := WAttrib(blank_window, "displayheight") - 150
       if /width then width := WAttrib(blank_window, "displaywidth") - 150
+      # the parts of the window are as high as the font needs
+      fh := WAttrib(blank_window, "fheight")
+      menu_h := fh + 10
+      tool_h := fh + 18
+      row_h := fh + 14
+      status_h := fh + 8
+      outline_w := fh * 13 + 2
       close(blank_window)
       if /msglines then msglines := 7
-      if /fontname then fontname := "mono,16"
+      if /fontname then fontname := "mono,14"
       if /linebreak then linebreak := "LF"  # default to UNIX mode
       if \error_msg then return error_msg
    end
@@ -146,46 +195,24 @@ class UIDE : Dialog(
    # main initialization procedure
    #
    method ui_initialize()
-      local f, m, line
-      menubar.on_hide_toolbar() # hide/show toolbar and setup ide window layout
-      env := "uniclass"
-      alpha    := &ucase ++ &lcase ++ '_' ++ &digits
-      nonalpha := &cset -- alpha
-      alphadot := alpha ++ '.'
-      white    := ' \t\f\r'
-      nonwhite := &cset -- white
-
+      local b
       wiconlog := tempname("ui",".tmp",,)
+      sweep_temporary(wiconlog[1:-*file_name(wiconlog) - 1])
       xargs := ""
-      if \MsgBox.contents then {
-         m := ""
-         every m ||:= !!MsgBox.contents
-         }
+      # the words that start the program that shows the documentation
       if /is_MSWindows then {
-         # browser search appears random but should actually should be in order
-         # of how well docs are displayed (in-line, external tool, or not at all)
-         every browser := getenv("BROWSER") | "qupzilla" | "surf" | "uzbl" | "dillo" |
-                  "firefox" | "chromium-browser" | "opera" | "netscape" | "open" | "midori" | "mozilla" do {
-            if stat(getpaths() || browser) then {
-               MsgBox.set_contents(["found browser " || browser, \m])
+         every b := ide_words("" ~== getenv("BROWSER")) | ["xdg-open"] | ["open"] |
+                    ["firefox"] | ["chromium-browser"] | ["chromium"] |
+                    ["google-chrome"] | ["dillo"] | ["surf"] | ["midori"] | ["opera"] do
+            if stat((b[1][1] == "/" & b[1]) | (getpaths() || b[1])) then {
+               browser := b
                break
                }
-            else browser := &null
-            }
          }
-      else {
-         (browser := "\""|| (
-             WinAssociate("HTM") |
-             (getenv("ProgramW6432"|"ProgramFiles"|"ProgramFiles(x86)") ||
-                        "\\Internet Explorer\\iexplore.exe")) || "\"") |
-            write("What, no browser?  Unicon's online help won't be readable \n_
-             until you associate an HTML reader application with the HTM \n_
-             file extension.\n")
-      }
-      # iexplore runs off http:// but not file://
-      if (not find("iexplore.exe", \browser)) |
-         (not match("online", is_online())) then set_docpath()
-#      if not verify_make() then on_close()
+      else browser := [WinAssociate("HTM") |
+                       (getenv("ProgramW6432"|"ProgramFiles"|"ProgramFiles(x86)") ||
+                        "\\Internet Explorer\\iexplore.exe")]
+      set_docpath()
    end
 
    method end_dialog()
@@ -195,276 +222,483 @@ class UIDE : Dialog(
    local wid, ht
       ui_initialize()
 #      docpath := &null
-      insert(opened_files_set,"scratch")
-      ide.handle_openfile(&null, \startfile)
+      every ide.handle_openfile(&null, !startfiles)
+      # the first of them is shown
+      if *startfiles > 1 then
+         FileTabSet.set_which_one(FileTabSet.children[1])
       menubar.set_font()
-      # queue up an lpress to set the initial focus to the editor buffer
-      if \win then {
-         Enqueue(\win, &lpress, EditBox.x+2, EditBox.y+2)
-         }
-   end
-
-# Proposed function key bindings. Still under construction.
-# Loosely based on Borland-style IDE keybindings.
-#
-#  Key  Base            Control     Alt         Shift
-#  F1   Help            search@crsr help/srch   help index
-#  F2   Save file       restart     Find(next)  grep
-#  F3   Open file       callstack   closewin    New file
-#  F4   Run to cursor
-#  F5   Toggle breakpt              User screen
-#  F6   Next win/tab                            Previous win
-#  F7   Step            set watchpt
-#  F8   Next            set breakpt
-#  F9   Make            Run         Compileonly Run/debug
-#  F10  Main menu
-#  F11  runtime msgs    project dlg inspect
-#  F12  compiler msgs   toggle ivib
-# alt-x = exit
-
-
-   #
-   # Generic implementation
-   #
-   method on_function_key(ev)
-      case ev.param of {
-         Key_F1:   ide_key_file_menu()
-         Key_F2:   ide_key_help_menu()
-         Key_F3:   ide_handle_save()
-         Key_F4:   ide_handle_open()
-         Key_F5:   ide_prev_tab()
-         Key_F6:   ide_next_tab()
-         Key_F7:   ""#ide_handle_compile()
-         Key_F8:   ""#ide_handle_run()
-         Key_F9:    ""
-         Key_F10:   ""
-         Key_F11:   ""
-         Key_F12:  ide_handle_exit()
-         }
+      ide.files.started(0 < *startfiles | &null)
+      ide.recovery.started()
+      set_focus(ide.CurrentEditBox())
+      ide.sync()
    end
 
    #
-   # compile and run are not reliable enough yet to
-   # implement these shortcuts
+   # A key that the command table knows is a command wherever the focus
+   # is, unless a menu is open.  A key that edits text is the editor's
+   # when the editor has the focus; another component gets it as the
+   # control character it knows.
    #
-   method ide_handle_compile()
-      ide.on_makeexe_btn()
-   end
-
-   method ide_handle_run()
-      ide.on_run_btn()
-   end
-
-   method ide_handle_exit()
-      menubar.on_exit()
-   end
-
-   method ide_handle_open()
-      ide.on_open_btn()
-   end
-
-   method ide_handle_save()
-      ide.on_save_btn()
-      ide.CurrentEditBox().handle_event()
-    end
-
-   method ide_next_tab()
-      local i, fs, cs, ct
-      fs := FileTabSet
-      cs := FileTabSet.children
-      ct := ide.CurrentTabItem()
-
-      if  *cs = 1 then fail
-      every i := 1 to *cs do if cs[i] === ct then break
-      if (i > *cs) | (cs[i] ~=== ct) then fail
-      if cs[*cs] === ct then
-         fs.set_which_one(cs[1])
-      else
-         fs.set_which_one(cs[i+1])
-   end
-
-   method ide_prev_tab()
-      local i, fs, cs, ct
-      fs := FileTabSet
-      cs := FileTabSet.children
-      ct := ide.CurrentTabItem()
-
-      if  *cs = 1 then fail
-      every i := 1 to *cs do if cs[i] === ct then break
-      if (i > *cs) | (cs[i] ~=== ct) then fail
-      if cs[1] === ct then
-         fs.set_which_one(cs[-1])
-      else
-         fs.set_which_one(cs[i-1])
-   end
-
-   method ide_key_file_menu()
-      local m, b, r
-      m := menubar.menu_bar_1.menus
-      b := menubar.menu_bar_1
-      uidlog.set_focus(b)
-#      if not b.has_focus then
-#         set_focus(b)
-      if (r := !m).label == "File" then {
-         if \b.which_open then {
-            if b.which_open === r then
-               b.set_which_open()
-            else
-               b.set_which_open(r)
+   method process_event(e)
+      local cmd, c
+      e := ch_bytes(e)
+      if /unique_flag then {
+         ide.files.before_event()
+         if ide.quick.takes(e) then {
+            if \is_open then ide.sync()
+            return
             }
-         else {
-            b.set_which_open(r)
-            }
-       #  self.unique_end()
+         if edge_takes(e) then return
          }
+      if e === "\e" & /unique_flag & Finder.is_shown() &
+         not (focus === ide.CurrentEditBox() & \focus.popup) then
+         return Finder.close()
+      # a terminal has nearly all the keys while it has the keyboard
+      if /unique_flag & focus === !terminals & \focus.has_focus &
+         ide_is_key(e) & focus.takes_key(e) then {
+         other_tooltip()
+         return
+         }
+      if /unique_flag & (cmd := ide_find_command(e)) then {
+         if /cmd.kind | /focus | (focus === ide.CurrentEditBox()) then {
+            ide.lsp.command_given()
+            menubar.__m[cmd.handler](menubar, e)
+            if \is_open then ide.sync()
+            return
+            }
+         if type(e) == "string" & *e = 1 & &meta & not &control &
+            (c := ord(map(e))) > 96 then
+            e := char(c - 96)
+         }
+      self.Dialog.process_event(e)
+      # the bars follow what the event did
+      if \is_open & e ~=== -12 then ide.sync()
    end
 
-   method ide_key_help_menu()
-      local m, b, r
-      m := menubar.menu_bar_1.menus
-      b := menubar.menu_bar_1
-      uidlog.set_focus(b)
-#      if not b.has_focus then
-#         set_focus(b)
-      if (r := !m).label == "Help" then {
-         if \b.which_open then {
-            if b.which_open === r then
-               b.set_which_open()
-            else
-               b.set_which_open(r)
-            }
-         else {
-            b.set_which_open(r)
-            }
-      #   self.unique_end()
-         }
-   end
 
    method on_close(ev)
       menubar.on_exit(ev)
    end
 
+   #
+   # Another tab of the bottom pane is shown: the Debug tab has more
+   # lines than the others, and so have a terminal and what a search in
+   # files found.
+   #
    method change(e)
-#      write("The tabset selection changed.")
+      local t
+      set_bottom_lines(if DevTabSet.which_one === debug_tab |
+                          (DevTabSet.which_one === tab_results & \ide.search.job) |
+                          ide.shown_terminal()
+                       then DEBUG_LINES else &null)
+      if DevTabSet.which_one === try_tab then TryBox.take_focus()
+      if t := ide.shown_terminal() then {
+         if /t.argv then t.start(, ide.terminal_directory())
+         t.take_focus()
+         }
+   end
+
+   #
+   # As inherited from Dialog, in the colours of the scheme, and as
+   # wide as the text is in the font it is drawn with.
+   #
+   method show_tooltip(x, y, obj)
+      local cw, ww, wh, fh, lines, s, i, sch
+      sch := ide_scheme()
+      ww := WAttrib(win, "width")
+      wh := WAttrib(win, "height")
+      cw := Clone(cwin, "bg=" || sch.bg, "fg=" || sch.text) | fail
+      fh := WAttrib(cw, "fheight")
+      lines := []
+      tooltip_w := 0
+      obj.tooltip ? {
+         while s := tab(find("\n")) do {
+            put(lines, s)
+            move(1)
+            }
+         if *(s := tab(0)) > 0 then put(lines, s)
+         }
+      every tooltip_w <:= TextWidth(cw, !lines) + 14
+      tooltip_h := fh * *lines + 8
+      tooltip_x := x + 10
+      if tooltip_x + tooltip_w > ww then
+         tooltip_x := 0 <= ww - tooltip_w
+      tooltip_y := y + 18
+      if tooltip_y + tooltip_h > wh then
+         tooltip_y := 0 <= y - tooltip_h - 4
+      tooltip_win := WOpen("canvas=hidden", "size=" ||
+                           tooltip_w || "," || tooltip_h)
+      CopyArea(cwin, tooltip_win, tooltip_x, tooltip_y, tooltip_w, tooltip_h,
+               0, 0)
+      EraseRectangle(cw, tooltip_x, tooltip_y, tooltip_w, tooltip_h)
+      Fg(cw, sch.border)
+      Rectangle(cw, tooltip_x, tooltip_y, tooltip_w, tooltip_h)
+      Fg(cw, sch.text)
+      every i := 1 to *lines do
+         left_string(cw, tooltip_x + 7,
+                     tooltip_y + 4 + fh * (i - 1) + fh / 2, lines[i])
+      Uncouple(cw)
+   end
+
+   #
+   # The component under the mouse has another tooltip now, or none: the
+   # one on display goes, and the time until one shows begins anew.
+   #
+   method other_tooltip()
+      case tooltip_state of {
+         1: tooltip_state := 5
+         2: {
+            hide_tooltip()
+            # the next one shows at once
+            tooltip_state := 4
+            }
+         }
+      tooltip_last_obj := &null
+   end
+
+   #
+   # Show s as the label of the window.
+   #
+   method set_title(s)
+      if s === title then return
+      title := s
+      set_utf8(\win)
+      WAttrib(\win, "label=" || s)
+   end
+
+   #
+   # The height of the bottom pane: its row of tabs and msglines lines,
+   # or bottom_lines of them, of the font of the editors; of a window
+   # of height wh at most four tenths.  A height that the user gave it
+   # is that for all tabs.
+   #
+   method bottom_height(wh)
+      local n, lh
+      lh := \MsgBox.line_height | 18
+      if n := \panes[2] then {
+         n >:= wh - status_h - menu_h - tool_h - MIN_EDITOR
+         n <:= row_h + lh + 6
+         return n
+         }
+      n := (\bottom_lines | msglines) * lh + row_h + 6
+      n >:= (wh * 4) / 10
+      n <:= row_h + lh + 6
+      return n
+   end
+
+   #
+   # The width of the outline in a window of width ww.
+   #
+   method outline_width(ww)
+      local n
+      if n := \panes[1] then {
+         n >:= ww - MIN_EDITOR
+         # the two tabs of the pane stay in view
+         n <:= (outline_w * 2) / 3
+         }
+      else {
+         n := outline_w
+         n >:= (ww * 3) / 10
+         }
+      return n
+   end
+
+   # ------------------------------------------------------------------
+   # The edges of the panes
+   # ------------------------------------------------------------------
+
+   #
+   # The edge at px, py; fails if there is none.
+   #
+   method edge_at(px, py)
+      local y1
+      y1 := if menubar.shows("bottom") then DevTabSet.y else Status.y
+      if menubar.shows("bottom") & -EDGE < py - y1 < EDGE then {
+         edges[2].off := y1 - py
+         return edges[2]
+         }
+      if menubar.shows("outline") & OutlinePane.y <= py < y1 &
+         -EDGE <= px - OutlinePane.w < EDGE then {
+         edges[1].off := OutlinePane.w - px
+         return edges[1]
+         }
+   end
+
+   #
+   # The edge that is dragged is at the mouse now.
+   #
+   method drag_edge()
+      panes[dragged.i] := if dragged.i = 1 then &x + dragged.off
+                          else Status.y - &y - dragged.off
+      # a drag of many steps is drawn once
+      if *Pending(win) = 0 then relayout()
+   end
+
+   #
+   # The mouse has left the edge go: keep the size that the pane has.
+   #
+   method drop_edge()
+      relayout()
+      if \panes[dragged.i] then
+         panes[dragged.i] := if dragged.i = 1 then OutlinePane.w else DevTabSet.h
+      dragged := &null
+      synch_pointer()
+   end
+
+   #
+   # Take event e if it is of the mouse at the edge of a pane, else fail:
+   # a drag moves the edge, and two clicks give the pane its usual size.
+   #
+   method edge_takes(e)
+      if \dragged then {
+         case e of {
+            &ldrag:    return drag_edge()
+            &lrelease: return drop_edge()
+            }
+         # nothing else that the mouse does is meant for a component
+         if e === (-12 | -13 | -14 | &lpress | &mpress | &rpress | &mdrag |
+                   &rdrag | &mrelease | &rrelease) then return
+         fail
+         }
+      if e === &lpress & /curr_drag &
+              dragged := edge_at(&x, &y) then {
+         other_tooltip()
+         check_click_count(e)
+         if get_click_count() = 2 then panes[dragged.i] := &null
+         return
+         }
+   end
+
+   method process_tooltip()
+      if /dragged then self.Dialog.process_tooltip()
+   end
+
+   method find_pointer_component()
+      return edge_at(WAttrib(win, "pointerx"), WAttrib(win, "pointery")) |
+             self.Dialog.find_pointer_component()
+   end
+
+   #
+   # Give the bottom pane room for n lines; for msglines without n.
+   #
+   method set_bottom_lines(n)
+      if n === bottom_lines then return
+      bottom_lines := n
+      relayout()
+   end
+
+   #
+   # Place the parts of the window: the menu bar, the tool bar, the
+   # outline beside the tabs of the files, the bottom pane and the
+   # status bar.  A part that is not shown is placed below the window.
+   #
+   method layout()
+      local top, bh, ow, ww, wh, below, away, fh
+      ww := WAttrib(\win, "width") | width
+      wh := WAttrib(\win, "height") | height
+      away := "100%+50"
+      menubar.menu_bar_1.set_pos(0, 0)
+      menubar.menu_bar_1.set_size("100%", menu_h)
+      top := menu_h
+      if menubar.shows("toolbar") then {
+         pnlToolbar.set_pos(0, top)
+         top +:= tool_h
+         }
+      else pnlToolbar.set_pos(0, away)
+      pnlToolbar.set_size("100%", tool_h)
+
+      below := status_h
+      bh := bottom_height(wh)
+      if menubar.shows("bottom") then {
+         below +:= bh
+         DevTabSet.set_pos(0, "100%-" || below)
+         }
+      else DevTabSet.set_pos(0, away)
+      DevTabSet.set_size("100%", bh)
+
+      if menubar.shows("outline") then {
+         ow := outline_width(ww)
+         OutlinePane.set_pos(0, top)
+         }
+      else {
+         ow := 0
+         OutlinePane.set_pos(0, away)
+         }
+      OutlinePane.set_size(if ow > 0 then ow else outline_w,
+                           "100%-" || (top + below))
+      fh := Finder.wanted_height()
+      if fh > 0 then Finder.set_pos(ow, "100%-" || (below + fh))
+      else Finder.set_pos(ow, away)
+      Finder.set_size("100%-" || ow, if fh > 0 then fh else row_h)
+      FileTabSet.set_pos(ow, top)
+      FileTabSet.set_size("100%-" || ow, "100%-" || (top + below + fh))
+      Status.set_pos(0, "100%-" || status_h)
+      Status.set_size("100%", status_h)
+   end
+
+   #
+   # Place the parts of the window again, after one of them was shown,
+   # hidden or changed its size.
+   #
+   method relayout()
+      if /is_open then return layout()
+      resize()
+      invalidate()
+   end
+
+   method resize()
+      layout()
+      self.Dialog.resize()
    end
 
    method setup()
+      local sch
+      sch := ide_scheme()
       self.min_width := 645
       self.min_height := 485
+      # the colours of the scheme are drawn as they are written
       self.set_attribs("size="||width||","||height, "pos="||win_position,
-                       "label=Unicon IDE", "font=mono,16", "resize=on")
+                       "label=Unicon IDE", "font=" || chrome_font,
+                       "resize=on", "gamma=1.0",
+                       "bg=" || sch.chrome, "fg=" || sch.text)
 
-      DevTabSet := TabSet()
-      DevTabSet.set_pos("0", "100%-110")
-      DevTabSet.set_size("100%", "110")
+      DevTabSet := IdeTabSet()
+      DevTabSet.set_rimmed()
+      tab_problems := TabItem()
+      tab_problems.set_label("Problems")
+      ProblemBox := PlaceList()
+      place_list(ProblemBox, tab_problems)
       tab_item_1 := TabItem()
-      tab_item_1.set_label("Messages: (Single File Mode)")
-      MsgBox := EditableTextList()
-      MsgBox.set_pos("2", "2")
-      MsgBox.set_size("100%-4", "100%-4")
-      MsgBox.set_draw_border()
-      MsgBox.set_attribs("font="||fontname)
+      tab_item_1.set_label("Output")
+      MsgBox := BuildText()
+      MsgBox.set_pos(0, 0)
+      MsgBox.set_size("100%", "100%")
+      MsgBox.set_attribs("font="||fontname, "bg=" || sch.bg, "fg=" || sch.text)
       MsgBox.set_contents([""])
       tab_item_1.add(MsgBox)
 
-      PtyBox := ShellETL()
-      PtyBox.set_pos("2", "2")
-      PtyBox.set_size("100%-4", "100%-4")
-      PtyBox.set_draw_border()
-      PtyBox.set_attribs("font="||fontname)
-      PtyBox.set_contents([""])
+      PtyBox := RunConsole()
+      PtyBox.set_pos(0, 0)
+      PtyBox.set_size("100%", "100%")
       tab_item_4 := TabItem()
-      tab_item_4.set_label("Debug Messages: (Single File Mode)")
+      tab_item_4.set_label("Console")
       tab_item_4.add(PtyBox)
 
+      TryBox := TryPane()
+      TryBox.set_pos(0, 0)
+      TryBox.set_size("100%", "100%")
+      try_tab := TabItem()
+      try_tab.set_label("Try")
+      try_tab.add(TryBox)
+
+      DebugBox := DebugPane()
+      DebugBox.set_pos(0, 0)
+      DebugBox.set_size("100%", "100%")
+      DebugBox.console.connect(ide.debug, "on_typed", ACTION_EVENT)
+      debug_tab := TabItem()
+      debug_tab.set_label("Debug")
+      debug_tab.add(DebugBox)
+      ide.debug.show_watches()
+
       EditBox := BuffEditableTextList()
-      EditBox.set_pos("2", "2")
-      EditBox.set_size("100%-4", "100%-4")
-      EditBox.set_draw_border()
-      EditBox.set_attribs("bg="||ui_Preferences.val_background_color,
-                          "font="||fontname)
+      EditBox.set_pos(0, 0)
+      EditBox.set_size("100%", "100%")
+      EditBox.set_attribs("font="||fontname, "bg=" || ide_scheme().bg)
       EditBox.set_contents([""])
 
+      tab_results := TabItem()
+      tab_results.set_label("Results")
+      ResultBox := ResultList()
+      ResultBox.set_empty("The uses of a name and what a search in files finds are shown here.")
+      place_list(ResultBox, tab_results)
+
+      DevTabSet.add(tab_problems)
       DevTabSet.add(tab_item_1)
-      DevTabSet.set_which_one(tab_item_1)
       DevTabSet.add(tab_item_4)
+      DevTabSet.add(try_tab)
+      DevTabSet.add(tab_results)
+      DevTabSet.add(debug_tab)
+      if ide.has_terminals() then ide.add_terminal("Terminal")
+      DevTabSet.set_which_one(tab_problems)
       DevTabSet.connect(self, "change", SELECTION_CHANGED_EVENT)
       self.add(DevTabSet)
 
       FileTabSet := BufferTabSet()
-      FileTabSet.set_pos("150", "9%")
-      FileTabSet.set_size("100%-150", "100%-160")
       tab_item_2 := BufferTabItem()
-      tab_item_2.set_label("scratch")
+      tab_item_2.set_label("Untitled")
+      tab_item_2.filename := "Untitled"
       tab_item_2.add(EditBox)
+      tab_item_2.keep_clean()
+      EditBox.connect(tab_item_2, "on_content_changed", CONTENT_CHANGED_EVENT)
+      ide.debug.attach(tab_item_2)
       FileTabSet.add(tab_item_2)
       FileTabSet.set_which_one(tab_item_2)
       self.add(FileTabSet)
 
-      ClassTabSet := BufferTabSet()
-      ClassTabSet.set_pos("0", "9%")
-      ClassTabSet.set_size("150", "100%-160")
-      tab_item_3 := TabItem()
-      tab_item_3.set_label("Class Browser")
-      FileBrowser := ClassBrowser()
-      FileBrowser.set_pos("2", "2")
-      FileBrowser.set_size("100%-4", "100%-4")
-      FileBrowser.set_draw_border()
-      FileBrowser.set_select_one()
-      tab_item_3.add(FileBrowser)
-      ClassTabSet.add(tab_item_3)
-      ClassTabSet.set_which_one(tab_item_3)
-      self.add(ClassTabSet)
+      OutlinePane := OutlinePanel()
+      FileBrowser := OutlinePane.tree
+      self.add(OutlinePane)
 
-      pnlToolbar := Panel()
-      pnlToolbar.set_pos("0", "4.5%")
-      pnlToolbar.set_size("100%", "4.5%")
-      pnlToolbar.set_attribs("resize=on", "font=mono,16")
+      Finder := FindBar()
+      self.add(Finder)
+
+      EditMenu := EditorMenu()
+      self.add(EditMenu)
+
+      TerminalMenu := TermMenu()
+      self.add(TerminalMenu)
+
+      pnlToolbar := IdeToolBar()
       self.add(pnlToolbar)
+
+      Status := StatusBar()
+      # the items that are always there come first
+      every Status.set_item("pos" | "indent" | "eol", "")
+      Status.connect(ide, "on_status", ACTION_EVENT)
+      self.add(Status)
       self.connect(self, "on_close", CLOSE_BUTTON_EVENT)
    end
 
-initially(initfile)
+   #
+   # Put list b in tab t of the bottom pane.
+   #
+   method place_list(b, t)
+      local sch
+      sch := ide_scheme()
+      b.set_pos(0, 0)
+      b.set_size("100%", "100%")
+      b.set_attribs("bg=" || sch.bg, "fg=" || sch.fg)
+      t.add(b)
+   end
+
+initially(files)
    self.Dialog.initially()
 
    # contains the main ide functions
-   ide := IDE(FileTabSet, ClassTabSet, FileBrowser)
+   ide := IDE()
    uidlog := self
-   menubar := Mainbar(UProject())
-   startfile := initfile
+   menubar := Mainbar()
+   startfiles := \files | []
+   panes := [&null, &null]
+   terminals := []
+   edges := [pane_edge(1, "sb h double arrow"), pane_edge(2, "sb v double arrow")]
    gui::dispatcher := ptyDispatcher()
    return self
 end
 
-# outside of package UniconPackage, an IDE warning should be in the messagebox
-procedure ui_Warning(s, lineno, filenam)
-   local msg := ""
-   if \filenam then msg := msg || filenam || ":"
-   if \lineno then msg := msg || lineno || ":"
-   msg ||:= ": " || s
-   uidlog.MsgBox.set_contents([msg])
-end
-
-procedure ui_Progend(x)
-    fail
-end
-
 procedure ui_trapint(x)
-   uidlog.ide_handle_exit()
+   uidlog.menubar.on_exit()
 end
 
 procedure main(argv)
-   local d := argv[1]
-   UIDE_VERS := "0.95"
+   local d
+   UIDE_VERS := "1.0"
    if not match("graphics", &features) then stop("Graphics not enabled")
    #
    # Theme comes from package gui (flat by default) or UGUI_THEME.
    # Do not call SetGuiTheme("flat") here; that would block the env var.
    #
-   reinitialize()
    trap("SIGINT", ui_trapint)
-   Progend := ui_Progend
-   warning := ui_Warning
 
    if &features=="MS Windows NT" then {
       PATHSEP := "\\"
@@ -477,95 +711,7 @@ procedure main(argv)
    # the native file dialogs exist only with MS Windows graphics, not SDL
    if &features == "MS Windows" then win_dialogs := 1
 
-   d := UIDE(d)
+   d := UIDE(argv)
    d.show_modal()
 end
 
-### Ivib-v2 layout ##
-#class|Canvas|17|Name Table|table|integer|0|11|string|editable_text_lis
-#t|integer|2|string|icon|integer|1|string|menu|integer|2|string|menu_ba
-#r|integer|1|string|menu_separator|integer|1|string|panel|integer|1|str
-#ing|tab_item|integer|4|string|tab_set|integer|3|string|text_list|integ
-#er|2|string|text_menu_item|integer|18|string|tree|integer|1|SuperClass
-# Name|string|Dialog|Import Name|string|gui|Button Groups|class|ButtonG
-#roupSet|2|Parent Canvas|1|Boxes|list|0|Checkbox Groups|class|CheckBoxG
-#roupSet|2|Parent Canvas|1|Boxes|list|0|Gen Indent|integer|3|Gen Main|i
-#nteger|1|Gen Component Setup|integer|1|Gen Init Dialog|integer|1|Gen I
-#nitially|integer|1|Dialog Struct|class|CDialog|4|Min Width|null|Min He
-#ight|null|Ticker Rate|null|Attribs|list|4|string|bg=pale gray|string|l
-#abel=Unicon IDE|string|font=mono,16|string|resize=on|Name|string|UIDE|
-#Width|integer|750|Height|integer|560|Items|list|4|class|CanvasTabSet|2
-#7|Parent Canvas|1|Name|string|DevTabSet|Class Name|string|TabSet|Impor
-#t Name|string|gui|X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W Defaul
-#t|null|H Default|null|X Spec|string|0|Y Spec|string|100%-110|W Spec|st
-#ring|100%|H Spec|string|110|X Align|string|l|Y Align|string|t|Is shade
-#d|null|Is Button Subclass|null|Draw Border|null|Attribs|list|0|Tooltip
-#|null|Accel|null|Event Handlers|list|0|Class Variable|integer|1|Parent
-# Component|1|Children|list|1|class|CanvasTabItem|28|Parent Canvas|1|Na
-#me|string|tab_item_1|Class Name|string|TabItem|Import Name|string|gui|
-#X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W Default|null|H Default|n
-#ull|X Spec|integer|0|Y Spec|integer|0|W Spec|string|100%|H Spec|string
-#|100%|X Align|string|l|Y Align|string|t|Is shaded|null|Is Button Subcl
-#ass|null|Draw Border|null|Attribs|list|0|Tooltip|null|Accel|null|Event
-# Handlers|null|Class Variable|integer|1|Parent Component|10|Label|stri
-#ng|Messages: (Single File Mode)|Parent TabSet|10|Children|list|1|class
-#|CanvasEditableTextList|26|Parent Canvas|1|Name|string|MsgBox|Class Na
-#me|string|EditableTextList|Import Name|string|gui|X Fix|null|Y Fix|nul
-#l|W Fix|null|H Fix|null|W Default|null|H Default|null|X Spec|string|2|
-#Y Spec|string|2|W Spec|string|100%-4|H Spec|string|100%-4|X Align|stri
-#ng|l|Y Align|string|t|Is shaded|null|Is Button Subclass|null|Draw Bord
-#er|integer|1|Attribs|list|1|string|bg=white|Tooltip|null|Accel|null|Ev
-#ent Handlers|list|0|Class Variable|integer|1|Parent Component|14|Conte
-#nts|list|1|string||Which One|14|class|CanvasTabSet|27|Parent Canvas|1|
-#Name|string|FileTabSet|Class Name|string|BufferTabSet|Import Name|stri
-#ng|gui|X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W Default|null|H De
-#fault|null|X Spec|string|150|Y Spec|string|9%|W Spec|string|100%-150|H
-# Spec|string|100%-160|X Align|string|l|Y Align|string|t|Is shaded|null
-#|Is Button Subclass|null|Draw Border|null|Attribs|list|0|Tooltip|null|
-#Accel|null|Event Handlers|list|0|Class Variable|integer|1|Parent Compo
-#nent|1|Children|list|1|class|CanvasTabItem|28|Parent Canvas|1|Name|str
-#ing|tab_item_2|Class Name|string|TabItem|Import Name|string|gui|X Fix|
-#null|Y Fix|null|W Fix|null|H Fix|null|W Default|null|H Default|null|X 
-#Spec|integer|0|Y Spec|integer|0|W Spec|string|100%|H Spec|string|100%|
-#X Align|string|l|Y Align|string|t|Is shaded|null|Is Button Subclass|nu
-#ll|Draw Border|null|Attribs|list|0|Tooltip|null|Accel|null|Event Handl
-#ers|null|Class Variable|integer|1|Parent Component|21|Label|string|scr
-#atch|Parent TabSet|21|Children|list|1|class|CanvasEditableTextList|26|
-#Parent Canvas|1|Name|string|EditBox|Class Name|string|BuffEditableText
-#List|Import Name|string|gui|X Fix|null|Y Fix|null|W Fix|null|H Fix|nul
-#l|W Default|null|H Default|null|X Spec|string|2|Y Spec|string|2|W Spec
-#|string|100%-4|H Spec|string|100%-4|X Align|string|l|Y Align|string|t|
-#Is shaded|null|Is Button Subclass|null|Draw Border|integer|1|Attribs|l
-#ist|1|string|bg=white|Tooltip|null|Accel|null|Event Handlers|list|0|Cl
-#ass Variable|integer|1|Parent Component|25|Contents|list|1|string||Whi
-#ch One|25|class|CanvasTabSet|27|Parent Canvas|1|Name|string|ClassTabSe
-#t|Class Name|string|BufferTabSet|Import Name|string|gui|X Fix|null|Y F
-#ix|null|W Fix|null|H Fix|null|W Default|null|H Default|null|X Spec|str
-#ing|0|Y Spec|string|9%|W Spec|string|150|H Spec|string|100%-160|X Alig
-#n|string|l|Y Align|string|t|Is shaded|null|Is Button Subclass|null|Dra
-#w Border|null|Attribs|list|0|Tooltip|null|Accel|null|Event Handlers|li
-#st|0|Class Variable|integer|1|Parent Component|1|Children|list|1|class
-#|CanvasTabItem|28|Parent Canvas|1|Name|string|tab_item_3|Class Name|st
-#ring|TabItem|Import Name|string|gui|X Fix|null|Y Fix|null|W Fix|null|H
-# Fix|null|W Default|null|H Default|null|X Spec|integer|0|Y Spec|intege
-#r|0|W Spec|string|100%|H Spec|string|100%|X Align|string|l|Y Align|str
-#ing|t|Is shaded|null|Is Button Subclass|null|Draw Border|null|Attribs|
-#list|0|Tooltip|null|Accel|null|Event Handlers|null|Class Variable|inte
-#ger|1|Parent Component|32|Label|string|Class Browser|Parent TabSet|32|
-#Children|list|1|class|CanvasTree|29|Parent Canvas|1|Name|string|FileBr
-#owser|Class Name|string|ClassBrowser|Import Name|string|gui|X Fix|null
-#|Y Fix|null|W Fix|null|H Fix|null|W Default|null|H Default|null|X Spec
-#|string|2|Y Spec|string|2|W Spec|string|100%-4|H Spec|string|100%-4|X 
-#Align|string|l|Y Align|string|t|Is shaded|null|Is Button Subclass|null
-#|Draw Border|integer|1|Attribs|list|1|string|bg=white|Tooltip|null|Acc
-#el|null|Event Handlers|list|0|Class Variable|integer|1|Parent Componen
-#t|36|Select One|integer|1|Select Many|null|Show Root Handles|integer|1
-#|Show Root|integer|1|Which One|36|class|CanvasPanel|26|Parent Canvas|1
-#|Name|string|pnlToolbar|Class Name|string|Panel|Import Name|string|gui
-#|X Fix|null|Y Fix|null|W Fix|null|H Fix|null|W Default|null|H Default|
-#null|X Spec|string|0|Y Spec|string|4.5%|W Spec|string|100%|H Spec|stri
-#ng|4.5%|X Align|string|l|Y Align|string|t|Is shaded|null|Is Button Sub
-#class|null|Draw Border|null|Attribs|list|0|Tooltip|null|Accel|null|Eve
-#nt Handlers|list|0|Class Variable|integer|1|Parent Component|1|Childre
-#n|list|0|Initial Focus|null|Event Handlers|list|1|list|2|string|CLOSE_
-#BUTTON_EVENT|string|on_close|

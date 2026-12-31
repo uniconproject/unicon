@@ -1,0 +1,68 @@
+plain "at" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 18-20 "at" 24-26 "at" 35-37 "at"
+plain "AT" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())":
+plain "AT" i in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 18-20 "at" 24-26 "at" 35-37 "at"
+plain "a." in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())":
+plain "" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": bad pattern
+plain "aa" in "aaaaa": 1-3 "aa" 3-5 "aa"
+re "a.ea" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 43-47 "area" 51-55 "area"
+re "at\\.[xy]" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 24-28 "at.x" 35-39 "at.y"
+re "[a-z]+\\(" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 4-10 "write(" 51-56 "area("
+re "\"[^\"]*\"" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 16-22 "\" at \"" 30-33 "\",\"" 41-49 "\" area \""
+re "^ *write" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 1-9 "   write"
+re "\\)$" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 57-58 ")"
+re "\\)+$" in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 56-58 "))"
+re "(at|area)s?" in "at areas": 1-3 "at" 4-9 "areas"
+re "ar?e*a" in "aa area areea ara": 1-3 "aa" 4-8 "area" 9-14 "areea" 15-18 "ara"
+re "(ab)+c|x" in "ababc abc c x": 1-6 "ababc" 7-10 "abc" 13-14 "x"
+re "A(R|T)" i in "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())": 18-20 "at" 24-26 "at" 35-37 "at" 43-45 "ar" 51-53 "ar"
+re "[A-C]+" i in "abcd ABCD": 1-4 "abc" 6-9 "ABC"
+re "[^a-c ]+" in "abcd ABCD": 4-5 "d" 6-10 "ABCD"
+re "[]x]+" in "a]x]b": 2-5 "]x]"
+re "[a-]+" in "a-b-": 1-3 "a-" 4-5 "-"
+re "\\d+\\s\\w+" in "12 ab_3; 7 x": 1-8 "12 ab_3" 10-13 "7 x"
+re "\\t" in "a\tb": 2-3 "\t"
+re "x*" in "axxb": 2-4 "xx"
+re "^" in "abc":
+re "a|" in "banana": 2-3 "a" 4-5 "a" 6-7 "a"
+re ".*" in "all of it": 1-10 "all of it"
+re "(a*)*b" in "aaab": 1-5 "aaab"
+re "o" in "the quick brown fox": 13-14 "o" 18-19 "o"
+re "[" in "the quick brown fox": bad pattern
+re "[a" in "the quick brown fox": bad pattern
+re "(" in "the quick brown fox": bad pattern
+re "(a" in "the quick brown fox": bad pattern
+re "a)" in "the quick brown fox": bad pattern
+re "*a" in "the quick brown fox": bad pattern
+re "a\\" in "the quick brown fox": bad pattern
+re "[b-" in "the quick brown fox": bad pattern
+re "(a|[b-" in "the quick brown fox": bad pattern
+re "+" in "the quick brown fox": bad pattern
+re "a|ab" in "abab": 1-2 "a" 3-4 "a"
+re "(a|ab)c" in "abc": 1-4 "abc"
+re "(a|ab)(c|bcd)*d?" in "abcd": 1-5 "abcd"
+re "(a?)+b" in "aab b": 1-4 "aab" 5-6 "b"
+re "(|a)b" in "ab b": 1-3 "ab" 4-5 "b"
+re "(a*b*)*c" in "abbabc": 1-7 "abbabc"
+re "^." in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9"
+re "^.t" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-4 "\xc3\xa9t"
+re "t." in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 3-6 "t\xc3\xa9"
+re "." in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9" 3-4 "t" 4-6 "\xc3\xa9" 6-7 " " 7-9 "\xd8\xb3" 9-11 "\xd9\x84" 11-13 "\xd8\xa7" 13-15 "\xd9\x85" 15-16 " " 16-20 "\xf0\x9f\x98\x80" 20-21 "!"
+re "..$" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 16-21 "\xf0\x9f\x98\x80!"
+re "\xc3\xa9+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9" 4-6 "\xc3\xa9"
+re "[\xc3\xa9t]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-6 "\xc3\xa9t\xc3\xa9"
+re "[^t ]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9" 4-6 "\xc3\xa9" 7-15 "\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85" 16-21 "\xf0\x9f\x98\x80!"
+re "[^\xc3\xa9 ]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 3-4 "t" 7-15 "\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85" 16-21 "\xf0\x9f\x98\x80!"
+re "[\xd8\xa7-\xd9\x8a]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 7-15 "\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85"
+re "[a-\xc3\xbf]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-6 "\xc3\xa9t\xc3\xa9"
+re "[^\xd8\xa7-\xd9\x8a]+" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-7 "\xc3\xa9t\xc3\xa9 " 15-21 " \xf0\x9f\x98\x80!"
+re "\xc3\xa9|\xf0\x9f\x98\x80" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9" 4-6 "\xc3\xa9" 16-20 "\xf0\x9f\x98\x80"
+re "\\\xd8\xb3." in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 7-11 "\xd8\xb3\xd9\x84"
+re "[\xe9]" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!":
+re "[\xc3\xa9-a]" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": bad pattern
+re "[\\d-t]" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 3-4 "t"
+re "[\\d-\xc3\xa9]" in "\xc3\xa9t\xc3\xa9 \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80!": 1-3 "\xc3\xa9" 4-6 "\xc3\xa9"
+re "." in "a\xe9 \xc3": 1-2 "a" 2-3 "\xe9" 3-4 " " 4-5 "\xc3"
+re "[^a]" in "a\xe9\xc3\xa9": 2-3 "\xe9" 3-5 "\xc3\xa9"
+re "(-+)+x" in "# ----------------------------------------------------------------------":
+re "((a|b)*c?)*d" in "abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc":
+re "(.*)*(.*)*,$" in "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ;":

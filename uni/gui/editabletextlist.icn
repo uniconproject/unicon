@@ -279,15 +279,12 @@ class EditableTextList : LineBasedScrollArea(
    end
 
    method get_pasteable_clipboard()
-      local x, t, s, c
+      local x, t, s
       x := get_clipboard().get_content()
       t := string(x) | fail
       # Apply the filter to the string to paste
       s := ""
-      every c := !t do {
-         if member(printable, c) then
-            s ||:= c
-      }
+      t ? while tab(upto(printable)) do s ||:= tab(many(printable))
       if *s = 0 then fail
       return s
    end
@@ -749,16 +746,23 @@ class EditableTextList : LineBasedScrollArea(
    end
 
    method get_region()
-      local r
+      local r, i
 
+      # a line at a time at the end of r, which then grows in place
       r := ""
       if self.mark_y < self.cursor_y then {
          r := self.contents[self.mark_y][self.mark_x:0] || "\n"
-         every r ||:= self.contents[self.mark_y + 1 to self.cursor_y - 1] || "\n"
+         every i := self.mark_y + 1 to self.cursor_y - 1 do {
+            r ||:= self.contents[i]
+            r ||:= "\n"
+            }
          r ||:= self.contents[self.cursor_y][1:self.cursor_x]
       } else if self.mark_y > self.cursor_y then {
          r := self.contents[self.cursor_y][self.cursor_x:0] || "\n"
-         every r ||:= self.contents[self.cursor_y + 1 to self.mark_y - 1] || "\n"
+         every i := self.cursor_y + 1 to self.mark_y - 1 do {
+            r ||:= self.contents[i]
+            r ||:= "\n"
+            }
          r ||:= self.contents[self.mark_y][1:self.mark_x]
       } else {
          # mark_y = cursor_y

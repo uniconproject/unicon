@@ -1,0 +1,346 @@
+#
+# client.icn: the LSP client class of the library (package lsp): its
+# helpers, how it cuts messages out of what it reads, and a session with
+# ulsp that has large messages, a server that dies, and a restart.
+#
+import lsp
+import json
+
+global dir          # where the documents of the test are said to be
+global got          # label -> what a callback was called with
+
+# a client that cannot make its writes return when the pipe is full, as
+# on a system without fcntl()
+class BlockingClient : LspClient()
+   method unblock(f)
+      fail
+   end
+   initially(cmd, errfile)
+      self.LspClient.initially(cmd, errfile)
+end
+
+class Receiver(count)
+   method on_hover(result, error, context)
+      # the first line of the text
+      got[context] := ((\result)["contents"]["value"] ? tab(upto('\n') | 0)) | "none"
+   end
+   method on_diagnostics(params)
+      local d
+      count +:= 1
+      every d := !params["diagnostics"] do
+         got["diagnostic"] := "line " || d["range"]["start"]["line"] || ": " || d["message"]
+   end
+   initially
+      count := 0
+end
+
+procedure on_answer(result, error, context)
+   got[context] := if \error then "error " || error["code"] else \result | "null"
+end
+
+# the ids of the requests of c without an answer
+procedure waiting(c)
+   local L := []
+   every put(L, c.waiting())
+   return tojson(sort(L))
+end
+
+procedure uri(name)
+   return path_to_uri(dir || "/" || name)
+end
+
+procedure at(name, line, character)
+   return table("textDocument", table("uri", uri(name)),
+                "position", table("line", line, "character", character))
+end
+
+procedure now()
+   local t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+#
+# Let the client work until every label of labels has its answer, the
+# client is in state, or two minutes have passed.
+#
+procedure run(c, labels, state)
+   local t
+   t := now()
+   while now() - t < 120000 do {
+      if c.state == \state then return
+      if /state & not (/got[!labels]) then return
+      select(c.input(), 20)
+      c.process() | break
+      }
+   if c.state == \state then return
+   write("gave up waiting for ", \state | "answers", " in state ", c.state)
+end
+
+procedure helpers()
+   local s, i, u, t, k
+   write("--- helpers")
+   every s := "/home/me/a b/x#1.icn" | "C:\\src\\prog.icn" | "/tmp/\xd8\xb3.icn" do {
+      u := path_to_uri(s)
+      write(image(bytes(s)), " -> ", u, " -> ", image(uri_to_path(u)))
+      }
+   write(image(uri_to_path("file:///a%2zb%41")))
+   # ASCII; a tab; Arabic letters (2 bytes each, 1 unit); an emoji (4
+   # bytes, 2 units)
+   every s := "abc := 1" | "\tx" | "s := \"\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85\" || t" |
+              "e := \"\xf0\x9f\x98\x80\"; t" do {
+      s := bytes(s)
+      # where there are Unicode strings, their indexes count characters
+      t := (proc("unicode", 1))(s) | s
+      k := 0
+      writes(*s, " bytes:")
+      every i := 1 to *s + 1 do
+         # the bytes that start a character, and the end of the line
+         if (u := utf16_col(s, i)) < utf16_col(s, i + 1) | i > *s then {
+            writes(" ", i, "=", u)
+            utf16_index(s, u) = i | writes("(index ", utf16_index(s, u), ")")
+            k +:= 1
+            if *t < *s then
+               (utf16_col(t, k) = u & utf16_index(t, u) = k) | writes("(character ", k, ")")
+            }
+      write(" past: ", utf16_index(s, utf16_col(s, *s + 1) + 2), ", not an index: ",
+            image(utf16_col(s, *s + 2)) | "fails")
+      }
+   # the second unit of the emoji is no place: the next one is
+   write("in a pair: ", utf16_index(bytes("\xf0\x9f\x98\x80t"), 1))
+end
+
+#
+# The methods of the messages in s, which a client wrote.
+#
+procedure methods(s)
+   local r, n
+   r := ""
+   s ? while ="Content-Length: " do {
+      n := integer(tab(many(&digits)))
+      ="\r\n\r\n"
+      r ||:= " " || jtous(move(n))["method"]
+      }
+   return r
+end
+
+# a message as a server writes it
+procedure wire(t, header)
+   local body := tojson(t)
+   return (\header | "Content-Length: ") || *body || "\r\n\r\n" || body
+end
+
+procedure note(params)
+   put(got["notes"], params["n"])
+end
+
+#
+# The client reads from one pipe and writes to another; the test is the
+# server at their other ends.
+#
+procedure framing()
+   local a, b, c, s, big, i, sent
+   write("--- framing")
+   a := pipe()
+   b := pipe()
+   c := LspClient()
+   c.attach(a[1], b[2])
+   c.listen("note", , note)
+   got := table()
+   got["notes"] := []
+   # what the client sent first
+   select(b[1], 5000)
+   s := ready(b[1])
+   s ? {
+      ="Content-Length: " & i := integer(tab(many(&digits))) & ="\r\n\r\n"
+      write("initialize: ", if *tab(0) = i then jtous(s[-i:0])["method"] else "bad length")
+      }
+   write("state ", c.state, ", ", c.process(), " messages")
+   # a request made now waits for the server's answer to initialize
+   c.request("early", , , on_answer, "early")
+   write("held back: ", if c.unsent() > 0 & *select(b[1], 0) = 0 then "yes" else "no")
+   # the answer, a few bytes at a time
+   s := wire(table("jsonrpc", "2.0", "id", 1, "result", table("capabilities", table("x", 1))))
+   every i := 1 to *s by 7 do {
+      writes(a[2], s[i:min(i + 7, *s + 1)])
+      flush(a[2])
+      c.process()
+      }
+   write("state ", c.state, ", capabilities ", tojson(c.capabilities))
+   select(b[1], 5000)
+   s := ready(b[1])
+   write("then sent:", methods(s))
+   # several messages in one read; a header in lower case with a second
+   # line; a header without a length, which is skipped; a null result
+   writes(a[2], wire(table("jsonrpc", "2.0", "method", "note", "params", table("n", 1))),
+          wire(table("jsonrpc", "2.0", "method", "note", "params", table("n", 2)),
+               "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length:"),
+          "X-Junk: 1\r\n\r\n",
+          wire(table("jsonrpc", "2.0", "id", 2, "result", &null)),
+          wire(table("jsonrpc", "2.0", "method", "note", "params", table("n", 3)))[1:31])
+   flush(a[2])
+   write(c.process(), " messages, notes ", tojson(got["notes"]), ", early ", image(got["early"]),
+         ", waiting ", waiting(c))
+   # a request from the server is refused
+   writes(a[2], wire(table("jsonrpc", "2.0", "method", "note", "params", table("n", 3)))[31:0],
+          wire(table("jsonrpc", "2.0", "id", 77, "method", "workspace/configuration")))
+   flush(a[2])
+   c.process()
+   select(b[1], 5000)
+   s := ready(b[1])
+   write("notes ", tojson(got["notes"]), ", refused with ", jtous(s[find("{", s):0])["error"]["code"])
+   # a message larger than a pipe holds, written as the pipe takes it
+   big := repl("0123456789", 30000)
+   s := wire(table("jsonrpc", "2.0", "method", "note", "params", table("n", big)))
+   fcntl(a[2], "F", "d")
+   sent := 0
+   got["notes"] := []
+   while sent < *s do {
+      sent +:= syswrite(a[2], s[sent + 1:0])
+      c.process()
+      }
+   write("large: ", *got["notes"], " note of ", *got["notes"][1], " bytes")
+   # the server closes its output
+   close(a[2])
+   c.process()
+   write("state ", c.state, ", input ", image(c.input()) | "none", ", request ",
+         image(c.request("late")) | "fails")
+   close(b[1])
+end
+
+#
+# A session with ulsp. With blocking, the client writes as on a system
+# where a write waits for room in the pipe.
+#
+procedure session(ulsp, blocking)
+   local c, r, text, uline, big, i, v, id
+   write("--- session", if \blocking then ", blocking writes" else "")
+   c := if \blocking then BlockingClient([ulsp, "--stdio", "--loglevel", "0"], "local/client.lsperr")
+        else LspClient([ulsp, "--stdio", "--loglevel", "0"], "local/client.lsperr")
+   r := Receiver()
+   got := table()
+   c.listen("textDocument/publishDiagnostics", r, "on_diagnostics")
+   c.start(path_to_uri(dir)) | stop("cannot start ", ulsp)
+   write("state ", c.state, ", start again ", if c.start() then "succeeds" else "fails")
+   # sent when the server is ready
+   # a line with Arabic letters and an emoji before the names
+   uline := "   write(\"\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xf0\x9f\x98\x80\", total, totl)"
+   text := "procedure main()\n   local total\n   total := 1\n" || uline || "\nend\n"
+   c.notify("textDocument/didOpen", table("textDocument",
+            table("uri", uri("a.icn"), "languageId", "unicon", "version", 1, "text", text)))
+   c.request("textDocument/hover", at("a.icn", 2, 4), r, "on_hover", "hover")
+   c.request("textDocument/definition", at("a.icn", 2, 4), , on_answer, "definition")
+   c.request("textDocument/hover", at("a.icn", 3, utf16_col(uline, find("total", uline))), r,
+             "on_hover", "hover after them")
+   c.request("textDocument/documentHighlight", at("a.icn", 2, 4), , on_answer, "highlight")
+   c.request("textDocument/completion", at("a.icn", 3, 9), , on_answer, "completion")
+   c.request("no/such/method", , , on_answer, "unknown")
+   id := c.request("textDocument/hover", at("a.icn", 3, 4), r, "on_hover", "forgotten")
+   c.forget(id)
+   run(c, ["hover", "hover after them", "definition", "highlight", "completion", "unknown", "diagnostic"])
+   write("state ", c.state, ", ready ", if c.is_ready() then "yes" else "no",
+         ", hover provider ", image(c.capabilities["hoverProvider"]))
+   write("hover: ", image(got["hover"]))
+   write("hover after Arabic and an emoji, character ", utf16_col(uline, find("total", uline)),
+         ": ", image(got["hover after them"]))
+   write("definition: line ", got["definition"]["range"]["start"]["line"], " of ",
+         uri_to_path(got["definition"]["uri"])[*dir + 2:0])
+   write("highlights: ", *got["highlight"])
+   write("completion: ", if got["completion"]["items"][1]["label"] then "has items" else "empty")
+   write("unknown method: ", got["unknown"])
+   write("diagnostic: ", got["diagnostic"])
+   write("forgotten: ", image(got["forgotten"]), ", waiting ", waiting(c))
+   #
+   # Changes of about a megabyte, each sent right after a request with a
+   # long answer: neither side may wait for the other to read.
+   #
+   big := text || "procedure last(a)\n   return a + 1\nend\n" ||
+          repl("# " || repl("comment ", 8) || "\n", 15000)
+   got := table()
+   every v := 2 to 4 do {
+      c.request("textDocument/completion", at("a.icn", 3, 9), , on_answer, "completion " || v)
+      c.notify("textDocument/didChange", table("textDocument", table("uri", uri("a.icn"), "version", v),
+               "contentChanges", [table("text", big || "# " || v || "\n")]))
+      }
+   c.request("textDocument/hover", at("a.icn", 5, 12), r, "on_hover", "hover")
+   write("document of ", *big / 1000, " KB, unsent ", if c.unsent() > 0 then "some" else "nothing")
+   run(c, ["completion 2", "completion 3", "completion 4", "hover"])
+   # the diagnostics of the change may come before the last answer or after it
+   delete(got, "diagnostic")
+   write("answers: ", *got, ", hover: ", image(got["hover"]), ", unsent ", c.unsent())
+$ifdef _UNIX
+   # the server dies
+   got := table()
+   id := c.pid
+   kill(id, "SIGKILL")
+   c.request("textDocument/hover", at("a.icn", 2, 4), r, "on_hover", "hover")
+   c.notify("textDocument/didChange", table("textDocument", table("uri", uri("a.icn"), "version", 5),
+            "contentChanges", [table("text", big)]))
+   run(c, , "dead")
+   every 1 to 100 do
+      if find("SIGKILL", \c.exit_status) then break
+      else {
+         delay(20)
+         c.process()
+         }
+   write("killed: state ", c.state, ", ", c.exit_status[find("terminated", c.exit_status):0],
+         ", hover ", image(got["hover"]), ", notify ", image(c.notify("x")) | "fails")
+   # and is started again
+   write("restart ", if c.restart() then "succeeds" else "fails", ", state ", c.state)
+   c.notify("textDocument/didOpen", table("textDocument",
+            table("uri", uri("a.icn"), "languageId", "unicon", "version", 1, "text", text)))
+   c.request("textDocument/hover", at("a.icn", 2, 4), r, "on_hover", "hover")
+   run(c, ["hover"])
+   write("state ", c.state, ", hover: ", image(got["hover"]))
+   id := c.pid
+   c.stop(10000)
+   write("stopped: state ", c.state, ", ", c.exit_status[find("exited", c.exit_status):0],
+         ", process ", if kill(id, 0) then "still there" else "gone")
+$else
+   c.stop()
+   write("stopped: state ", c.state)
+$endif
+end
+
+procedure failures()
+   local c
+   write("--- failures")
+   c := LspClient(["./no-such-server", "--stdio"])
+   write("no such program: start ", if c.start() then "succeeds" else "fails", ", state ", c.state,
+         ", process ", image(c.process()) | "fails")
+   c := LspClient(["no-such-server-on-the-path"])
+   write("none on the path: start ", if c.start() then "succeeds" else "fails", ", state ", c.state)
+$ifdef _UNIX
+   # a program that is no server and ends at once
+   c := LspClient(["sh", "-c", "exit 3"])
+   c.start()
+   run(c, , "dead")
+   every 1 to 100 do
+      if \c.exit_status then break
+      else {
+         delay(20)
+         c.process()
+         }
+   write("not a server: state ", c.state, ", ", c.exit_status[find("exited", c.exit_status):0])
+   c.stop()
+   # one that neither answers nor ends is killed by stop()
+   c := LspClient(["sh", "-c", "exec sleep 600"])
+   c.start()
+   c.process()
+   write("silent: state ", c.state, ", unsent ", c.unsent())
+   c.stop(100)
+   write("stopped: state ", c.state, ", ", c.exit_status[find(" ", c.exit_status) + 1:0])
+$endif
+end
+
+procedure main()
+   local ulsp
+   dir := map(chdir(), "\\", "/") || "/local"
+   ulsp := map(getenv("ULSP") | "../../bin/ulsp", "\\", "/")
+   helpers()
+$ifdef _UNIX
+   framing()
+$endif
+   session(ulsp)
+   session(ulsp, 1)
+   failures()
+end

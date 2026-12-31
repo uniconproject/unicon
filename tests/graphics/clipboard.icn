@@ -1,0 +1,42 @@
+#
+# The attributes clipboard and selection, set and read by one program.
+#
+global w
+
+procedure main()
+   local text, big, e, u
+   w := open("clipboard", "g", "size=100,50") | stop("no window")
+   # Arabic, and two lines
+   text := "x \xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 h\xc3\xa9\nline 2\n"
+   check("set", WAttrib(w, "clipboard=" || text) == text | &null)
+   check("get", WAttrib(w, "clipboard") == text | &null)
+   # a longer text than the buffers of the run-time system
+   big := repl("0123456789 \xc3\xa9\n", 200000)
+   check("long", WAttrib(w, "clipboard=" || big) == big | &null)
+   # the selection is Latin-1 text and goes to the clipboard, too; the
+   # letters of MS Windows depend on the system's code page
+   if &features == "MS Windows" then e := u := "e"
+   else {
+      e := "\xe9"
+      u := "\xc3\xa9"
+      }
+   check("selection", WAttrib(w, "selection=caf" || e) == "caf" || e | &null)
+   check("from the selection", WAttrib(w, "clipboard") == "caf" || u | &null)
+   # two letters whose bytes are those of one in UTF-8
+   if &features == "MS Windows" then check("each byte a letter", 1)
+   else {
+      WAttrib(w, "selection=\xc3\xa9")
+      check("each byte a letter", WAttrib(w, "clipboard") == "\xc3\x83\xc2\xa9" | &null)
+      WAttrib(w, "selection=caf" || e)
+      }
+   WAttrib(w, "clipboard=caf" || u || " 2")
+   # the primary selection of X stays as it was
+   check("to the selection", WAttrib(w, "selection") ==
+         "caf" || e || (if &features == "X Windows" then "" else " 2") | &null)
+   close(w)
+end
+
+procedure check(what, ok)
+   write(what, ": ", if \ok then "ok" else "wrong")
+   return
+end

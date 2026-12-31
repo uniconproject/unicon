@@ -717,25 +717,38 @@ end
 
 #if NT
 #define HAVE_FLOCK 1
+#define LOCK_SH 1
+#define LOCK_EX 2
+#define LOCK_NB 4
+#define LOCK_UN 8
+/*
+ * flock() for MS Windows.  Its locks keep others from reading and writing
+ * the bytes that are locked, so the one byte locked is far beyond the end
+ * of any file: the lock is advisory, and an empty file can be locked.
+ */
 int flock(int fd, int operation)
 {
-   long flength;
-   if ((flength = _filelength(fd)) < 0) {
-      return -1;
-      }
+   OVERLAPPED at;
+   HANDLE h;
+   int flags = 0;
 
-   if (_locking(fd, operation, flength) != 0) {
+   h = (HANDLE)_get_osfhandle(fd);
+   memset(&at, 0, sizeof(at));
+   at.OffsetHigh = 0x7FFFFFFF;
+   /* A new lock takes the place of the one that the file has. */
+   UnlockFileEx(h, 0, 1, 0, &at);
+   if (operation & LOCK_UN)
+      return 0;
+   if (operation & LOCK_EX)
+      flags |= LOCKFILE_EXCLUSIVE_LOCK;
+   if (operation & LOCK_NB)
+      flags |= LOCKFILE_FAIL_IMMEDIATELY;
+   if (!LockFileEx(h, flags, 0, 1, 0, &at)) {
+      errno = EACCES;
       return -1;
       }
    return 0;
 }
-#define LOCK_EX LK_LOCK
-#define LOCK_NB LK_NBLCK
-#if defined(OLD_NTGCC) && (__GNUC__ < 3)
-#define LOCK_UN LK_UNLOCK
-#else                                   /* NTGCC < 3 */
-#define LOCK_UN LK_UNLCK
-#endif                                  /* NTGCC < 3 */
 #endif                                  /* NT */
 
 "flock() - apply or remove a lock on a file."
@@ -770,11 +783,7 @@ function{0} flock(f, cmd)
       while (c[i])
          switch (c[i++]) {
          case 'x': option |= LOCK_EX; break;
-#if NT
-         case 's': fail;
-#else
          case 's': option |= LOCK_SH; break;
-#endif
          case 'b': option |= LOCK_NB; break;
          case 'u': option |= LOCK_UN; break;
          default: runerr(1044, cmd);

@@ -1,0 +1,146 @@
+#
+# process.icn - the IDE runs a program without waiting for it: takes
+# what it writes, gives it input, stops it with those it has started,
+# and tells how it has ended
+#
+
+link childproc
+
+class Listener(text, ended)
+   method on_output(p, s)
+      text ||:= s
+   end
+
+   method on_end(p)
+      ended := 1
+   end
+
+initially
+   text := ""
+end
+
+#
+# The temporary files that an IDE has left are removed when they are old.
+#
+procedure sweep()
+   local L, dir, s, old, k
+   dir := "local/sweep/"
+   mkdir(dir)
+   mkdir(dir || "uitry99999912345678")
+   L := ["uitry99999912345678/try.icn", "uitry99999912345678"]
+   # the last three are not the IDE's
+   every put(L, "ui99999912345678.tmp" | "ulsp99999912345678.log" | "ui123.tmp" |
+                "ui99999912345678.txt" | "my99999912345678.tmp")
+   every s := !L do close(open(dir || ("uitry99999912345678" ~== s), "w"))
+   every k := "new" | "old" do {
+      old := &now - (if k == "old" then 30 * 24 * 3600 else 60)
+      every utime(dir || !L, old, old)
+      sweep_temporary("local/sweep")
+      write(k, " temporary files:")
+      every s := !L do write("   ", s, if stat(dir || s) then " stays" else " goes")
+      }
+   every remove(dir || !L)
+   rmdir(dir)
+end
+
+#
+# Start the program of list argv and look after it until it has ended,
+# or for 20 seconds.  act is done once: "type" gives it input and
+# "stop" stops it, and "size" gives its terminal another size, after some output;
+# "none" leaves out its output.
+#
+procedure run(what, argv, how, act, dir)
+   local p, l, start, s
+   writes(what, ": ")
+   l := Listener()
+   p := ChildProcess()
+   p.start(argv, dir, l, "on_output", "on_end", how) | {
+      write("not started")
+      fail
+      }
+   start := p.now()
+   while p.is_running() & p.now() - start < 20000 do {
+      select(p.inputs(), 10) | delay(10)
+      p.process()
+      # What is typed ends once it was read: Haiku gives a program that
+      # reads a line all that is before the end.
+      if \act ~== "none" &
+         (act == "type" | (act == "end" & find("<second>", l.text)) |
+          (act == "size" & find("256color", l.text)) |
+          (act == "stop" & *l.text > (if what == "flood" then 1000 else 0))) then {
+         case act of {
+            "stop": p.stop()
+            "size": p.resize(30, 100)
+            "type": p.send("first\nsecond\n")
+            "end": p.end_input()
+            }
+         act := if act == "type" then "end"
+         }
+      }
+   s := ""
+   l.text ? while s ||:= tab(upto('\r\n') | 0) do
+      (="\r" | "", ="\n", s ||:= "|") | =("\r" | "\n") | break
+   # what sh says is its own affair
+   if \act == "none" then s := ""
+   write(if *s > 300 then s[1:20] || "..." else s)
+   # for a program that is not there, the sh of macOS says 126
+   write("   result ", image(if what == "no program" & p.result() === 126 then 127
+                             else p.result() | "unknown"),
+         if \p.stopped then ", stopped" else "",
+         if /l.ended then ", not ended" else "")
+   # it is collected
+   if kill(\p.pid, "SIGCONT") then write("   *** it is still there")
+   return p
+end
+
+procedure main()
+   local how, s
+   every how := "quiet" | "pipes" do {
+      write("-- ", how)
+      run("words", ["printf", "[%s]", "a b", "it's", "$HOME", "", "\"q\" *"], how)
+      run("status", ["sh", "-c", "exit 3"], how)
+      run("signal", ["sh", "-c", "kill -9 $$"], how)
+      run("both files", ["sh", "-c", "echo out; echo err >&2"], how)
+      run("directory", ["sh", "-c", "ls *.std | sed 1q"], how, , stand())
+      run("input", ["sh", "-c", "while read x; do echo \"<$x>\"; done; echo end"],
+          how, "type")
+      run("stop", ["sh", "-c", "echo on; sleep 60"], how, "stop")
+      run("kill", ["sh", "-c", "trap '' TERM; echo on; while :; do sleep 1; done"],
+          how, "stop")
+      run("flood", ["sh", "-c", "while :; do echo 12345678901234567890; done"],
+          how, "stop")
+      run("child left behind", ["sh", "-c", "sleep 3 & echo on"], how)
+      run("no program", ["/no/such/program"], how, "none")
+      }
+
+   # A program that a stopped one has started ends as well: it does not
+   # come to write its file.  To ask for its process id does not tell, as it
+   # stays known where nobody collects it, as in some containers.
+   if &features == "pseudo terminals" then {
+      remove("local/left")
+      run("group", ["sh", "-c",
+                    "sh -c 'echo on; sleep 3; echo left >local/left; :'; :"],
+          "quiet", "stop")
+      delay(4000)
+      if stat("local/left") then write("   *** one is left")
+
+      # A terminal has a size, and another one while the program runs.
+      write("-- terminal")
+      run("size", ["sh", "-c",
+                   "stty size; echo $TERM; _
+                    while [ \"`stty size`\" != \"30 100\" ]; do sleep .2; done; _
+                    stty size"], [10, 40], "size")
+      run("stop", ["sh", "-c", "echo on; sleep 60"], [10, 40], "stop")
+      # The FPATH of loadfunc() is not for a shell, which may have its own.
+      s := getenv("FPATH")[find(" ", getenv("FPATH")) : 0]
+      setenv("FPATH", "." || s)
+      run("no FPATH", ["sh", "-c", "echo ${FPATH-none}"], [10, 40])
+      setenv("FPATH", "/one:/the other" || s)
+      run("its own FPATH", ["sh", "-c", "echo $FPATH"], [10, 40])
+      }
+   sweep()
+end
+
+procedure stand()
+   return (getenv("TEST_SRCDIR") | ".") || "/stand"
+end

@@ -1,0 +1,75 @@
+#
+# editmenu.icn - the menu of the right mouse button in an editor
+#
+
+import gui
+$include "guih.icn"
+
+#
+# The commands for the text under the mouse.  An item gives a command
+# of the command table, as the item of the menu bar does; those that
+# cannot be carried out now are shaded.
+#
+class EditorMenu : PopupMenu(
+   commands     # the menu items, each with the name of its command
+   )
+
+   #
+   # Add an item with the given label for the command of that name.
+   #
+   method add_command(lab, command)
+      local m
+      m := TextMenuItem()
+      m.set_label(lab)
+      m.connect(self, "on_item", ACTION_EVENT)
+      put(commands, [m, command])
+      menu.add(m)
+      return m
+   end
+
+   method add_separator()
+      local m
+      m := MenuSeparator()
+      m.set_is_shaded()
+      menu.add(m)
+      return m
+   end
+
+   method popup()
+      local p, k
+      every p := !commands do {
+         k := ide_command_key(p[2]) | &null
+         p[1].set_label_right(k)
+         if ide.can_do(p[2]) then p[1].clear_is_shaded()
+         else p[1].set_is_shaded()
+         }
+      self.PopupMenu.popup()
+   end
+
+   method on_item(ev)
+      local p, cmd
+      every p := !commands do
+         if p[1] === ev.get_source() then {
+            cmd := ide_command_named(p[2]) | fail
+            uidlog.menubar.__m[cmd.handler](uidlog.menubar, ev)
+            return
+            }
+   end
+
+   initially(a[])
+      self.PopupMenu.initially()
+      commands := []
+      set_menu(Menu())
+      add_command("Cut", "cut")
+      add_command("Copy", "copy")
+      add_command("Paste", "paste")
+      add_separator()
+      add_command("Go to Definition", "definition")
+      add_command("Find References", "references")
+      add_command("Rename...", "rename")
+      add_command("Language Reference", "reference")
+      add_separator()
+      add_command("Toggle Comment", "comment")
+      add_command("Try Selection", "try")
+      set_fields(a)
+end

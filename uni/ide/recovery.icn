@@ -1,0 +1,135 @@
+#
+# recovery.icn - text that was not saved, kept in files
+#
+# While an IDE has text that is in no file yet, it keeps a copy in a
+# directory of the user that others cannot read.  The copies are removed
+# when the text is saved or given up and when the IDE ends.  Those that
+# are still there belong to an IDE that ended in another way.
+#
+# The names in the directory begin with an id of the IDE.  It holds a
+# lock on the file id.lock as long as it runs.  No graphics here: the
+# class is also used by tests/ide.
+#
+
+$define RECOVERY_HEAD "Unicon IDE recovery 1"
+
+#
+# A copy of a buffer: the path of its file or &null, its lines, how
+# they end, non-null if the last one has an end too, the name of the
+# file that has the copy and the time that was written.
+#
+record recovery_copy(path, lines, eol, final_newline, name, time)
+
+class RecoveryStore(
+   dir,         # the directory, without a separator at its end
+   id,          # what the names of this IDE's files begin with
+   lock,        # the locked file, or &null while there is no copy
+   count        # copies that were given a name
+   )
+
+   #
+   # A name for a new copy; fails if the directory cannot be made.
+   #
+   method new_name()
+      if /lock then {
+         mkdir(dir, 8r700)
+         lock := open(file(id || ".lock"), "w") | fail
+         flock(lock, "xb")
+$ifdef _UNIX
+         # no program that the IDE starts keeps the lock
+         fcntl(lock, "X", 1)
+$endif
+         }
+      count +:= 1
+      return file(id || "." || count)
+   end
+
+   method file(s)
+      return dir || (if &features == "MS Windows NT" then "\\" else "/") || s
+   end
+
+   #
+   # Write a copy to the file with the given name; fails, with
+   # buffer_error, if that cannot be done.
+   #
+   method write_copy(name, path, lines, eol, final_newline)
+      local L
+      /path := ""
+      # the length tells where the path ends, whatever is in it
+      L := [RECOVERY_HEAD, "path=" || *path || ":" || path, "eol=" || eol,
+            "newline=" || (if \final_newline then "yes" else "no")] ||| lines
+      return buffer_write(name, L, "LF", 1)
+   end
+
+   #
+   # Read the copy in the file with the given name; fails if it is none.
+   #
+   method read_copy(name)
+      local c, s, n
+      c := recovery_copy()
+      s := buffer_contents(name) | fail
+      s ? {
+         (=RECOVERY_HEAD & ="\npath=" & n := integer(tab(many(&digits))) &
+            =":" & c.path := move(n) & ="\neol=" & c.eol := tab(find("\n")) &
+            ="\nnewline=" & s := tab(find("\n")) & move(1)) | fail
+         if s == "yes" then c.final_newline := 1
+         if c.path == "" then c.path := &null
+         c.lines := []
+         while put(c.lines, tab(find("\n"))) do move(1)
+         }
+      if *c.lines = 0 then put(c.lines, "")
+      c.name := name
+      c.time := stat(name).mtime
+      return c
+   end
+
+   #
+   # The copies that IDEs have left which do not run any more, in the
+   # order they were written.
+   #
+   method left_behind()
+      local L, d, names, running, n, s, f, c
+      L := []
+      d := open(dir) | return L
+      names := []
+      while n := read(d) do put(names, "." ~== (".." ~== n))
+      close(d)
+      running := set()
+      every n := !names do
+         if s := (n ? 1(tab(find(".lock")), move(5), pos(0))) then {
+            f := open(file(n), "a") | next
+            if s ~== id & flock(f, "xb") then {
+               close(f)
+               remove(file(n))
+               }
+            else {
+               close(f)
+               insert(running, s)
+               }
+            }
+      every n := !names do
+         if s := (n ? 1(tab(find(".")), move(1), tab(many(&digits)), pos(0))) &
+            not member(running, s) & c := read_copy(file(n)) then
+               put(L, [right(c.time, 12, "0") || n, c])
+      L := sortf(L, 1)
+      every d := 1 to *L do L[d] := L[d][2]
+      return L
+   end
+
+   #
+   # The IDE ends, and its copies are gone: so is the rest.
+   #
+   method finish()
+      if /lock then return
+      close(lock)
+      lock := &null
+      remove(file(id || ".lock"))
+      rmdir(dir)
+      return
+   end
+
+   initially(d)
+      dir := d
+      id := getpid() || "-" || &now
+      count := 0
+end

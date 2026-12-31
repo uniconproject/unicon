@@ -1,0 +1,253 @@
+#<p>
+# What the clients of a language server and of a debug adapter share:
+# both exchange JSON messages that have a <tt>Content-Length</tt> header
+# with a program they have started, over two pipes or a socket, and
+# neither ever waits for that program.
+#</p>
+#<p>
+# <tt>FramedClient</tt> is the base of <tt>lsp::LspClient</tt> and
+# <tt>dap::DapClient</tt>.  It holds the connection, cuts whole messages
+# out of what has been read, writes queued messages as far as the other
+# side takes them, finds the program to start, and collects it when it
+# has ended.
+#</p>
+#<p>
+# <b>Author:</b> Jafar Al-Gharaibeh
+#</p>
+
+package framing
+
+import json
+
+$define KILL_WAIT 2000        # ms that a killed program has to go away
+
+class FramedClient(
+   inf,           # what the other side writes, or &null when not connected
+   outf,          # what it reads; the same file for a socket
+   buf,           # bytes read that are not a whole message yet
+   outq,          # messages, or the rest of one, not yet written
+   nonblocking,   # non-null if a write to outf returns when it is full
+   pid,           # process id of the program, &null if it was not started here
+   exit_status,   # what wait() said of the last program that ended
+   zombies        # process ids of programs that had not ended when last asked
+   )
+
+   #
+   # Read what the other side has written, without waiting, into buf.
+   # Fails if it has closed its output or has gone.
+   #
+   method fill()
+      local s
+      if *select(inf, 0) > 0 then {
+         s := ready(inf, 65536) | fail
+         buf ||:= bytes(s)
+         }
+      return
+   end
+
+   #
+   # Write queued messages until the other side can take no more, where
+   # a write returns then.  A failure is a full pipe or socket, or a
+   # program that has gone, which fill() finds out.
+   #
+   method write_queued()
+      local s, n
+      while s := outq[1] do {
+         n := syswrite(outf, s) | break
+         if n < *s then outq[1] := s[n + 1:0]
+         else pop(outq)
+         }
+   end
+
+   # message t as it is sent: a header that counts the bytes of its JSON
+   method frame(t)
+      local body
+      body := bytes(tojson(t))
+      return "Content-Length: " || *body || "\r\n\r\n" || body
+   end
+
+   # write all of s, waiting for room; fails if the server has gone
+   method write_all(s)
+      local n
+      while *s > 0 do {
+         n := syswrite(outf, s) | fail
+         s := s[n + 1:0]
+         }
+      return
+   end
+
+   #
+   # Take the next whole message out of buf and return its body; fails
+   # if there is none yet.  A header is the lines before an empty line;
+   # one without a Content-Length is skipped.
+   #
+   method take()
+      local i, len, body
+      repeat {
+         i := find("\r\n\r\n", buf) | fail
+         len := &null
+         map(buf[1:i]) ? while tab(find("content-length:")) do {
+            move(15)
+            tab(many(' \t'))
+            len := integer(tab(many(&digits)))
+            }
+         if /len then {
+            buf := buf[i + 4:0]
+            next
+            }
+         if *buf < i + 3 + len then fail
+         body := buf[i + 4 +: len]
+         buf := buf[i + 4 + len:0]
+         return body
+         }
+   end
+
+   method call(object, callback, a, b, c)
+      if \object then
+         object.__m[callback](object, a, b, c)
+      else
+         (\callback)(a, b, c)
+   end
+
+   #
+   # Collect the exit status of the programs that have ended.  One that
+   # cannot be waited for, because it was collected elsewhere in this
+   # program, is forgotten: its number may be another process's by now.
+   # So are all of them on a system where wait() does not return at once.
+   #
+   method reap()
+      local p, L
+      static no_child       # &errno for a process that is no child
+      L := []
+$ifdef _UNIX
+      # its number is not the same on all systems
+      if /no_child then {
+         wait(getpid(), "n")
+         no_child := &errno
+         }
+      every p := !zombies do
+         if not (exit_status := wait(p, "n")) & &errno ~= no_child then
+            put(L, p)
+$endif
+      zombies := L
+   end
+
+   #
+   # Wait for the programs whose connection was closed to end, at most ms
+   # milliseconds, and kill those that have not.
+   #
+   method finish(ms)
+      local t
+      reap()
+      t := now()
+      while *zombies > 0 & now() - t < ms do {
+         delay(10)
+         reap()
+         }
+      every kill_program(!zombies)
+      # one that a disk keeps busy is left for a later reap()
+      t := now()
+      while *zombies > 0 & now() - t < KILL_WAIT do {
+         delay(10)
+         reap()
+         }
+   end
+
+   # end program p, which this one has started, at once
+   method kill_program(p)
+$ifdef _UNIX
+      kill(p, "SIGKILL")
+$else
+      system(["taskkill", "/F", "/PID", string(p)], , "NUL", "NUL", "nowait")
+$endif
+   end
+
+   #
+   # Make writes to f return when f can take no more; fails where
+   # that cannot be done.
+   #
+   method unblock(f)
+$ifdef _UNIX
+      return fcntl(f, "F", "d")
+$else
+      fail
+$endif
+   end
+
+   #
+   # Keep f, a file of this program, from the programs that it starts:
+   # one that goes on would keep the connection open.
+   #
+   method keep(f)
+$ifdef _UNIX
+      fcntl(f, "X", 1)
+$endif
+   end
+
+   #
+   # The file of program name: name itself if it has a directory,
+   # else the first one of that name in a directory of PATH.
+   #
+   method which(name)
+      local sep, dir, f
+      \name | fail
+      sep := if &features == "MS Windows NT" then ';' else ':'
+      if upto('/\\', name) then
+         return stat(f := name | name || ".exe") & f
+      (getenv("PATH") | "") ? repeat {
+         dir := tab(upto(sep) | 0)
+         if *dir > 0 & stat(f := dir || "/" || (name | name || ".exe")) then
+            return f
+         move(1) | fail
+         }
+   end
+
+   # milliseconds since some moment
+   method now()
+      local t
+      t := gettimeofday()
+      return t.sec * 1000 + t.usec / 1000
+   end
+
+   initially
+      buf := ""
+      outq := []
+      zombies := []
+end
+
+#
+# Give SIGPIPE a handler that does nothing, unless the program has one:
+# the write that raised it then fails.
+#
+procedure survive_sigpipe()
+   local old
+   static done
+   if /done := 1 then {
+      old := trap("SIGPIPE", sigpipe_survived)
+      trap("SIGPIPE", \old)
+      }
+end
+
+procedure sigpipe_survived(s)
+end
+
+#
+# A word of 32 letters and digits that nobody can guess.
+#
+procedure secret()
+   local f, s, c, w
+   s := ""
+   if f := open("/dev/urandom", "ru") |
+           (&features == "secure sockets layer encryption" &
+            open("os", "e", "op=rand")) then {
+      s := bytes(reads(f, 16))
+      close(f)
+      }
+   # else the random numbers of this program, which start at a number of
+   # the operating system
+   while *s < 16 do s ||:= char(?256 - 1)
+   w := ""
+   every c := ord(!s) do
+      w ||:= "0123456789abcdef"[c / 16 + 1] || "0123456789abcdef"[c % 16 + 1]
+   return w
+end

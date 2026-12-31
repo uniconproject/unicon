@@ -30,226 +30,455 @@ import gui
 
 $include "guih.icn"
 
+$define MANY_FIELDS 8         # more fields than this are grouped
+$define MANY_LINKS 4          # and so are more linked files than this
+
 #
-# class  ClassBrowser : is a subclass of Tree used  to overide the draw and
-#               other methods.
+# What the outline shows: the open files, or only that of the current
+# tab ("current").
+#
+global ide_outlines
+
+#
+# class  ClassBrowser : the outline of the open files: the globals,
+#               records and classes with their fields and methods, and
+#               procedures, each with the image of its kind.  Each file
+#               has a node of its own unless only that of the current tab
+#               is shown.
+#               The package and the files that are linked come first.
+#               A click on a node goes to its line.  The outline comes
+#               from the language server, or, for a file it does not
+#               know, from utags().  The nodes are tied to the lines by
+#               decorations of the text, which follow them while it is
+#               edited.
 #
 class  ClassBrowser : Tree(
-   last_selected,
-   fileimgs,
-   files_root)
+   files,       # what names a file -> the node of the file
+   shown_key,   # what names the file whose outline is shown
+   collapsed,   # what names a file -> set of the labels of nodes the user
+                # has closed, or opened if they start closed
+   closed,      # set of what names the files whose nodes the user has closed
+   gone,        # the nodes whose names are not on their lines any more
+   followed,    # the line whose node is marked
+   dirty,       # the tab whose outline is to be made again, or &null
+   dirty_time   # when to make it
+   )
+
+   method get_line_height()
+      return WAttrib(cwin, "fheight") + 5
+   end
 
    #
-   # Draw Method: Each node depending on its type is drawn
-   # with a different image.
+   # The size of the image of a node.
    #
-   method draw_line(xp, yp, i, selection_cw, cursor_cw, highlight_cw)
-      local N, dashed, lp, j, bmps, img, little, temp
+   method icon_size()
+      return if line_height < 36 then 16 else 32
+   end
 
-      N := contents[i]
-      dashed := Clone(cbwin, "pattern=gray", "fillstyle=textured")
-      lp := xp
-      every j := 1 to N.depth - 1 do {
-         if any('fd', N.draw_line[j]) then
-            DrawLine(dashed, lp + col_w / 2, yp - line_height / 2,
-                     lp + col_w / 2, yp + line_height / 2)
-         lp +:= col_w # should this be in the preceding then-block?
-         }
-      if N.depth > 0 then {
-         if N.draw_line[N.depth] == "d" then
-            DrawLine(dashed, lp + col_w / 2, yp, lp + col_w / 2,
-                     yp + line_height / 2)
-         else if N.draw_line[N.depth] == "f" then
-            DrawLine(dashed, lp + col_w / 2, yp - line_height / 2,
-                     lp + col_w / 2, yp + line_height / 2)
-         else if N.draw_line[N.depth] == "u" then
-            DrawLine(dashed, lp + col_w / 2, yp - line_height / 2,
-                     lp + col_w / 2, yp)
-         DrawLine(dashed, lp + col_w / 2, yp, lp + col_w + col_w / 2, yp)
-         lp +:= col_w
-         }
+   #
+   # The x offset of the image of node N.
+   #
+   method node_x(N)
+      return 22 + (N.depth - 1) * (icon_size() + 1)
+   end
 
-      bmps := \N.bmps | default_bmps
-      if (*N.subnodes = 0) & /N.always_expandable_flag then
-         img := bmps[3]
-      else {
-         if N.is_expanded() then {
-            img := bmps[2]
-            little := minus
-            if *N.subnodes > 0 then
-               DrawLine(dashed, lp + col_w / 2, yp, lp + col_w / 2,
-                        yp + line_height / 2)
+   method get_subject_width()
+      local mw, N
+      mw := 0
+      every N := !contents do
+         mw <:= node_x(N) + icon_size() + 7 + TextWidth(cwin, N.label)
+      return mw + 8
+   end
+
+   method set_internal_fields()
+      self.Tree.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local i, yp, xp, N, sch, cw, bw, bs, nx, top, last
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      bw := Clone(cw, "font=" || bold_font()) | Clone(cw)
+      bs := icon_size()
+      xp := vx - subject_x
+      yp := vy + line_height / 2
+      last := get_last_line()
+      last >:= get_line_count()
+      every i := get_first_line() to last do {
+         N := contents[i]
+         top := yp - line_height / 2
+         if \checked[i] then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, vx + 4, top, vw - 8, line_height)
+            }
+         nx := xp + node_x(N)
+         if *N.subnodes > 0 then
+            ide_glyph(cw, if N.is_expanded() then "down" else "right",
+                      nx - 18, yp - 8, 16, sch.muted)
+         if N.type == "file" then {
+            Fg(bw, sch.text)
+            left_string(bw, nx, yp, N.label)
             }
          else {
-            img := bmps[1]
-            little := plus
+            draw_editorimg(cw, N.type, nx, yp - bs / 2, bs)
+            Fg(cw, if member(gone, N) then sch.muted else sch.text)
+            left_string(cw, nx + bs + 7, yp, N.label)
             }
-         if not (N.type == ("class" | "editor" | "file")) then
-            little := editorimgs("elbow")
-
-         temp := editorimgs(N.type)
-         if \temp then img := temp
-
-         EraseArea(cbwin, lp - col_w / 2 - little_w / 2,
-                   yp - little_h / 2, little_w, little_h)
-         DrawImageEx(cbwin, lp - col_w / 2 - little_w / 2,
-                     yp - little_h/2, little)
+         yp +:= line_height
          }
-
-      DrawImageEx(cbwin, lp + col_w / 2 - bmp_w / 2, yp - bmp_h / 2, img)
-      left_string(cbwin, lp + col_w + HIGHLIGHT_TEXT_SPACING, yp, N.label)
-
-      if \selection_cw then
-         FillRectangle(selection_cw, lp + col_w, yp - line_height / 2,
-                       TextWidth(cbwin, N.label) +
-                       2 * HIGHLIGHT_TEXT_SPACING, line_height)
-
-      if \cursor_cw then {
-         Rectangle(cursor_cw, lp + col_w, yp - line_height / 2,
-                   TextWidth(cbwin, N.label) + 2 * HIGHLIGHT_TEXT_SPACING,
-                   line_height)
-         }
-
-      if \highlight_cw then {
-         Rectangle(highlight_cw, lp + col_w, yp - line_height / 2,
-                   TextWidth(cbwin, N.label) + 2 * HIGHLIGHT_TEXT_SPACING,
-                   line_height)
-         }
-
-      Uncouple(dashed)
+      Uncouple(bw)
+      Uncouple(cw)
    end
 
    #
-   # Handle Press Method:  If a node in the class browser is clicked
-   # then goto the node's line in it's parent's file.
+   # The font of the name of a file: the bold of the font of the tree.
+   #
+   method bold_font()
+      local f
+      f := WAttrib(cwin, "font")
+      if find("bold", f) then return f
+      return f || ",bold"
+   end
+
+   #
+   # Handle Press Method:  A click on the arrow of a node opens or
+   # closes it; a click elsewhere on a node goes to the node's line.
    #
    method handle_press(e)
-      local l, lno, N, curr_sel, yp, xp, c, i
-      if (view.x <= &x < view.x + view.w) &
-         (view.y  <= &y < view.y + view.h) then {
-         lno := (&y - view.y) / line_height
-         l := lno + get_first_line()
-
-         if l <= get_last_line() then {
-            N := contents[l]
-
-            if (N.depth > 0) & (*N.subnodes > 0) |
-               \N.always_expandable_flag then {
-               #
-               # Check for click on little +/- icon.
-               #
-               yp := view.y + line_height / 2 + line_height * lno - little_h /2
-               xp := get_left_pos() + (N.depth - 1) * col_w + little_w / 2
-               if (xp <= &x < xp + little_w) & (yp <= &y < yp + little_h) then{
-                  #
-                  # Clicking on the little icon ends the sequence, and sets
-                  # the selection to the given node.
-                  #
-                  start_handle(e)
-                  curr_sel := object_get_selections()
-                  N.toggle_expanded()
-                  last_expanded := N
-                  tree_structure_changed()
-                  is_held := &null
-                  if not lang::equals(object_get_selections(), curr_sel) then
-                     selchange := 1
-                  fire(TREE_NODE_EXPANSION_EVENT, e)
-                  end_handle(e)
-                  }
-               }
-            if find(".icn",N.parentfile) then {
-               every i:=!uidlog.FileTabSet.children do {
-                  if i.label == N.parentfile then {
-                     c := uidlog.FileTabSet.get_tabitem(N.parentfile)
-                     uidlog.FileTabSet.set_which_one(\c)
-                     }
-                  if i.label == N.parentfile||"*" then {
-                     c := uidlog.FileTabSet.get_tabitem(N.parentfile||"*")
-                     uidlog.FileTabSet.set_which_one(\c)
-                     }
-                  }
-               }
-            last_selected := contents[1]
-            goto(N.lineno)
-            }
+      local l, N, nx
+      if not ((view.x <= &x < view.x + view.w) &
+              (view.y <= &y < view.y + view.h)) then return
+      l := (&y - view.y) / line_height + get_first_line()
+      N := contents[l] | return
+      nx := view.x - get_areax() + node_x(N)
+      if *N.subnodes > 0 & nx - 20 <= &x < nx then {
+         N.toggle_expanded()
+         note_collapsed(N)
+         last_expanded := N
+         tree_structure_changed()
+         fire(TREE_NODE_EXPANSION_EVENT, e)
+         return
          }
-      self.SelectableScrollArea.handle_press(e)
+      set_selections([l])
+      set_cursor(l)
+      goto(N)
+      fire(SELECTION_CHANGED_EVENT, e)
    end
+
    #
-   # Fill Tree Method: Used to initialize a tree (class browser).
-   # Contents is a list of Tags (nodes).
+   # Remember whether node N is closed, for when its file's outline is
+   # made again.
    #
-   method filltree(contents)
-      every files_root.add(!\contents)
-      set_root_node(files_root)
+   method note_collapsed(N)
+      local key
+      key := N.parentfile
+      if N.type == "file" then
+         return if N.is_expanded() then delete(closed, key) else insert(closed, key)
+      /collapsed[key] := set()
+      if N.is_expanded_flag === starts_open(N) then delete(collapsed[key], N.label)
+      else insert(collapsed[key], N.label)
+   end
+
+   #
+   # Whether node N is open until the user says otherwise: a class is,
+   # a record or a group of fields or links is not.
+   #
+   method starts_open(N)
+      return if N.type == ("record" | "fields" | "links") then &null else 1
+   end
+
+   #
+   # Put the fields of a class that has many of them under a node of
+   # their own, so that they do not push the methods out of view.
+   #
+   method group_fields(N)
+      local F, M, s, g
+      F := []
+      M := []
+      every s := !N.subnodes do put(if s.type == "field" then F else M, s)
+      if *F <= MANY_FIELDS then return
+      g := Tag("fields", "fields", F[1].lineno, N.parentfile)
+      every g.add(!F)
+      N.subnodes := []
+      every N.add(g | !M)
    end
 
    #
    # Add Replace Method: Replace a Tag with an newer version of the that Tag.
    #                     Contents is a list of lines in a file.  Tab Label is
-   #                     the Files Name on the TabSet.
+   #                     the Files Name on the TabSet. Key names the file
+   #                     among the open ones: its path; the label if omitted.
    #
-   method addreplace(contents, tab_label)
-      local i, l, temp
+   method addreplace(contents, tab_label, x, key)
+      local l, temp, N
 
-      if not (find(".icn"|".cpp"|".c"|".java"|".h",tab_label) ) then fail
-
-      nodereplace(tab_label)
-
-      l := utags(contents, tab_label)  #l is a list of tags
-      temp := Tag("file", tab_label, 1, tab_label)
-
-      every temp.add( !l )
-
-      files_root.add(temp)
-      set_root_node(files_root)
-   end
-
-   #
-   # Node Replace Method: Remove a Node with the same label as Tab Label
-   #                      from the tree (class browser).
-   method nodereplace(tab_label)
-      local i
-
-      every i := 1 to *files_root.subnodes do
-         if tab_label == files_root.subnodes[i].label then {
-            files_root.subnodes := files_root.subnodes[1 : i] |||
-                                   files_root.subnodes[i + 1 : 0]
-            return
-            }
-      set_root_node(files_root)
-   end
-   #
-   # Go To Method: A Node was clicked. Set the focus on Tab with the label
-   # Tab Label and go to and highlight the line number Line.
-   #
-   method goto(line)
-      local ceb, comment_adjust:=0, i:=1
-
-      ceb := ide.CurrentEditBox()
-
-      if find("#", ceb.contents[line-2] | ceb.contents[line-1]) then {
-         comment_adjust +:= 2
-         every i := 3 to 6 do
-            if find("#", ceb.contents[line-i]) then comment_adjust +:= 1
+      /key := tab_label
+      if not (find(".icn"|".cpp"|".c"|".java"|".h",tab_label) ) then {
+         nodereplace(key)
+         fail
          }
 
-      ceb.ensure_row_visible(line + ceb.get_max_lines())
-      ceb.ensure_row_visible(line - comment_adjust)
-      ceb.start_handle()
-      if /line  then line := 1
-      if not (*ceb.contents >=  line > 1) then line := 1
-      ceb.mark_x := 1
-      ceb.mark_y := line
-      ceb.cursor_y := line
-      ceb.cursor_x := 1
-      ceb.end_handle()
+      l := utags(contents, key)  #l is a list of tags
+      temp := Tag("file", tab_label, 1, key)
+      add_linked(temp, l)
+      every N := !l do
+         if not (N.type == ("link" | "$include" | "package")) then temp.add(N)
+      put_outline(key, temp)
+   end
+
+   #
+   # Add to node temp of a file the nodes of list l that name its package
+   # and the files that it links and includes; many of these are grouped.
+   #
+   method add_linked(temp, l)
+      local N, L, g
+      L := []
+      every N := !l do
+         if N.type == "package" then temp.add(N)
+         else if N.type == ("link" | "$include") then put(L, N)
+      if *L > MANY_LINKS then {
+         g := Tag("links", "links", L[1].lineno, L[1].parentfile)
+         every g.add(!L)
+         L := [g]
+         }
+      every temp.add(!L)
+   end
+
+   #
+   # Show the DocumentSymbols of list L, from the language server, as the
+   # outline of tab c.
+   #
+   method show_symbols(L, c)
+      local key, temp
+      key := ide.browser_key(c)
+      temp := Tag("file", c.buffer_name(), 1, key)
+      # the server has no symbols for what the file links
+      add_linked(temp, utags(c.children[1].contents, ".icn"))
+      every temp.generate_all_preorder().parentfile := key
+      add_symbols(temp, L, key)
+      put_outline(key, temp)
+   end
+
+   #
+   # Add the nodes of the symbols of list L to node N; the variables of
+   # procedures are left out.
+   #
+   method add_symbols(N, L, key)
+      local s, t, S
+      static types
+      initial types := table(13, "global", 23, "record", 8, "field", 5, "class",
+                             6, "method", 9, "initially", 12, "procedure")
+      S := []
+      every s := !L do
+         put(S, [s["selectionRange"]["start"]["line"] * 100000 +
+                 s["selectionRange"]["start"]["character"], s])
+      every s := (!sortf(S, 1))[2] do {
+         t := Tag(\types[s["kind"]], s["name"],
+                  s["selectionRange"]["start"]["line"] + 1, key) | next
+         if t.type == ("record" | "class") then
+            add_symbols(t, \s["children"], key)
+         N.add(t)
+         }
+   end
+
+   #
+   # Make the nodes under temp the outline of the file that key names.
+   # If they are the nodes it has already, only their lines are taken.
+   #
+   method put_outline(key, temp)
+      local c, L, M, N, i, same
+      gone := set()
+      every N := !temp.subnodes do
+         if N.type == "class" then group_fields(N)
+      L := []
+      every put(L, temp.generate_all_preorder())
+      M := []
+      every put(M, (\files[key]).generate_all_preorder())
+      same := if *L = *M then 1
+      if \same then
+         every i := 1 to *L do
+            if not (L[i].type == M[i].type & L[i].label == M[i].label &
+                    *L[i].subnodes = *M[i].subnodes) then {
+               same := &null
+               break
+               }
+      if \same then
+         every i := 1 to *L do M[i].lineno := L[i].lineno
+      else {
+         M := L
+         every N := !L do
+            if *N.subnodes > 0 then
+               N.is_expanded_flag :=
+                  if member(\collapsed[key], N.label) then
+                     (if /starts_open(N) then 1)
+                  else starts_open(N)
+         files[key] := temp
+         }
+      # tie the nodes to the lines
+      every c := !uidlog.FileTabSet.children do
+         if ide.browser_key(c) === key then {
+            L := []
+            every N := !M do {
+               N.place := ide_decoration("symbol", N.lineno)
+               put(L, N.place)
+               }
+            c.children[1].set_decorations("outline", L)
+            }
+      if /same then show_files()
+   end
+
+   #
+   # The text of tab c has an error, and its outline is that of an earlier
+   # text: show which nodes are not there any more.  When none is, there
+   # is no outline.
+   #
+   method check(c)
+      local key, N, L, some
+      key := ide.browser_key(c)
+      L := c.children[1].contents
+      gone := set()
+      every N := (\files[key]).generate_all_preorder() do
+         if N.type == ("fields" | "links") | find_word(N.label, L[N.line()]) then some := 1
+         else insert(gone, N)
+      if \some then invalidate() else nodereplace(key)
+   end
+
+   #
+   # Node Replace Method: Remove the Node of the file that key names
+   #                      from the tree (class browser).
+   method nodereplace(key)
+      delete(files, key)
+      show_files()
+   end
+
+   #
+   # Show the outline of the file that key names; an empty one if the
+   # file has none.
+   #
+   method show_file(key)
+      if key === shown_key then return
+      shown_key := key
+      delete(closed, \key)
+      (\vsb).set_value(0)
+      followed := &null
+      show_files()
+      return
+   end
+
+   #
+   # Show the nodes of the files, in the order of their tabs, or those of
+   # the current file alone.
+   #
+   method show_files()
+      local v, c, k, N, root
+      v := (\vsb).get_value()
+      root := Tag("editor", "Editor", 0, &null)
+      if ide_outlines ~=== "current" then
+         every c := !uidlog.FileTabSet.children do {
+            k := ide.browser_key(c)
+            N := \files[k] | next
+            if *N.subnodes > 0 then {
+               N.is_expanded_flag := if member(closed, k) then &null else 1
+               root.add(N)
+               }
+            }
+      # the file is not named where there is no other
+      if *root.subnodes = 0 | (*root.subnodes = 1 & root.subnodes[1].parentfile === shown_key) then
+         root := files[\shown_key] | &null
+      if /root | *root.subnodes = 0 then set_root_node()
+      else set_root_node(root)
+      (\vsb).set_value(\v)
+      follow(\followed)
+      return
+   end
+
+   #
+   # Mark the node whose lines include line n of the current file.
+   #
+   method follow(n)
+      local i, best, l
+      followed := n
+      l := 0
+      every i := 1 to *contents do
+         if contents[i].parentfile === shown_key & l < contents[i].line() <= n &
+            not (contents[i].type == ("field" | "fields" | "file" | "link" | "links" |
+                                      "$include" | "package")) then {
+            best := i
+            l := contents[i].line()
+            }
+      if /best then {
+         if *get_selections() > 0 then set_selections([])
+         }
+      else if not (get_selections()[1] = best) then {
+         set_selections([best])
+         ensure_row_visible(best)
+         }
+   end
+
+   #
+   # Make the outline of tab c again when the text has been left alone
+   # for half a second.
+   #
+   method refresh_later(c)
+      dirty := c
+      dirty_time := gui::dispatcher.curr_time_of_day() + 500
+      if not is_ticking() then set_ticker(250)
+   end
+
+   method tick()
+      local c
+      if /dirty | gui::dispatcher.curr_time_of_day() >= dirty_time then {
+         stop_ticker()
+         c := \dirty | return
+         dirty := &null
+         if c === !uidlog.FileTabSet.children then ide.update_browser(c)
+         }
+   end
+
+   #
+   # Go To Method: Node N was clicked. Go to its line in its file and
+   # select its name there; the node of a file shows the file.
+   #
+   method goto(N)
+      local c, eb, i, n, line
+      every c := !uidlog.FileTabSet.children do
+         if ide.browser_key(c) === N.parentfile then break
+      if N.type == "file" then {
+         uidlog.FileTabSet.set_which_one(c)
+         return ide.handle_update()
+         }
+      eb := c.children[1]
+      line := N.line()
+      if not (1 <= line <= *eb.contents) then line := 1
+      n := *N.label
+      if not (i := find_word(N.label, eb.contents[line])) then i := 1 + (n := 0)
+      ide.places.go(ide_place_row(c, c.path, , line, i, line, i + n))
+   end
+
+   #
+   # The column of string s in a line as a whole word.
+   #
+   method find_word(s, line)
+      local i
+      static ident
+      initial ident := &letters ++ &digits ++ '_'
+      every i := find(s, line) do
+         if not any(ident, line, 0 < i - 1) & not any(ident, line, i + *s) then return i
    end
 
 initially()
    self$Tree.initially()
-   fileimgs := table()
-   files_root := Tag("editor", "Editor",0, &null)
+   files := table()
+   collapsed := table()
+   closed := set()
+   gone := set()
+   show_root := show_root_handles := &null
+   set_select_one()
+   # the keyboard stays with the editor
+   clear_accepts_focus()
 end
 
 #
@@ -258,6 +487,7 @@ end
 class Tag : Node (
    type,        # what kind of node it is (method, $include, procedure).
    lineno,      # The line number on which the Node occurs.
+   place,       # a decoration that follows that line in the editor
    parentfile   # The label(Tab Item) of file in which the Node is a member.
    )
 
@@ -277,6 +507,13 @@ class Tag : Node (
       return lineno
    end
 
+   #
+   # The line the node is on now.
+   #
+   method line()
+      return (\place).line | lineno
+   end
+
    method getparentfile()
       return parentfile
    end
@@ -294,4 +531,144 @@ initially (args[])
       parentfile := args[4]
       }
    set_always_expandable()
+end
+
+#
+# The outline of the current file and the files of the open folder, at
+# the left of the IDE's window: one of them is shown, under two tabs.
+#
+class OutlinePanel : Component(
+   tree,        # the outline, a ClassBrowser
+   files,       # the files, a FileTree
+   over,        # name of the tab under the mouse, or &null
+   files_x      # where the second tab begins
+   )
+
+   #
+   # The one that is shown: "outline" or "files".
+   #
+   method which()
+      return if children[1] === files then "files" else "outline"
+   end
+
+   method choose(name)
+      if name == which() then return
+      children := [if name == "files" then files else tree]
+      if /is_dialog_open() then return
+      resize()
+      if name == "files" then files.reveal(files.shown)
+      else tree.follow(\tree.followed)
+   end
+
+   #
+   # Both are made ready, whichever is shown.
+   #
+   method init()
+      local L
+      L := children
+      children := [tree, files]
+      self.Component.init()
+      children := L
+   end
+
+   method resize()
+      local hh, L
+      hh := uidlog.row_h
+      L := children
+      children := [tree, files]
+      every (!children).set_pos(0, hh)
+      every (!children).set_size("100%-1", "100%-" || hh)
+      self.Component.resize()
+      children := L
+   end
+
+   #
+   # The name of the tab under the mouse; fails if there is none.
+   #
+   method which_tab()
+      if x <= &x < x + w - 1 & y <= &y < y + uidlog.row_h then
+         return if &x < \files_x then "outline" else "files"
+   end
+
+   method handle_event(e)
+      local t
+      if e === &lpress & t := which_tab() then return choose(t)
+      if e === -12 then {
+         t := which_tab() | &null
+         if t ~=== over then {
+            over := t
+            invalidate()
+            }
+         }
+      self.Component.handle_event(e)
+   end
+
+   #
+   # Draw the tab of the given name with its label from x1 to x2.
+   #
+   method draw_tab(cw, sch, name, s, x1, x2)
+      local hh
+      hh := uidlog.row_h
+      if name == which() then {
+         Fg(cw, sch.panel)
+         FillRectangle(cw, x1, y, x2 - x1, hh)
+         Fg(cw, sch.accent)
+         FillRectangle(cw, x1, y, x2 - x1, 2)
+         Fg(cw, sch.border)
+         if x1 > x then DrawLine(cw, x1, y, x1, y + hh - 1)
+         if x2 < x + w - 1 then DrawLine(cw, x2, y, x2, y + hh - 1)
+         Fg(cw, sch.text)
+         }
+      else {
+         if name === over then {
+            Fg(cw, ide_mix(sch.tabbar, sch.bg, 0.5))
+            FillRectangle(cw, x1 + 1, y, x2 - x1 - 1, hh - 1)
+            }
+         Fg(cw, sch.border)
+         DrawLine(cw, x1, y + hh - 1, x2, y + hh - 1)
+         Fg(cw, sch.muted)
+         }
+      left_string(cw, x1 + 12, y + hh / 2, s)
+   end
+
+   method display(buffer_flag)
+      local sch, cw, hh, x2
+      sch := ide_scheme()
+      hh := uidlog.row_h
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.panel)
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, sch.border)
+      DrawLine(cw, x + w - 1, y, x + w - 1, y + h - 1)
+      Fg(cw, sch.tabbar)
+      FillRectangle(cw, x, y, w - 1, hh)
+      files_x := x + TextWidth(cw, "Outline") + 24
+      x2 := files_x + TextWidth(cw, "Files") + 24
+      # the current one is drawn over the edge of the other
+      if which() == "files" then {
+         draw_tab(cw, sch, "outline", "Outline", x, files_x)
+         draw_tab(cw, sch, "files", "Files", files_x, x2)
+         }
+      else {
+         draw_tab(cw, sch, "files", "Files", files_x, x2)
+         draw_tab(cw, sch, "outline", "Outline", x, files_x)
+         }
+      Fg(cw, sch.border)
+      DrawLine(cw, x2, y + hh - 1, x + w - 2, y + hh - 1)
+      Uncouple(cw)
+      children[1].display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      tree := ClassBrowser()
+      tree.clear_draw_border()
+      tree.set_attribs("bg=" || ide_scheme().panel)
+      add(tree)
+      files := FileTree()
+      files.set_attribs("bg=" || ide_scheme().panel)
+      files.parent := self
+      set_fields(a)
 end

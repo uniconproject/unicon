@@ -1,0 +1,37 @@
+#
+# flock.icn - the locks of flock() on two files that are open for the
+# same file: an exclusive one, shared ones, and what gives them back
+#
+procedure main()
+   local a, b, f, name
+   name := "local/flock.tmp"
+   a := open(name, "w")
+   b := open(name, "a")
+   # the file is empty
+   try("a, exclusive", a, "xb")
+   try("b, exclusive", b, "xb")
+   try("b, shared", b, "sb")
+   # a lock does not keep others from reading and writing
+   write(b, "from b")
+   flush(b)
+   f := open(name)
+   write("read: ", read(f) | "nothing")
+   close(f)
+   try("a, unlock", a, "u")
+   try("a, shared", a, "sb")
+   try("b, shared", b, "sb")
+   try("a, exclusive", a, "xb")
+   try("b, unlock", b, "u")
+   try("a, exclusive", a, "xb")
+   try("a, unlock", a, "u")
+   try("b, exclusive", b, "xb")
+   # to close the file gives it back
+   close(b)
+   try("a, exclusive", a, "x")
+   close(a)
+   remove(name)
+end
+
+procedure try(what, f, how)
+   write(what, ": ", if flock(f, how) then "yes" else "no")
+end

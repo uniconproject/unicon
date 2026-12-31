@@ -7,9 +7,11 @@ UFLAGS=-s -u -N
 prog=ulsp
 
 SRC=launch-lsp.icn uri.icn diagnostics.icn file_handler.icn database.icn server.icn completion.icn signature.icn hover.icn \
-	definition.icn lsif.icn symbols.icn folding.icn unifmt.icn formatting.icn scopes.icn references.icn
+	definition.icn lsif.icn symbols.icn folding.icn unifmt.icn formatting.icn scopes.icn references.icn \
+	workspace.icn
 OBJ=launch-lsp.u uri.u diagnostics.u file_handler.u database.u server.u completion.u signature.u hover.u definition.u \
-	lsif.u symbols.u folding.u unifmt.u formatting.u scopes.u references.u
+	lsif.u symbols.u folding.u unifmt.u formatting.u scopes.u references.u \
+	workspace.u
 
 export IPATH=$(UNI)/unidoc
 

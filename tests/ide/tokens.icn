@@ -1,0 +1,73 @@
+#
+# tokens.icn - the IDE finds the coloured parts of lines of Unicon
+# source: each run is written as its role and its text
+#
+
+link hilite
+
+procedure main()
+   local s, L, cont, r
+
+   write("lines")
+   every s := "procedure main(argv)" |
+              "   local x, y   # a comment with \"quotes\" and 'c'" |
+              "   static t; global g" |
+              "   write(\"a # is no comment here\", x) # but this is" |
+              "   s := \"say \\\"hi\\\" \\\\\" || 'a\\'b' || \"\"" |
+              "   c := '' ++ 'abc' -- &digits" |
+              "   n := 16r1F + 1e3 + 2.5E-7 + 36rZZ + 42 + .5 + x.y" |
+              "   a[1].b := &pi * &e + &null" |
+              "   every i := 1 to 10 by 2 do next" |
+              "   if a&b then return &fail" |
+              "   x1 := y_2 + procedures + ending + initial" |
+              "$include \"guih.icn\"" |
+              "   $define N 10" |
+              "   x := $ + $define" |
+              "class C : Base(a, b)" |
+              "   method m(); initially; end" |
+              "link graphics; import gui; package p; invocable all" |
+              "   suspend |x; fail; break; create e; critical m: f()" |
+              "   case x of { default: repeat until while not thread abstract }" |
+              "   s := \"never closed" |
+              "   \"\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85\" || \"\xf0\x9f\x99\x82\" # \xc3\xa9" |
+              "\tif x then\t# tabs" |
+              "" |
+              "   " do
+      show(s)
+
+   write("a literal over three lines")
+   L := ["   s := \"first _",
+         "        second _",
+         "        third\" || x # done",
+         "   t := 'ab_",
+         "   cd' ++ &lcase",
+         "   u := \"ends in an underscore_\"",
+         "   v := w_"]
+   cont := &null
+   every s := !L do
+      cont := show(s, cont)
+
+   write("kept results")
+   r := unicon_hilite("   return x")
+   if r === unicon_hilite("   return x") then write("  the same")
+   if r ~=== unicon_hilite("   return x", "\"") then write("  apart when open")
+   write("  ", image(unicon_hilite("   end\"", "\"").runs[1].role))
+
+   write("closed")
+   every s := "abc" | "" | "abc_" | "_" do
+      write("  ", image(s), if hl_closed(s) then " closed" else " may be open")
+end
+
+#
+# Write line s and its runs; the literal it leaves open is returned.
+#
+procedure show(s, cont)
+   local r, x
+   r := unicon_scan(s, cont)
+   writes(image(s))
+   writes(if \cont then "  (in " || cont || ")" else "")
+   write(if \r.cont then "  -> open " || r.cont else "")
+   every x := !r.runs do
+      write("   ", left(x.role, 5), image(s[x.col +: x.len]))
+   return r.cont
+end

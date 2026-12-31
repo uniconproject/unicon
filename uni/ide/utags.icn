@@ -13,7 +13,7 @@
 import gui
 
 procedure utags(contents, parentfile)
-   local line, lineno, outlines, notid, word, x, gword
+   local line, lineno, outlines, notid, word, x, gword, params
 
    notid := &cset -- &letters -- &digits -- '_'
 
@@ -27,6 +27,10 @@ procedure utags(contents, parentfile)
       line[find("/*",line):0] := ""
       line[find("//",line):0] := ""
 
+      # the fields of a class or record whose list goes on in this line
+      if \params then
+         params := utags_fields(line, params, lineno, parentfile) | &null
+
       line ? {
 ### Unicon Tags ###
 
@@ -35,14 +39,16 @@ procedure utags(contents, parentfile)
             # later on the line (issue 651: "link" : add_link(decl)).
             tab(many(' \t'))
             if match("$include") then
-               gword := "$include"
+               gword := ="$include"
             else
-               gword := tab(many(&letters ++ '_'))
+               gword := tab(many(&letters ++ '_')) | &null
             tab(many(' \t'))
 
             case \gword of {
-               "procedure"|"class": {
+               "procedure"|"class"|"record": {
                   put(outlines, Tag(gword, getword(), lineno, parentfile))
+                  if gword ~== "procedure" & tab(upto('(')) & move(1) then
+                     params := utags_fields(tab(0), outlines[-1], lineno, parentfile) | &null
                   }
                "method": {
                   outlines[-1].add(Tag(gword, getword(), lineno,parentfile))
@@ -50,7 +56,7 @@ procedure utags(contents, parentfile)
                "initially": {
                   outlines[-1].add(Tag(gword,gword,lineno,parentfile))
                   }
-               "link"|"$include"|"package": {
+               "link"|"$include"|"package"|"global": {
                   every word := getword()  do
                      put(outlines, Tag(gword, word, lineno, parentfile) )
                   }
@@ -60,6 +66,30 @@ procedure utags(contents, parentfile)
          }
       }
    return outlines
+end
+
+#
+# Add to Tag N, of a class or record, the fields that s, the text of
+# line lineno after the "(" or in the middle of the list, names.
+# Returns N if the list goes on in the next line; fails if it ends.
+#
+procedure utags_fields(s, N, lineno, parentfile)
+   local f
+   static first, ident
+   initial {
+      first := &letters ++ '_'
+      ident := first ++ &digits
+      }
+   s ? repeat {
+      tab(many(' \t,'))
+      if any(first) then {
+         f := tab(many(ident))
+         N.add(Tag("field", f, lineno, parentfile))
+         }
+      # over a default value to the next name
+      tab(upto(',)')) | return N
+      if any(')') then fail
+      }
 end
 
 
@@ -82,28 +112,6 @@ procedure getword()
       if \word then suspend word
       else move(1) | break
       }
-end
-
-procedure getword3(line)
-local i, c, ch1 := 0, ch2, index1, index2, word
-
-#
-# returns the index of the location of
-# '(' or '{' in the method header.
-#
-   index2 := upto('({', line)
-
-   #
-   # returns the index of the location of
-   # the first blank before the method name.
-   #
-   i := \index2-2
-   while line[\i] ~== " " do
-      i -:= 1
-
-   index1 := i
-   word := line[\index1:\index2]
-   suspend word
 end
 
 

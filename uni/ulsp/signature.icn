@@ -15,7 +15,8 @@ class SignatureHandler(
    end
 
    method getResult()
-      local line, character, methodName, results_table, desired_line, context, listPos, sig_table, c, every_other_sig_table
+      local line, character, methodName, results_table, desired_line, context, listPos, sig_table, c, every_other_sig_table,
+         paren, call_context
 
       # Collect line and character position #
       line := params["position"]["line"] + 1
@@ -30,7 +31,8 @@ class SignatureHandler(
       context := filehandler.getContext(line, character) | fail
       desired_line := context.line
       \desired_line | return results_table
-      \params["context"] | return results_table
+      # a client need not say how the request came about
+      /params["context"] := table("triggerKind", 1, "isRetrigger", "__false__")
 
       # Handle an active signature #
       if \params["context"]["activeSignatureHelp"] then {
@@ -40,6 +42,19 @@ class SignatureHandler(
 
       # If any signatures still active #
       handleActiveSignature("reset")
+
+      # Asked for inside a call, after more than its "(": the signature
+      # of that call, as when its "(" was typed, with the parameter that
+      # the cursor has since reached.
+      if character > (paren := open_paren(desired_line, character)) &
+         call_context := filehandler.getContext(line, paren) then {
+         handleNewSignature(call_context, results_table)
+         # the signatures become the active ones, if they are not yet
+         if params["context"]["isRetrigger"] ~=== "__false__" then
+            handleActiveSignature(params, results_table, call_context)
+         handleActiveSignature(params, results_table, context)
+         return results_table
+      }
 
       # Handle a new signature #
       handleNewSignature(context, results_table)
@@ -62,10 +77,25 @@ class SignatureHandler(
       return results_table
    end
 
+   #
+   # The index in line of the "(" that is open at index charNum, the last
+   # character before the cursor; fails if there is none.
+   #
+   method open_paren(line, charNum)
+      local depth := 0
+      while charNum > 0 do {
+         case line[charNum] of {
+            ")": depth +:= 1
+            "(": if depth = 0 then return charNum else depth -:= 1
+         }
+         charNum -:= 1
+      }
+   end
+
    # Handle a new signature #
    method handleNewSignature(context, results_table)
       local _context, sig_tables := [], methodName, objectName, linked_classes, imported_classes,
-         internal_classes, package_classes, m, className, built_in_functions, linked_procedures,
+         internal_classes, package_classes, m, className, built_in_functions, linked_procedures, records,
          imported_procedures, internal_procedures, package_procedures, line, charNum
       
       currentSigItems := []
@@ -158,6 +188,15 @@ class SignatureHandler(
                   internal_classes[className]["methods"][methodName]["type"] := "method"
                   put(currentSigItems, internal_classes[className]["methods"][methodName])
                }
+            }
+
+            # Check if function is the constructor of a record #
+            records := filehandler.getInternalRecords()
+            if member(records, methodName) then {
+               put(sig_tables, updateResults(methodName, records[methodName], results_table))
+               records[methodName]["name"] := methodName
+               records[methodName]["type"] := "record"
+               put(currentSigItems, records[methodName])
             }
 
             # Check if function is a constructor #

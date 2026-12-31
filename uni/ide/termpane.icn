@@ -1,0 +1,1307 @@
+#
+# termpane.icn - a terminal in the IDE's bottom pane
+#
+# A TermPane runs the user's shell, or another program, in a
+# pseudo-terminal, draws its screen and gives it the keys that are typed
+# and what the mouse does.  TermScreen keeps the screen and the lines that
+# have left it, and termkeys.icn has the codes of the keys.
+#
+
+import gui
+$include "guih.icn"
+$include "keysyms.icn"
+$include "ideh.icn"
+
+$define TERM_MARGIN 6         # pixels at the left of the text
+$define TERM_DRAW 25          # milliseconds between two drawings at least
+$define TERM_HOLD 150         # as long a program can ask not to be drawn
+$define TERM_CONTRAST 4       # how much text differs from what is behind it
+
+# the bits of a term_pen
+$define PEN_BOLD 1
+$define PEN_FAINT 2
+$define PEN_ITALIC 4
+$define PEN_LINE 8
+$define PEN_SWAP 16
+$define PEN_HIDE 32
+$define PEN_STRIKE 64
+
+#
+# How the characters of a pen are drawn: the window with the font, the
+# colours, and the bits of the pen.  exact is the colour as it was asked
+# for, when fg is another one that can be read.
+#
+record term_style(pen, win, fg, bg, bits, exact)
+
+#
+# The place where a selection begins or ends: a line, counted from the
+# first one that the terminal had, and a column.
+#
+record term_spot(line, col)
+
+class TermPane : Component(
+   job,         # the program that runs, an IdeJob, or &null
+   argv,        # its words
+   dir,         # the directory it was started in
+   name,        # how it is called
+   is_shell,    # non-null if it is the user's shell
+   screen,      # its TermScreen
+   vsb,         # the scroll bar
+   font,        # the font of the text
+   cell_w, cell_h,       # the size of a character
+   ascent,      # from the top of a character to its base line
+   exact,       # non-null if a string is as wide as its characters
+   top,         # the line at the top of the view, counted as in a
+                # term_spot, or &null to follow the end
+   sel_from, sel_to,     # the ends of the selection, or &null
+   selecting,   # "char", "word" or "line" while the mouse selects
+   pressed,     # the button that was pressed, for the program, or &null
+   told,        # the cell that the program was told of last
+   styles,      # byte of a pen -> its term_style
+   fonts,       # "", "bold" ... -> the window with that font
+   drawn,       # what is drawn of each row, to draw only what is new
+   stale,       # non-null if something waits to be drawn
+   drawn_at     # when it was drawn last
+   )
+
+   method is_running()
+      return \job
+   end
+
+   #
+   # Run the program words[1] with its arguments in directory where; with
+   # words omitted, the user's shell.
+   #
+   method start(words, where, what)
+      if \job then fail
+      if /words then {
+         is_shell := 1
+         argv := user_shell()
+         }
+      else {
+         is_shell := &null
+         argv := words
+         }
+      dir := where
+      name := \what | file_name(argv[1])
+      return begin()
+   end
+
+   #
+   # Start the program that was chosen.
+   #
+   method begin()
+      local sch
+      job := IdeJob()
+      sch := ide_scheme()
+      screen.colour_fg := xterm_colour(sch.fg)
+      screen.colour_bg := xterm_colour(sch.bg)
+      if not job.start(argv, dir, self, "on_output", "on_end",
+                       [screen.rows, screen.cols]) then {
+         job := &null
+         say("Cannot start " || name)
+         fail
+         }
+      ide.update_tools()
+      return
+   end
+
+   #
+   # The user's shell.  On macOS a terminal gives each shell the settings
+   # of a login, which is where the PATH comes from.
+   #
+   method user_shell()
+      local s
+      s := ("" ~== getenv("SHELL")) | "/bin/sh"
+      return if ide_is_mac() then [s, "-l"] else [s]
+   end
+
+   method xterm_colour(c)
+      local s
+      # both bytes of a value are the same
+      map(ide_to_hex(c)) ? {
+         c := ""
+         while s := move(2) do c ||:= "/" || s || s
+         }
+      return c[2:0]
+   end
+
+   #
+   # The program has written s.
+   #
+   method on_output(j, s)
+      local n
+      n := screen.dropped
+      screen.write(s)
+      while j.send(get(screen.answers))
+      if n < screen.dropped | \top | \selecting then forget_lines()
+      if \screen.bell then {
+         screen.bell := &null
+         if \has_focus then Alert(parent_dialog.win)
+         }
+      changed()
+      return
+   end
+
+   #
+   # Lines have been forgotten or cleared: neither the view nor the
+   # selection goes on to what is not there.
+   #
+   method forget_lines()
+      if \top <= screen.dropped then top := screen.dropped + 1
+      if \top - screen.dropped >= last_first() then top := &null
+      if \sel_from & not (there(sel_from) & there(sel_to)) then
+         sel_from := sel_to := &null
+      if \selecting & not there(pressed) then selecting := pressed := &null
+      return
+   end
+
+   #
+   # Succeeds if there is a line at p, a term_spot.
+   #
+   method there(p)
+      return 1 <= p.line - screen.dropped <= screen.count()
+   end
+
+   #
+   # The program has ended.  A shell that was left makes way: the pane
+   # closes, if there is another one.
+   #
+   method on_end(j)
+      local r, s
+      job := &null
+      r := j.result() | &null
+      if \is_shell & (r === 0 | \j.stopped) & ide.terminal_ended(self) then return
+      s := name || (if \j.stopped then " was stopped"
+                    else if /r | r === 0 then " has ended"
+                    else if type(r) == "integer" then
+                       " has ended with exit status " || r
+                    else " was ended by the signal " || r)
+      say(s || (if \is_shell then ": Return starts it again"
+                else ": Return runs it again"))
+      ide.update_tools()
+      return
+   end
+
+   #
+   # Show text s of the IDE's own in a line of the screen.
+   #
+   method say(s)
+      screen.settle()
+      screen.write("\e[2m" || s || "\e[0m\r\n")
+      changed()
+      return
+   end
+
+   #
+   # Give the program s to read.
+   #
+   method send(s)
+      if /job then {
+         if s == ("\r" | "\n") then begin()
+         return
+         }
+      job.send(s)
+      return
+   end
+
+   method stop()
+      return (\job).stop()
+   end
+
+   #
+   # Begin again with a new shell.
+   #
+   method close()
+      screen := TermScreen(screen.rows, screen.cols)
+      sel_from := sel_to := top := &null
+      start(, dir)
+      invalidate()
+      return
+   end
+
+   method quit()
+      (\job).quit()
+   end
+
+   # ------------------------------------------------------------------
+   # The view
+   # ------------------------------------------------------------------
+
+   #
+   # The number of the first line in view, counted from the oldest one
+   # that is kept.
+   #
+   method first_line()
+      return if \top then top - screen.dropped else last_first()
+   end
+
+   #
+   # The same when the end is in view.
+   #
+   method last_first()
+      return screen.count() - screen.rows + 1
+   end
+
+   #
+   # Have line i at the top of the view; the last ones are followed.
+   #
+   method show_from(i)
+      # a program with a screen of its own has nothing above it
+      if \screen.main then i := last_first()
+      i <:= 1
+      top := if i < last_first() then i + screen.dropped else &null
+      changed()
+      return
+   end
+
+   method on_vsb(ev)
+      show_from(vsb.get_value() + 1)
+   end
+
+   #
+   # Something has to be drawn: now, or soon if that was just done.
+   #
+   method changed()
+      stale := 1
+      if ide_msec() - drawn_at >= TERM_DRAW then tick()
+      else if not is_ticking() then set_ticker(TERM_DRAW, TERM_DRAW)
+      return
+   end
+
+   method tick()
+      if /stale & is_ticking() then return stop_ticker()
+      # a menu or a dialog can be over the pane
+      if \(\parent_dialog).unique_flag then {
+         if not is_ticking() then set_ticker(TERM_DRAW, TERM_DRAW)
+         return
+         }
+      # what is hidden is drawn when it is shown
+      if /cwin | is_hidden() | /parent_dialog.is_open then {
+         if is_ticking() then stop_ticker()
+         return
+         }
+      if member(screen.modes, "?2026") & ide_msec() - drawn_at < TERM_HOLD then {
+         if not is_ticking() then set_ticker(TERM_DRAW, TERM_DRAW)
+         return
+         }
+      draw()
+      return
+   end
+
+   #
+   # Draw all of it.
+   #
+   method display(buffer_flag)
+      if /screen | /cell_w then return
+      drawn := list(screen.rows)
+      Fg(fonts[""], ide_scheme().bg)
+      FillRectangle(fonts[""], x, y, w, h)
+      draw(1)
+      vsb.display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+      return
+   end
+
+   #
+   # Draw the rows that have changed; into the buffer only if buffered is
+   # not null.
+   #
+   method draw(buffered)
+      local r, i, l, key, first, cur, yy, y1, y2
+      stale := &null
+      drawn_at := ide_msec()
+      first := first_line()
+      cur := cursor_line()
+      every r := 1 to screen.rows do {
+         i := first + r - 1
+         l := screen.line(i) | &null
+         key := (\l).change || "," || selected(i)
+         if i = \cur then
+            key ||:= "," || screen.x || (if \has_focus then "f" else "") ||
+                     screen.cursor_shape
+         if drawn[r] === key then next
+         drawn[r] := key
+         yy := y + (r - 1) * cell_h
+         draw_row(l, i, yy, i = \cur | &null)
+         /y1 := yy
+         y2 := yy + cell_h
+         }
+      if /buffered & \y1 then
+         CopyArea(cbwin, cwin, x, y1, w - vsb.w, y2 - y1, x, y1)
+      show_bar(buffered)
+      return
+   end
+
+   #
+   # The line of the cursor, or fails if it is not shown.
+   #
+   method cursor_line()
+      if member(screen.modes, "?25") then
+         return screen.count() - screen.rows + screen.y
+      return -1
+   end
+
+   #
+   # The bar shows which of the lines are in view.
+   #
+   method show_bar(buffered)
+      local n, v
+      n := if \screen.main then screen.rows else screen.count()
+      v := if \screen.main then 0 else first_line() - 1
+      if vsb.get_total_size() = n & vsb.get_value() = v &
+         vsb.get_page_size() = screen.rows then return
+      vsb.set_page_size(screen.rows)
+      vsb.set_total_size(n)
+      vsb.set_value(v)
+      if /buffered then vsb.display()
+      return
+   end
+
+   #
+   # Draw line l, the i-th one, at yy; with the cursor if is_cur is not
+   # null.
+   #
+   method draw_row(l, i, yy, is_cur)
+      local sch, a, b, n, pens, order, s1, s2, c
+      sch := ide_scheme()
+      Fg(fonts[""], sch.bg)
+      FillRectangle(fonts[""], x, yy, w - vsb.w, cell_h)
+      if /l then return
+      n := *l.text
+      n >:= screen.cols
+      s1 := s2 := 0
+      selected(i) ? {
+         s1 := integer(tab(many(&digits)))
+         move(1)
+         s2 := integer(tab(many(&digits)))
+         }
+      if order := order_of(l) then {
+         draw_ordered(l, order, yy, s1, s2)
+         n := *order + 1
+         }
+      else {
+         pens := l.pens
+         a := 1
+         while a <= n do {
+            b := many(cset(pens[a]), pens, a) | (a + 1)
+            b >:= n + 1
+            draw_run(l, a, b, x + TERM_MARGIN + (a - 1) * cell_w, yy,
+                     style(pens[a]))
+            a := b
+            }
+         n := 1
+         }
+      # what is selected is drawn over that
+      every a := max(s1, n) to s2 - 1 do
+         if c := character(l, a) then
+            draw_cell(c, x + TERM_MARGIN + (a - 1) * cell_w, yy, cells_of(l, a),
+                      style(l.pens[a] | "\x00").win, sch.fg, sch.sel, 0)
+      if \is_cur then draw_cursor(l, yy, order)
+      return
+   end
+
+   #
+   # The pixel where column a of line l begins.
+   #
+   method column_x(l, a, order)
+      local i
+      if /order then return x + TERM_MARGIN + (a - 1) * cell_w
+      every i := 1 to *order do
+         if order[i] = a then return x + TERM_MARGIN + (i - 1) * cell_w
+      return x + TERM_MARGIN + (a - 1) * cell_w
+   end
+
+   #
+   # Draw columns a to b of line l at xx, all of one style.
+   #
+   method draw_run(l, a, b, xx, yy, st)
+      local s, i, c, n
+      if st.bg ~=== ide_scheme().bg then {
+         Fg(st.win, st.bg)
+         FillRectangle(st.win, xx, yy, (b - a) * cell_w, cell_h)
+         }
+      s := l.text[a:b]
+      if iand(st.bits, PEN_HIDE) > 0 then return
+      Fg(st.win, st.fg)
+      if \l.wide & upto('\x01\x02', s) then {
+         i := a
+         s ? while not pos(0) do {
+            if c := tab(many(~'\x01\x02')) then {
+               draw_ascii(st.win, c, xx + (i - a) * cell_w, yy)
+               i +:= *c
+               }
+            else {
+               if ="\x01" then {
+                  n := cells_of(l, i)
+                  draw_wide(st, \l.wide[i], xx + (i - a) * cell_w, yy, n)
+                  }
+               else move(1)
+               i +:= 1
+               }
+            }
+         }
+      else draw_ascii(st.win, s, xx, yy)
+      if iand(st.bits, PEN_LINE) > 0 then
+         FillRectangle(st.win, xx, yy + ascent + 1, (b - a) * cell_w, 1)
+      if iand(st.bits, PEN_STRIKE) > 0 then
+         FillRectangle(st.win, xx, yy + ascent * 2 / 3, (b - a) * cell_w, 1)
+      return
+   end
+
+   method draw_ascii(W, s, xx, yy)
+      local i
+      if \exact then {
+         # blanks need no drawing
+         s ? {
+            i := tab(many(' ')) | ""
+            if not pos(0) then
+               DrawString(W, xx + *i * cell_w, yy + ascent, trim(tab(0)))
+            }
+         return
+         }
+      every i := upto(~' ', s) do
+         DrawString(W, xx + (i - 1) * cell_w, yy + ascent, s[i])
+      return
+   end
+
+   #
+   # Draw c, a character that is not ASCII, into n cells.
+   #
+   method draw_wide(st, c, xx, yy, n)
+      local k
+      k := ch_code(c, 1, ch_size(c, 1))
+      if *c = 3 then {
+         # blocks are parts of a picture, which has the colours it asks for
+         if 16r2580 <= k < 16r25A0 | 16rE0B0 <= k <= 16rE0B3 then
+            Fg(st.win, \st.exact)
+         if term_glyph(st.win, k, xx, yy, cell_w, cell_h, st.bg) then {
+            Fg(st.win, st.fg)
+            return
+            }
+         }
+      # one that is not as wide as its cells is in their middle
+      k := (n * cell_w - TextWidth(st.win, c)) / 2
+      k <:= 0
+      DrawString(st.win, xx + k, yy + ascent, c)
+      return
+   end
+
+   #
+   # Draw one character c, which has n cells, in the given colours.
+   #
+   method draw_cell(c, xx, yy, n, W, fg, bg, bits)
+      Fg(W, bg)
+      FillRectangle(W, xx, yy, n * cell_w, cell_h)
+      Fg(W, fg)
+      if *c > 1 then draw_wide(term_style(, W, fg, bg, bits), c, xx, yy, n)
+      else if c ~== " " then DrawString(W, xx, yy + ascent, c)
+      return
+   end
+
+   #
+   # The character in column i of line l, a blank past its end; fails in
+   # the second column of one that has two.
+   #
+   method character(l, i)
+      local c
+      c := l.text[i] | " "
+      if c == "\x02" then fail
+      return if c == "\x01" then \l.wide[i] else c
+   end
+
+   method cells_of(l, i)
+      return if l.text[i + 1] == "\x02" then 2 else 1
+   end
+
+   #
+   # Draw the cursor over what is in its cell: filled while the pane has
+   # the keyboard.
+   #
+   method draw_cursor(l, yy, order)
+      local c, i, xx, n, sch, W, st
+      sch := ide_scheme()
+      i := screen.x
+      if l.text[i] == "\x02" then i -:= 1
+      c := character(l, i) | " "
+      n := cells_of(l, i)
+      xx := column_x(l, i, order)
+      st := style(l.pens[i] | "\x00")
+      W := st.win
+      if \has_focus & \job & screen.cursor_shape = 0 then
+         return draw_cell(c, xx, yy, n, W, sch.bg, sch.fg, 0)
+      Fg(W, sch.fg)
+      if /has_focus | /job then
+         Rectangle(W, xx, yy, n * cell_w - 1, cell_h - 1)
+      else if screen.cursor_shape = 1 then
+         FillRectangle(W, xx, yy + cell_h - 2, n * cell_w, 2)
+      else FillRectangle(W, xx, yy, 2, cell_h)
+      return
+   end
+
+   # ------------------------------------------------------------------
+   # Text that goes from right to left.  A program with a screen of its
+   # own puts it in order itself; that of others is shown as in an editor.
+   # ------------------------------------------------------------------
+
+   #
+   # The columns of line l in the order they are shown; fails if that is
+   # the usual one.
+   #
+   method order_of(l)
+      local L, g, s, from, i, k
+      if /l.wide | \screen.main then fail
+      s := ""
+      # the column of each byte
+      from := []
+      every i := 1 to *l.text do
+         if l.text[i] == "\x02" then next
+         else {
+            k := character(l, i)
+            s ||:= k
+            every 1 to *k do put(from, i)
+            }
+      if not bidi_needed(s) then fail
+      L := []
+      every g := !bidi_glyphs(s) do {
+         # the columns that the glyph stands for
+         i := &null
+         every k := g.a to g.b - 1 do
+            if i ~=== from[k] then {
+               i := from[k]
+               put(L, i)
+               if l.text[i + 1] == "\x02" then put(L, i + 1)
+               }
+         }
+      return L
+   end
+
+   #
+   # Draw line l, whose columns are shown in the order of that list; those
+   # from s1 to before s2 are selected.
+   #
+   method draw_ordered(l, order, yy, s1, s2)
+      local s, from, g, i, xx, st, k, n, c, word, room, last, marks, on
+      s := ""
+      from := []
+      every i := 1 to *l.text do
+         if c := character(l, i) then {
+            s ||:= c
+            every 1 to *c do put(from, i)
+            }
+      xx := x + TERM_MARGIN
+      word := ""
+      room := 0
+      marks := []
+      every g := !bidi_glyphs(s) do {
+         i := &null
+         n := 0
+         every k := g.a to g.b - 1 do
+            if i ~=== from[k] then {
+               i := from[k]
+               n +:= cells_of(l, i)
+               }
+         st := style(l.pens[from[g.a]])
+         # the letters of a word are drawn together, or they do not join
+         if room > 0 & (/g.rtl | g.str == " " | st ~=== last) then {
+            draw_word(word, xx, yy, room, last, marks)
+            xx +:= room * cell_w
+            word := ""
+            room := 0
+            marks := []
+            }
+         last := st
+         on := if s1 <= i < s2 then 1 else &null
+         if \g.rtl & g.str ~== " " then {
+            if \on then put(marks, room, n)
+            word ||:= g.str
+            room +:= n
+            }
+         else {
+            draw_cell(g.str, xx, yy, n, st.win, st.fg,
+                      if \on then ide_scheme().sel else st.bg, st.bits)
+            xx +:= n * cell_w
+            }
+         }
+      if room > 0 then draw_word(word, xx, yy, room, last, marks)
+      return
+   end
+
+   #
+   # Draw s, the glyphs of a word that is read from the right, at the right
+   # of n cells.  marks lists the cells of it that are selected: how many are
+   # before them, and their number.
+   #
+   method draw_word(s, xx, yy, n, st, marks)
+      local k, i
+      Fg(st.win, st.bg)
+      FillRectangle(st.win, xx, yy, n * cell_w, cell_h)
+      Fg(st.win, ide_scheme().sel)
+      every i := 1 to *marks by 2 do
+         FillRectangle(st.win, xx + marks[i] * cell_w, yy, marks[i + 1] * cell_w,
+                       cell_h)
+      Fg(st.win, st.fg)
+      k := n * cell_w - glyph_width(st.win, s)
+      k <:= 0
+      draw_glyphs(st.win, xx + k, yy + ascent, s)
+      return
+   end
+
+   # ------------------------------------------------------------------
+   # Fonts and colours
+   # ------------------------------------------------------------------
+
+   #
+   # How characters with the pen of byte b are drawn.
+   #
+   method style(b)
+      local p, st, fg, bg, k, sch, own
+      p := \screen.pens[b] | screen.pens["\x00"]
+      if (st := \styles[b]).pen === p then return st
+      sch := ide_scheme()
+      # bold text in one of the first colours is in its bright one
+      fg := p.fg
+      if iand(p.bits, PEN_BOLD) > 0 & type(fg) == "integer" & fg < 8 then fg +:= 8
+      fg := colour(fg) | sch.fg
+      bg := colour(p.bg) | sch.bg
+      if iand(p.bits, PEN_SWAP) > 0 then fg :=: bg
+      own := fg
+      if fg ~== bg then fg := readable(fg, bg)
+      if iand(p.bits, PEN_FAINT) > 0 then fg := ide_mix(fg, bg, 0.4)
+      k := ""
+      if iand(p.bits, PEN_BOLD) > 0 then k ||:= ",bold"
+      if iand(p.bits, PEN_ITALIC) > 0 then k ||:= ",italic"
+      return styles[b] := term_style(p, font_window(k), fg, bg, p.bits, own)
+   end
+
+   #
+   # Colour c of a pen: a number or "r,g,b"; fails if it is the usual one.
+   #
+   method colour(c)
+      local n
+      static light, dark, level
+      initial {
+         light := []
+         every put(light, ide_hex(
+            "24292F" | "CF222E" | "1A7F37" | "9A6700" | "0969DA" | "8250DF" | "1B7C83" | "D0D7DE" |
+            "57606A" | "E5484D" | "2DA44E" | "BF8700" | "218BFF" | "A475F9" | "3192AA" | "FFFFFF"))
+         dark := []
+         every put(dark, ide_hex(
+            "2B3138" | "F47067" | "57AB5A" | "C69026" | "539BF5" | "B083F0" | "39C5CF" | "C9D1D9" |
+            "768390" | "FF938A" | "6BC46D" | "DAAA3F" | "6CB6FF" | "DCBDFB" | "56D4DD" | "FFFFFF"))
+         level := [0, 95, 135, 175, 215, 255]
+         }
+      if type(\c) == "string" then return c
+      n := \c | fail
+      if n < 16 then
+         return (if ide_scheme().name == "dark" then dark else light)[n + 1]
+      if n >= 232 then {
+         n := (8 + (n - 232) * 10) * 257
+         return n || "," || n || "," || n
+         }
+      n -:= 16
+      return level[n / 36 + 1] * 257 || "," || level[n / 6 % 6 + 1] * 257 || "," ||
+             level[n % 6 + 1] * 257
+   end
+
+   #
+   # Colour fg, or one like it that can be read on bg.
+   #
+   method readable(fg, bg)
+      local a, b, k, limit, light, dark
+      b := brightness(bg)
+      a := brightness(fg)
+      if contrast(a, b) >= TERM_CONTRAST then return fg
+      # lighter text gets lighter still and darker text darker, unless
+      # that is not enough
+      light := contrast(1.0, b)
+      dark := contrast(0.0, b)
+      limit := if (a >= b & light >= TERM_CONTRAST) | dark < TERM_CONTRAST |
+                  (a >= b & light > dark) then "65535,65535,65535"
+               else "0,0,0"
+      every k := 1 to 9 do {
+         a := ide_mix(fg, limit, k / 10.0)
+         if contrast(brightness(a), b) >= TERM_CONTRAST then return a
+         }
+      return limit
+   end
+
+   method contrast(a, b)
+      return if a > b then (a + 0.05) / (b + 0.05) else (b + 0.05) / (a + 0.05)
+   end
+
+   #
+   # How bright colour c is, from 0.0 to 1.0.
+   #
+   method brightness(c)
+      local n, w, v
+      n := 0.0
+      w := [0.2126, 0.7152, 0.0722]
+      c ? while v := integer(tab(many(&digits))) / 65535.0 do {
+         n +:= pop(w) * v ^ 2.2
+         move(1) | break
+         }
+      return n
+   end
+
+   #
+   # The window that draws with the font of the pane and k, "" or
+   # ",bold" and the like.
+   #
+   method font_window(k)
+      if \fonts[k] then return fonts[k]
+      return fonts[k] := Clone(fonts[""], "font=" || font || k) | fonts[""]
+   end
+
+   #
+   # Use font f for the text.
+   #
+   method set_font(f)
+      font := f
+      if \cbwin then {
+         measure()
+         resize()
+         invalidate()
+         }
+      return
+   end
+
+   method measure()
+      local W
+      every Uncouple(!\fonts)
+      fonts := table()
+      styles := table()
+      W := fonts[""] := Clone(cbwin, "font=" || font, "fillstyle=solid",
+                              "drawop=copy", "linewidth=1", "linestyle=solid") |
+                        Clone(cbwin, "fillstyle=solid")
+      cell_w := TextWidth(W, "m")
+      cell_h := WAttrib(W, "fheight")
+      cell_w <:= 1
+      cell_h <:= 1
+      ascent := WAttrib(W, "ascent")
+      exact := if TextWidth(W, repl("mi", 50)) = 100 * cell_w then 1 else &null
+      return
+   end
+
+   #
+   # The colours of the scheme have changed.
+   #
+   method set_colours()
+      styles := table()
+      invalidate()
+      return
+   end
+
+   method init(dont_force_new_win)
+      self.Component.init(dont_force_new_win)
+      measure()
+   end
+
+   #
+   # The pane has another size: so has the terminal.
+   #
+   method resize()
+      local r, c
+      self.Component.resize()
+      /cell_w := WAttrib(cwin, "fwidth")
+      /cell_h := WAttrib(cwin, "fheight")
+      r := h / cell_h
+      c := (w - TERM_MARGIN - vsb.w) / cell_w
+      r <:= 2
+      c <:= 10
+      if r ~= screen.rows | c ~= screen.cols then {
+         screen.resize(r, c)
+         forget_lines()
+         (\job).resize(r, c)
+         }
+      return
+   end
+
+   # ------------------------------------------------------------------
+   # The selection
+   # ------------------------------------------------------------------
+
+   #
+   # The columns of line i that are selected, "a,b" for those from a to
+   # before b; "" for none.
+   #
+   method selected(i)
+      local a, b, n
+      if /sel_from then return ""
+      n := i + screen.dropped
+      a := sel_from
+      b := sel_to
+      if before(b, a) then a :=: b
+      if n < a.line | n > b.line then return ""
+      a := if n = a.line then a.col else 1
+      b := if n = b.line then b.col else screen.cols + 1
+      return if a < b then a || "," || b else ""
+   end
+
+   method before(a, b)
+      return a.line < b.line | (a.line = b.line & a.col < b.col)
+   end
+
+   method has_selection()
+      return \sel_from & (sel_from.line ~= sel_to.line | sel_from.col ~= sel_to.col)
+   end
+
+   #
+   # The text that is selected.
+   #
+   method selection()
+      local s, i, n, l
+      if not has_selection() then return ""
+      s := ""
+      every i := sel_from.line to sel_to.line by
+                 (if sel_from.line <= sel_to.line then 1 else -1) do {
+         n := i - screen.dropped
+         l := screen.line(n) | next
+         selected(n) ? {
+            n := screen.text_of(n, integer(tab(many(&digits))),
+                                move(1) & integer(tab(many(&digits)))) | ""
+            }
+         # a line that goes on in the next one is one line
+         if i < max(sel_from.line, sel_to.line) & /l.wrapped then n ||:= "\n"
+         s := if sel_from.line <= sel_to.line then s || n else n || s
+         }
+      return s
+   end
+
+   method clear_selection()
+      if \sel_from then {
+         sel_from := sel_to := &null
+         changed()
+         }
+      return
+   end
+
+   method select_all()
+      sel_from := term_spot(screen.dropped + 1, 1)
+      sel_to := term_spot(screen.dropped + screen.count(), screen.cols + 1)
+      return changed()
+   end
+
+   #
+   # The place in the text at the mouse; a character belongs to it from
+   # its middle on if half is not null.
+   #
+   method spot_at_mouse(half)
+      local r, c, i, order, l
+      r := (&y - y) / cell_h
+      if &y < y then r := -1
+      r >:= screen.rows
+      i := first_line() + r
+      i <:= 1
+      i >:= screen.count()
+      c := (&x - x - TERM_MARGIN + (if \half then cell_w / 2 else 0)) / cell_w + 1
+      c <:= 1
+      c >:= screen.cols + 1
+      if order := order_of(screen.line(i)) then c := order[c]
+      return term_spot(i + screen.dropped, c)
+   end
+
+   #
+   # Select from what was pressed to the mouse, by words or lines.
+   #
+   method select_to_mouse()
+      local p, a, b
+      p := spot_at_mouse(if selecting == "char" then 1 else &null)
+      if selecting == "char" then sel_to := p
+      else {
+         a := word_at(pressed)
+         b := word_at(p)
+         if before(p, pressed) then a :=: b
+         sel_from := a[1]
+         sel_to := b[2]
+         }
+      return changed()
+   end
+
+   #
+   # The ends of the word at p, or of the line if lines are selected.
+   #
+   method word_at(p)
+      local s, a, b, l, n
+      static wordch
+      initial wordch := &letters ++ &digits ++ '_./-~+:@%#=?&,' ++ (&cset -- &ascii) ++ '\x01\x02'
+      n := p.line - screen.dropped
+      l := screen.line(n) | return [p, p]
+      if selecting == "line" then
+         return [term_spot(p.line, 1), term_spot(p.line, screen.cols + 1)]
+      s := l.text
+      a := p.col
+      if not any(wordch, s, a) then return [term_spot(p.line, a), term_spot(p.line, a + 1)]
+      b := many(wordch, s, a)
+      while any(wordch, s, 0 < a - 1) do a -:= 1
+      return [term_spot(p.line, a), term_spot(p.line, b)]
+   end
+
+   #
+   # Copy what is selected; fails if nothing is.
+   #
+   method copy_selection()
+      if not has_selection() then fail
+      get_clipboard().set_content(selection())
+      return
+   end
+
+   #
+   # Type what the clipboard has.  A program that asks for it hears where
+   # it begins and ends, so that it does not take it for commands.
+   #
+   method paste()
+      local s, t
+      s := string(get_clipboard().get_content()) | fail
+      t := ""
+      s ? {
+         while t ||:= tab(upto('\r\n')) do {
+            t ||:= "\r"
+            ="\r\n" | move(1)
+            }
+         t ||:= tab(0)
+         }
+      if member(screen.modes, "?2004") then {
+         # the text cannot end it itself
+         s := ""
+         t ? {
+            while s ||:= tab(find("\e[201~")) do move(6)
+            s ||:= tab(0)
+            }
+         t := "\e[200~" || s || "\e[201~"
+         }
+      typed(t)
+      return
+   end
+
+   # ------------------------------------------------------------------
+   # What the user does
+   # ------------------------------------------------------------------
+
+   #
+   # Send s, which the user has typed: the end is in view again.
+   #
+   method typed(s)
+      sel_from := sel_to := &null
+      if \top then {
+         top := &null
+         changed()
+         }
+      send(s)
+      return
+   end
+
+   #
+   # Take the event e of a key.  Fails if it is one of the IDE's.
+   #
+   method takes_key(e)
+      local k, s
+      if \selecting then return
+      k := ide_key_name(e) | ""
+      case k of {
+         "C-S-c":      return copy_selection() | &null
+         "C-S-v" | "S-Insert": return paste() | &null
+         "C-S-a":      return select_all()
+         "S-PgUp":     return show_from(first_line() - screen.rows + 1)
+         "S-PgDn":     return show_from(first_line() + screen.rows - 1)
+         }
+      if ide_is_mac() & &meta & type(e) == "string" then
+         case k of {
+            "C-c": return copy_selection() | &null
+            "C-v": return paste() | &null
+            "C-a": return select_all()
+            "C-k": return clear()
+            default: fail
+            }
+      # the keys of the IDE that a program in a terminal has no use for
+      if k == ("C-Tab" | "C-S-Tab" | "C-PgUp" | "C-PgDn") then fail
+      if k ? (="C-" & (="S-" | "") & any(&digits ++ '`~')) then fail
+      if k ? (="C-S-" & any(&lcase) & move(1) & pos(0)) then fail
+      # function keys are for a program that has the whole screen
+      if /screen.main & k ? (tab(many('CMS-')) | "", ="F" & many(&digits)) &
+         ide_find_command(e) then fail
+      if s := term_key(e, screen.modes) then typed(s)
+      return
+   end
+
+   #
+   # Forget the lines above the screen, and have the shell draw a new one.
+   #
+   method clear()
+      screen.write("\e[3J")
+      sel_from := sel_to := top := &null
+      if /screen.main then send("\^l")
+      return changed()
+   end
+
+   method handle_event(e)
+      vsb.handle_event(e)
+      if \parent_dialog.unique_flag then return
+      if e === (&lpress | &mpress | &rpress) then {
+         if in_region() & not vsb.in_region() then handle_press(e)
+         }
+      else if e === (&ldrag | &mdrag | &rdrag) then {
+         if \selecting then {
+            # beyond the edge the text moves
+            if &y < y then show_from(first_line() - 1 - (y - &y) / 20)
+            else if &y > y + h then show_from(first_line() + 1 + (&y - y - h) / 20)
+            select_to_mouse()
+            }
+         else if type(pressed) == "integer" then tell_mouse(pressed + 32, "M")
+         }
+      else if e === (&lrelease | &mrelease | &rrelease) then {
+         if \selecting then {
+            selecting := pressed := &null
+            if not has_selection() then clear_selection()
+            }
+         else if type(pressed) == "integer" then {
+            tell_mouse(pressed, "m")
+            pressed := &null
+            }
+         }
+      else if e === (-13 | -14) then {
+         if in_region() then handle_wheel(e)
+         }
+      else if e === -12 & member(screen.modes, "?1003") & in_region() then
+         tell_mouse(35, "M")
+      return
+   end
+
+   #
+   # Succeeds if the program wants to know of the mouse.  With Shift the
+   # mouse is the user's.
+   #
+   method wants_mouse()
+      if &shift | /job then fail
+      return member(screen.modes, "?1000" | "?1002" | "?1003" | "?9")
+   end
+
+   method handle_press(e)
+      local p
+      if wants_mouse() then {
+         pressed := if e === &lpress then 0 else if e === &mpress then 1 else 2
+         return tell_mouse(pressed, "M")
+         }
+      if e === &rpress then return uidlog.TerminalMenu.popup(self)
+      if e ~=== &lpress then return
+      p := spot_at_mouse()
+      if (&control | &meta) & open_place(p) then return
+      if &shift & \sel_from then {
+         selecting := "char"
+         pressed := sel_from
+         return select_to_mouse()
+         }
+      selecting := case parent_dialog.get_click_count() of {
+         1: "char"
+         2: "word"
+         default: "line"
+         }
+      if selecting == "char" then {
+         sel_from := sel_to := pressed := spot_at_mouse(1)
+         changed()
+         }
+      else {
+         pressed := p
+         select_to_mouse()
+         }
+      return
+   end
+
+   #
+   # Go to the place in a file that the text at p names, as a message of
+   # the compiler does; fails if it names none.
+   #
+   method open_place(p)
+      local s, q, fn
+      s := screen.text_of(p.line - screen.dropped, 1, screen.cols + 1)
+      q := ide_place_in(s) | fail
+      fn := q.file
+      if q.a <= p.col < q.b then {
+         if not (fn[1] == "/") then
+            fn := (\screen.dir | \dir | ".") || "/" || fn
+         return ide.open_place(fn, q.line)
+         }
+   end
+
+   method handle_wheel(e)
+      local n
+      if wants_mouse() then {
+         if in_region() then tell_mouse(if e = -13 then 64 else 65, "M")
+         return
+         }
+      if \screen.main then {
+         # less and the like are moved with the arrow keys
+         n := term_key(if e = -13 then Key_Up else Key_Down, screen.modes, 1)
+         if \job then send(repl(n, 3))
+         return
+         }
+      return show_from(first_line() + (if e = -13 then -3 else 3))
+   end
+
+   #
+   # Tell the program of the mouse: button b, and "M", or "m" for its
+   # release.
+   #
+   method tell_mouse(b, what)
+      local c, r, k
+      # the program may have ended since the button was pressed
+      if not member(screen.modes, "?1000" | "?1002" | "?1003" | "?9") then return
+      # a drag is only told to those that ask for it
+      if 32 <= b < 64 & not member(screen.modes, "?1002" | "?1003") then return
+      c := (&x - x - TERM_MARGIN) / cell_w + 1
+      r := (&y - y) / cell_h + 1
+      c <:= 1
+      r <:= 1
+      c >:= screen.cols
+      r >:= screen.rows
+      k := b || "," || c || "," || r || what
+      if 32 <= b < 64 & told === k then return
+      told := k
+      if &shift then b +:= 4
+      if &meta then b +:= 8
+      if &control then b +:= 16
+      if /job then return
+      if member(screen.modes, "?1006") then
+         job.send("\e[<" || b || ";" || c || ";" || r || what)
+      else {
+         if what == "m" then b := ior(b, 3)
+         if c < 224 & r < 224 then
+            job.send("\e[M" || char(b + 32) || char(c + 32) || char(r + 32))
+         }
+      return
+   end
+
+   method got_focus(e)
+      self.Component.got_focus(e)
+      if member(screen.modes, "?1004") then (\job).send("\e[I")
+   end
+
+   method lost_focus(e)
+      self.Component.lost_focus(e)
+      if member(screen.modes, "?1004") then (\job).send("\e[O")
+   end
+
+   #
+   # The keys that move between the components stay here.
+   #
+   method keeps(e)
+      return
+   end
+
+   method take_focus()
+      get_parent_dialog_reference().set_focus(self)
+      return
+   end
+
+   initially(a[])
+      self.Component.initially()
+      set_accepts_focus()
+      screen := TermScreen(24, 80)
+      drawn_at := 0
+      drawn := []
+      vsb := IdeScrollBar()
+      vsb.set_pos("100%-" || IDE_SB, 0)
+      vsb.set_size(IDE_SB, "100%")
+      vsb.set_page_size(24)
+      vsb.set_total_size(24)
+      vsb.set_increment_size(1)
+      vsb.set_value(0)
+      vsb.connect(self, "on_vsb", SCROLLBAR_DRAGGED_EVENT)
+      vsb.connect(self, "on_vsb", SCROLLBAR_PRESSED_EVENT)
+      vsb.clear_accepts_focus()
+      add(vsb)
+      set_fields(a)
+end
+
+#
+# The menu of the right mouse button in a terminal.
+#
+class TermMenu : PopupMenu(
+   pane,        # the TermPane
+   copy_item, close_item
+   )
+
+   method add_item(lab, key, handler)
+      local m
+      m := IdeMenuItem()
+      m.set_label(lab)
+      m.set_label_right(\key)
+      m.connect(self, handler, ACTION_EVENT)
+      menu.add(m)
+      return m
+   end
+
+   method add_separator()
+      local m
+      m := MenuSeparator()
+      m.set_is_shaded()
+      menu.add(m)
+      return m
+   end
+
+   method popup(t)
+      pane := t
+      if pane.has_selection() then copy_item.clear_is_shaded()
+      else copy_item.set_is_shaded()
+      close_item.set_label(if pane.is_running() then "Kill Terminal"
+                           else "Close Terminal")
+      self.PopupMenu.popup()
+   end
+
+   method on_copy(ev)
+      pane.copy_selection()
+   end
+
+   method on_paste(ev)
+      pane.paste()
+   end
+
+   method on_select_all(ev)
+      pane.select_all()
+   end
+
+   method on_clear(ev)
+      pane.clear()
+   end
+
+   method on_new(ev)
+      ide.new_terminal()
+   end
+
+   method on_close(ev)
+      ide.close_terminal(pane)
+   end
+
+   initially(a[])
+      local c
+      self.PopupMenu.initially()
+      set_menu(Menu())
+      c := if ide_is_mac() then "Cmd+" else "Ctrl+Shift+"
+      copy_item := add_item("Copy", c || "C", "on_copy")
+      add_item("Paste", c || "V", "on_paste")
+      add_item("Select All", c || "A", "on_select_all")
+      add_separator()
+      add_item("Clear", if ide_is_mac() then "Cmd+K" else &null, "on_clear")
+      add_separator()
+      add_item("New Terminal", ide_command_key("new_terminal"), "on_new")
+      close_item := add_item("Close Terminal", , "on_close")
+      set_fields(a)
+end
+
+#
+# Draw s, which is in the order and the forms it is shown in, or measure
+# it: the DrawString() and TextWidth() of the IDE would order it again.
+#
+procedure draw_glyphs(W, x, y, s)
+   static draw
+   initial draw := proc("DrawString", 0)
+   set_utf8(W)
+   return draw(W, x, y, s)
+end
+
+procedure glyph_width(W, s)
+   static width
+   initial width := proc("TextWidth", 0)
+   set_utf8(W)
+   return width(W, s)
+end

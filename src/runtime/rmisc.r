@@ -1693,15 +1693,17 @@ int findipc(int line)
       return (word*)0;
 #endif                                  /* MultiProgram */
 
-   /* follow upwards, i levels */
-   while (level) {
-      if ((fp == NULL) || (fp->pf_ilevel == level))
-         break;
-      fp = fp->pf_pfp;
-      --level;
-      }
+   if (level <= 0)
+      return (word*)0;
 
-   if ((fp == NULL) || (level == 0))
+   /*
+    * A frame holds the ipc at which its caller called: that of level n
+    * is in frame n - 1, counted from the newest.
+    */
+   while (fp != NULL && --level > 0)
+      fp = fp->pf_pfp;
+
+   if (fp == NULL)
       return (word*)0;
    else
       return fp->pf_ipc.opnd;

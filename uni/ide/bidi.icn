@@ -1,0 +1,416 @@
+#
+# bidi.icn - the order and the forms of the letters of a line
+#
+# A window draws one glyph for each character, from left to right.  Text in
+# Arabic or Hebrew needs more: its characters go from right to left, and an
+# Arabic letter has another form where it joins the letters beside it.
+# bidi_glyphs() gives the glyphs of a line in the order they are drawn, each
+# with the columns of the characters it stands for.
+#
+# The order follows the Unicode Bidirectional Algorithm (UAX #9) for a line
+# that goes from left to right, as source code does; the characters that
+# embed, override or isolate a direction have no effect.  A joined letter
+# is one of the Arabic presentation forms (U+FB50 to U+FDFF and U+FE70 to
+# U+FEFC), and lam with alef after it is one glyph.  No graphics here: the
+# procedures are also run by tests/ide.
+#
+
+#
+# A glyph, or what is drawn as one: the text of s from column a to before
+# column b, the string that draws it, whether it is read from right to left
+# (non-null), and, if it stands for more than one character, the column of
+# the second one.
+#
+record bidi_glyph(a, b, str, rtl, second)
+
+#
+# A character while its line is put in order: its columns, code point,
+# kind (bidi_class()), and level, which is odd where the text goes from right to left.
+#
+record bidi_char(a, b, code, kind, level)
+
+#
+# Succeeds if s may have characters that go from right to left.
+#
+procedure bidi_needed(s)
+   static lead
+   # the first bytes of U+0580 to U+07FF, U+08A0 to U+08FF and U+F000 on
+   initial lead := cset(&cset[16rD6 + 1 : 16rE1 + 1]) ++ char(16rEF)
+   return upto(lead, s)
+end
+
+#
+# The string that draws s in a window: the glyphs of the whole of it.
+#
+procedure bidi_text(s)
+   local t
+   if not bidi_needed(s) then return s
+   t := ""
+   every t ||:= (!bidi_glyphs(s)).str
+   return t
+end
+
+#
+# The glyphs of line s, from left to right.  breaks is a list of columns in
+# ascending order: at each of them the text starts anew, so that what is
+# before it has no effect on the order of what follows.  The parts of a
+# line of source, such as its string literals, stay in their order so.
+#
+procedure bidi_glyphs(s, breaks)
+   local L, chars, i, j, part, c
+   chars := bidi_chars(s)
+   L := []
+   if not bidi_needed(s) then {
+      every c := !chars do put(L, bidi_glyph(c.a, c.b, bidi_shown(s, c)))
+      return L
+      }
+   i := 1
+   every j := (!\breaks | *s + 1) do {
+      part := []
+      while chars[i].a < j do {
+         put(part, chars[i])
+         i +:= 1
+         }
+      if *part > 0 then L |||:= bidi_part(s, part)
+      }
+   return L
+end
+
+#
+# The characters of s.
+#
+procedure bidi_chars(s)
+   local L, i, n, c
+   L := []
+   i := 1
+   while n := ch_next(s, i) do {
+      c := ch_code(s, i, ch_size(s, i))
+      put(L, bidi_char(i, n, c, , 0))
+      i := n
+      }
+   return L
+end
+
+#
+# The string that draws character c of s: its bytes, or a sign in the place
+# of a byte that is not a character of any kind.
+#
+procedure bidi_shown(s, c)
+   return if 16r80 <= c.code < 16rA0 then ch_char(16rFFFD) else s[c.a:c.b]
+end
+
+#
+# The glyphs of the characters in list part of line s, in their order.
+#
+procedure bidi_part(s, part)
+   local L, out, c, i, j, k
+   bidi_levels(part)
+   L := bidi_shape(s, part)
+   # L is in the order of the text: what goes from right to left is turned
+   # round, and in that the numbers are turned back
+   out := []
+   i := 1
+   while i <= *L do {
+      if /L[i].rtl then {
+         put(out, L[i])
+         i +:= 1
+         next
+         }
+      j := i
+      while \L[j].rtl do j +:= 1
+      k := j - 1
+      while k >= i do {
+         if L[k].rtl = 1 then {
+            put(out, L[k])
+            k -:= 1
+            }
+         else {
+            # a number
+            c := k
+            while c > i & L[c - 1].rtl = 2 do c -:= 1
+            every put(out, L[c to k])
+            k := c - 1
+            }
+         }
+      i := j
+      }
+   every c := !out do if \c.rtl = 2 then c.rtl := &null
+   return out
+end
+
+#
+# The class of code point c, as the algorithm has them: "L", "R" and "A"
+# (Arabic letters) have a direction, "E" and "N" are digits, "+", "%" and
+# "," belong to numbers, and "o" is anything else.
+#
+procedure bidi_class(c)
+   static ascii
+   initial {
+      ascii := table("o")
+      every ascii[ord(!&letters)] := "L"
+      every ascii[ord(!&digits)] := "E"
+      every ascii[ord(!"+-")] := "+"
+      every ascii[ord(!"#$%")] := "%"
+      every ascii[ord(!",./:")] := ","
+      }
+   if c < 16r80 then return ascii[c]
+   if c < 16r590 then
+      return if 16rA0 <= c < 16rC0 & c ~= (16rAA | 16rB5 | 16rBA) then "o"
+             else "L"
+   if c < 16r900 then {
+      if c < 16r600 | 16r7C0 <= c < 16r860 then return "R"
+      if 16r660 <= c <= 16r669 | c = (16r66B | 16r66C | 16r6DD) |
+         c < 16r606 then return "N"
+      if 16r6F0 <= c <= 16r6F9 then return "E"
+      if c = 16r66A then return "%"
+      if c = 16r60C then return ","
+      if c = (16r60E | 16r60F | 16r6DE | 16r6E9) | c < 16r608 then return "o"
+      return "A"
+      }
+   if 16r2000 <= c < 16r2C00 | 16r3000 <= c < 16r3021 then return "o"
+   if 16rFB1D <= c < 16rFB50 then return "R"
+   if 16rFB50 <= c < 16rFE00 | 16rFE70 <= c < 16rFEFF then
+      return if c = (16rFD3E | 16rFD3F) then "o" else "A"
+   if 16r10800 <= c < 16r11000 | 16r1E800 <= c < 16r1F000 then return "R"
+   if 16rFE10 <= c < 16rFE70 | 16rFF01 <= c < 16rFF10 | c >= 16r1F000 then
+      return "o"
+   return "L"
+end
+
+#
+# Work out the levels of the characters of list L, which is on a line that
+# goes from left to right.
+#
+procedure bidi_levels(L)
+   local i, j, k, c, n, last, t, before, after
+   n := *L
+   every c := !L do c.kind := bidi_class(c.code)
+   # a mark without a letter goes with the line (W1)
+   if ch_joined(L[1].code) then L[1].kind := "L"
+   # numbers: after an Arabic letter they are Arabic (W2, W3)
+   last := "L"
+   every c := !L do
+      case c.kind of {
+         "L" | "R": last := c.kind
+         "A": {
+            last := "A"
+            c.kind := "R"
+            }
+         "E": if last == "A" then c.kind := "N"
+         }
+   # a sign between two digits, and those beside one (W4 to W6)
+   every i := 2 to n - 1 do
+      if (t := L[i - 1].kind) == L[i + 1].kind &
+         ((L[i].kind == "," & t == ("E" | "N")) |
+          (L[i].kind == "+" & t == "E")) then L[i].kind := t
+   i := 1
+   while i <= n do {
+      if L[i].kind == "%" then {
+         j := i
+         while L[j].kind == "%" do j +:= 1
+         t := if L[0 < i - 1 | n + 1].kind == "E" | L[j].kind == "E" then "E"
+              else "o"
+         every L[i to j - 1].kind := t
+         i := j
+         }
+      else i +:= 1
+      }
+   # numbers of a text from left to right are part of it (W7)
+   last := "L"
+   every c := !L do
+      case c.kind of {
+         "L" | "R": last := c.kind
+         "E": if last == "L" then c.kind := "L"
+         "+" | "%" | ",": c.kind := "o"
+         }
+   bidi_brackets(L)
+   # what is between two of one direction goes with them (N1), the rest with
+   # the line (N2)
+   i := 1
+   before := "L"
+   while i <= n do {
+      if L[i].kind == "o" then {
+         j := i
+         while L[j].kind == "o" do j +:= 1
+         after := if j > n then "L" else bidi_side(L[j])
+         every L[i to j - 1].kind := if before == after == "R" then "R" else "L"
+         i := j
+         }
+      else {
+         before := bidi_side(L[i])
+         i +:= 1
+         }
+      }
+   every c := !L do
+      c.level := case c.kind of {
+         "L": 0
+         "R": 1
+         default: 2
+         }
+   return L
+end
+
+#
+# The direction that character c gives to what is beside it.
+#
+procedure bidi_side(c)
+   return if c.kind == "L" then "L" else "R"
+end
+
+#
+# A pair of brackets goes with the line, but one round text from right to
+# left that follows such text goes with that (N0).
+#
+procedure bidi_brackets(L)
+   local stack, i, j, k, c, p, side
+   static closes
+   initial {
+      closes := table()
+      closes[ord(")")] := ord("(")
+      closes[ord("]")] := ord("[")
+      closes[ord("}")] := ord("{")
+      }
+   stack := []
+   every i := 1 to *L do {
+      c := L[i]
+      if c.kind ~== "o" then next
+      if c.code = (40 | 91 | 123) then push(stack, i)
+      else if p := \closes[c.code] then {
+         every j := 1 to *stack do
+            if L[stack[j]].code = p then {
+               k := stack[j]
+               every 1 to j do pop(stack)
+               side := &null
+               every c := L[k + 1 to i - 1] do
+                  if c.kind == "L" then {
+                     side := "L"
+                     break
+                     }
+                  else if c.kind ~== "o" then side := "R"
+               if \side == "R" then {
+                  j := k - 1
+                  while j > 0 & L[j].kind == "o" do j -:= 1
+                  if j = 0 | bidi_side(L[j]) == "L" then side := "L"
+                  }
+               L[k].kind := L[i].kind := \side
+               break
+               }
+         }
+      }
+end
+
+#
+# The forms of the Arabic letters: a table from a code point to a list of
+# the forms that stand alone, at the end, at the start and in the middle of
+# joined letters.  A letter that does not join the one after it has two.
+#
+procedure bidi_forms()
+   local i, c
+   static forms
+   initial {
+      forms := table()
+      # U+0621 to U+064A have theirs in one row from U+FE80
+      c := 16rFE80
+      every i := 16r621 to 16r64A do {
+         if 16r63B <= i <= 16r640 then next
+         forms[i] := case i of {
+            16r621: [c]
+            16r622 | 16r623 | 16r624 | 16r625 | 16r627 | 16r629 | 16r62F |
+            16r630 | 16r631 | 16r632 | 16r648 | 16r649: [c, c + 1]
+            default: [c, c + 1, c + 2, c + 3]
+            }
+         c +:= *forms[i]
+         }
+      forms[16r649] |||:= [16rFBE8, 16rFBE9]
+      # letters of Persian, Urdu and other languages
+      forms[16r671] := [16rFB50, 16rFB51]
+      every i := [16r67B, 16rFB52] | [16r67E, 16rFB56] | [16r680, 16rFB5A] |
+                 [16r67A, 16rFB5E] | [16r67F, 16rFB62] | [16r679, 16rFB66] |
+                 [16r6A4, 16rFB6A] | [16r6A6, 16rFB6E] | [16r684, 16rFB72] |
+                 [16r683, 16rFB76] | [16r686, 16rFB7A] | [16r687, 16rFB7E] |
+                 [16r6A9, 16rFB8E] | [16r6AF, 16rFB92] | [16r6B3, 16rFB96] |
+                 [16r6B1, 16rFB9A] | [16r6BB, 16rFBA0] | [16r6C1, 16rFBA6] |
+                 [16r6BE, 16rFBAA] | [16r6AD, 16rFBD3] | [16r6D0, 16rFBE4] |
+                 [16r6CC, 16rFBFC] do
+         forms[i[1]] := [i[2], i[2] + 1, i[2] + 2, i[2] + 3]
+      every i := [16r68D, 16rFB82] | [16r68C, 16rFB84] | [16r68E, 16rFB86] |
+                 [16r688, 16rFB88] | [16r698, 16rFB8A] | [16r691, 16rFB8C] |
+                 [16r6BA, 16rFB9E] | [16r6C0, 16rFBA4] | [16r6D2, 16rFBAE] |
+                 [16r6D3, 16rFBB0] | [16r6C7, 16rFBD7] | [16r6C6, 16rFBD9] |
+                 [16r6C8, 16rFBDB] | [16r6CB, 16rFBDE] | [16r6C5, 16rFBE0] |
+                 [16r6C9, 16rFBE2] do
+         forms[i[1]] := [i[2], i[2] + 1]
+      }
+   return forms
+end
+
+#
+# Succeeds if character c of s joins the one after it, or, with before, the
+# one before it, as far as that one does.
+#
+procedure bidi_joins(s, c, before)
+   local f
+   static zwnj
+   initial zwnj := ch_char(16r200C)
+   # what draws nothing belongs to the character before it
+   if c.b - c.a > 2 & /before & find(zwnj, s, c.a, c.b) then fail
+   if c.code = 16r640 then return
+   f := \bidi_forms()[c.code] | fail
+   return *f >= (if \before then 2 else 4)
+end
+
+#
+# The glyphs of the characters of list part of line s, in the order of the
+# text; the rtl of a glyph is its level, if that is not 0.
+#
+procedure bidi_shape(s, part)
+   local L, i, c, d, f, g, joined, t, n
+   static mirror, alefs
+   initial {
+      mirror := table()
+      every t := "()" | "[]" | "{}" | "<>" do {
+         mirror[ord(t[1])] := t[2]
+         mirror[ord(t[2])] := t[1]
+         }
+      mirror[16rAB] := ch_char(16rBB)
+      mirror[16rBB] := ch_char(16rAB)
+      # alef after lam, and the glyph of the two of them alone
+      alefs := table()
+      alefs[16r622] := 16rFEF5
+      alefs[16r623] := 16rFEF7
+      alefs[16r625] := 16rFEF9
+      alefs[16r627] := 16rFEFB
+      }
+   L := []
+   i := 1
+   while i <= *part do {
+      c := part[i]
+      g := bidi_glyph(c.a, c.b, bidi_shown(s, c), (0 < c.level) | &null)
+      if c.level = 1 then {
+         n := ch_size(s, c.a)
+         if f := \bidi_forms()[c.code] then {
+            joined := if d := part[0 < i - 1] & d.level = 1 & *f > 1 &
+                         bidi_joins(s, d) then 1 else 0
+            d := part[i + 1] | &null
+            if c.code = 16r644 & t := alefs[(\d).code] & \t &
+               bidi_joins(s, c) then {
+               g.str := ch_char(t + joined) || s[c.a + n:c.b] ||
+                        s[d.a + ch_size(s, d.a):d.b]
+               g.b := d.b
+               g.second := d.a
+               i +:= 1
+               }
+            else {
+               if bidi_joins(s, c) & (find(ch_char(16r200D), s, c.a, c.b) |
+                     ((\d).level = 1 & bidi_joins(s, d, 1))) then
+                  joined +:= 2
+               g.str := ch_char(f[joined + 1] | f[1]) || s[c.a + n:c.b]
+               }
+            }
+         else if t := \mirror[c.code] then g.str := t || s[c.a + n:c.b]
+         }
+      put(L, g)
+      i +:= 1
+      }
+   return L
+end

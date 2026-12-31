@@ -5,7 +5,7 @@
 link lspclient
 
 procedure main()
-   local r, ids, i, labels
+   local r, ids, i, labels, good
    lsp_init()
    lsp_open("scope.icn")
    labels := []
@@ -119,6 +119,16 @@ procedure main()
    put(labels, "references to point"); put(ids, lsp_at("textDocument/references", "inclass.icn", 3, 10,
        table("context", table("includeDeclaration", "__true__"))))
    put(labels, "definition of point"); put(ids, lsp_at("textDocument/definition", "inclass.icn", 11, 18))
+   # a document that had a syntax error has its scopes again as soon as
+   # the error is gone
+   good := "procedure main()\n   local s\n   s := 1\n   write(s)\nend\n" ||
+           "procedure two(a)\n   return a + 1\nend\n"
+   lsp_open("bad.icn", good)
+   put(labels, "highlight s"); put(ids, lsp_at("textDocument/documentHighlight", "bad.icn", 2, 3))
+   lsp_change("bad.icn", replace(good, "write(s)", "write(s"), 2)
+   put(labels, "highlight s with a syntax error"); put(ids, lsp_at("textDocument/documentHighlight", "bad.icn", 2, 3))
+   lsp_change("bad.icn", good, 3)
+   put(labels, "highlight s once it is gone"); put(ids, lsp_at("textDocument/documentHighlight", "bad.icn", 2, 3))
    r := lsp_run("scopes")
    every i := 1 to *ids do
       lsp_show(labels[i], lsp_reply(r, ids[i]))

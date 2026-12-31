@@ -7,24 +7,31 @@
 # request has a response, also one that udb cannot do, and the editor
 # hears of the program's end.
 #
+# An editor without a terminal for the program does the terminal's part
+# itself, for a program in a directory whose name has a blank.
+#
 # UDB is the udb to test, and TEST_SRCDIR the directory of this file.
 #
 
 import json
 
-global sock, seq, udbs, log
+global sock, io, seq, udbs, log, udb, port
 
 procedure main()
-   local udb, port, src, v
-
    udb := getenv("UDB") | "../../bin/udb"
-   src := table("path", absolute((getenv("TEST_SRCDIR") | ".") || "/data/deep.icn"))
    udbs := []
    log := open("local/udb.out", "w") | stop("cannot write local/udb.out")
    &random := gettimeofday().usec
+   editor()
+   ide()
+end
+
+# Start a udb, with options if any, and connect to it.
+procedure connect(options[])
+   sock := &null
    every 1 to 20 do {                   # the port can be in use
       port := 20000 + ?9000
-      start([udb, "--adapter", port])
+      start([udb, "--adapter", port] ||| options)
       every 1 to 50 do {
          if sock := open("127.0.0.1:" || port, "n") then break break
          delay(100)
@@ -32,8 +39,19 @@ procedure main()
       }
    \sock | give_up("cannot reach udb")
    seq := 0
-
    request("initialize", table())
+   await("response", "initialize")
+end
+
+#
+# An editor that has a terminal for the program, which runs udb's proxy
+# in it.
+#
+procedure editor()
+   local src, v
+
+   src := table("path", absolute((getenv("TEST_SRCDIR") | ".") || "/data/deep.icn"))
+   connect()
    request("launch", table("program", "local/../deepprog.icn"))
    await("request", "runInTerminal")
    send(table("type", "response", "command", "runInTerminal", "success", "__true__",
@@ -58,14 +76,29 @@ procedure main()
                                               "expression", "2 * n"))["result"])
    write("command: ", image(answer("evaluate", table("context", "repl",
                                               "expression", "-exec bt"))["result"]))
-   answer("pause")
+   answer("stepBack")
    breakpoints(src, 8)
    watchpoints("n", "", "read", "write")    # the second replaces the first
    watchpoints("n", "= ", "write")          # no value to compare with
    watchpoints("n", "")
    request("continue", table("threadId", 1))
    stopped()
-   breakpoints(src, 21)                     # more frames than fit a page
+   # A hit condition counts the arrivals at a breakpoint, those where its
+   # condition succeeds.  One that is not understood is said to be.
+   breakpoints(src, table("line", 17, "hitCondition", "% 5"))
+   every 1 to 2 do {
+      request("continue", table("threadId", 1))
+      stopped()
+      write("n is ", answer("evaluate", table("context", "watch", "frameId", 0,
+                                              "expression", "n"))["result"])
+      }
+   breakpoints(src, table("line", 17, "condition", "n < 2", "hitCondition", "= 2"),
+               table("line", 21, "hitCondition", "often"))
+   request("continue", table("threadId", 1))
+   stopped()
+   write("n is ", answer("evaluate", table("context", "watch", "frameId", 0,
+                                           "expression", "n"))["result"])
+   # more frames than fit a page
    request("continue", table("threadId", 1))
    stopped()
    request("stackTrace", table("threadId", 1))
@@ -76,6 +109,198 @@ procedure main()
    answer("stackTrace", table("threadId", 1))
    request("disconnect")
    await("response", "disconnect")
+   close(sock)
+end
+
+#
+# An editor without a terminal: it reads what the program writes, and
+# writes what the program reads, on udb's second port.  The program and
+# its source are in a directory whose name has a blank, and so has one
+# of the program's arguments.  It runs in a directory and with an environment
+# variable of the launch request.
+#
+procedure ide()
+   local src, v, k
+
+   write("--- without a terminal")
+   src := table("path", absolute("local/sp ace/ide.icn"))
+   # udb listens on one address only, with both ports
+   connect("--host", "127.0.0.1")
+   elsewhere("the editor", port)
+   request("launch", table("program", absolute("local/sp ace/ide.icn"),
+                           "args", ["one", "two words"], "cwd", "local/sp ace",
+                           "env", table("UDB_TEST_VAR", "a value")))
+   await("request", "runInTerminal")
+   every 1 to 50 do {
+      if io := open("127.0.0.1:" || port + 10, "n") then break
+      delay(100)
+      }
+   \io | give_up("cannot reach the program")
+   elsewhere("the terminal", port + 10)
+   # no terminal, so no process of one
+   send(table("type", "response", "command", "runInTerminal", "success", "__true__"))
+   await("response", "launch")
+   # A breakpoint on a line without code is at the next line that has
+   # some, in the file: there is none after the last procedure.
+   breakpoints(src, 20, 42, 55)
+   breakpoints(src, 28)
+   request("configurationDone")
+   stopped()
+   program("arg: one\narg: two words\nin sp ace with a value\n")
+   # A line that calls a procedure stops the program when it is arrived
+   # at, not when the procedure returns to it.
+   breakpoints(src, 31)
+   every 1 to 2 do {
+      request("continue", table("threadId", 1))
+      stopped()
+      write("i is ", answer("evaluate", table("context", "watch", "frameId", 0,
+                                              "expression", "i"))["result"])
+      }
+   # The caller is in a loop over a generator.  The breakpoint has a
+   # condition, which fails in the first call.
+   breakpoints(src, table("line", 39, "condition", "n = 2"))
+   request("continue", table("threadId", 1))
+   stopped()
+   request("stackTrace", table("threadId", 1))
+   every show(!await("response", "stackTrace")["body"]["stackFrames"])
+   # the variables of the caller, and those of a method
+   variables(1)
+   # A condition that is no expression stops the program with the error,
+   # on a line that calls a method.
+   breakpoints(src, table("line", 32, "condition", "total +"), 11)
+   request("continue", table("threadId", 1))
+   stopped()
+   request("continue", table("threadId", 1))
+   stopped()
+   variables(0)
+   # an expression has a value or fails; an error in it is not a value
+   every v := "was + n" | "was > n" | "was +" | "n / was" do
+      write("watch ", v, ": ", answer("evaluate", table("context", "watch", "frameId", 0,
+                                                       "expression", v))["result"])
+   # the fields of the object are variables in its method
+   every v := "count * 2" | "self.step := 4" | "step" | "step := 1" | "self.step" do
+      write("watch ", v, ": ", answer("evaluate", table("context", "watch", "frameId", 0,
+                                                       "expression", v))["result"])
+   # a name under the mouse that is not one of this frame
+   every v := "step" | "total" do
+      write("hover ", v, ": ", answer("evaluate", table("context", "hover", "frameId", 0,
+                                                       "expression", v))["result"])
+   every v := "n + 1" | "n +" | "n < 0" do
+      write("set was to ", v, ": ", answer("setVariable", table("variablesReference", 2,
+                                               "name", "was", "value", v))["value"])
+   # The fields of an object have their names, and can be assigned.  A
+   # set has members, which cannot.
+   every v := !answer("variables", table("variablesReference", 4))["variables"] do
+      if v["name"] == "self" then {
+         members("self", v["variablesReference"])
+         write("set step: ", answer("setVariable", table("variablesReference", v["variablesReference"],
+                                                         "name", "step", "value", "2"))["value"])
+         }
+   every v := "[self, 3]" | "set(7, \"a\")" do {
+      v := answer("evaluate", table("context", "watch", "frameId", 0, "expression", v))
+      members(v["result"] ? tab(upto('_')), v["variablesReference"])
+      }
+   answer("setVariable", table("variablesReference", v["variablesReference"], "name", "7", "value", "8"))
+   # a part of the members, and the keys of a table in order
+   every k := "table(1, \"b\", \"c\", \"d\", \"a\", 0, 3, 4)" | "[10, 20, 30, 40]" do {
+      v := answer("evaluate", table("context", "watch", "frameId", 0, "expression", k))
+      members("all of them", v["variablesReference"])
+      members("two after the first", v["variablesReference"], 1, 2)
+      }
+   # the method returns to the line of the breakpoint: no second stop
+   request("continue", table("threadId", 1))
+   await("response", "continue")
+   # The program runs on and on, and udb reads requests meanwhile: it
+   # refuses to evaluate, sets a breakpoint, and pauses the program.
+   writes(io, "spin\n")
+   program("spinning\n")
+   answer("evaluate", table("context", "watch", "frameId", 0, "expression", "turns"))
+   breakpoints(src, 53)
+   stopped()
+   breakpoints(src)
+   request("continue", table("threadId", 1))
+   await("response", "continue")
+   if answer("pause") then write("pause: done")
+   stopped()
+   request("continue", table("threadId", 1))
+   await("response", "continue")
+   # "Continuing." is the last word of udb until the program stops
+   await("event", "output")
+   # An interrupt stops it too.  One that comes while udb itself is at
+   # work, before the program goes on or at a clock tick, is not for the
+   # program: then send another.
+   every 1 to 20 do {
+      kill(udbs[-1], "SIGINT")
+      if *select(sock, 2000) > 0 then break
+      }
+   stopped()
+   if answer("pause") then write("pause: done")
+   request("stackTrace", table("threadId", 1))
+   write("in ", await("response", "stackTrace")["body"]["stackFrames"][1]["name"])
+   answer("evaluate", table("context", "repl", "expression", "spinning := &null"))
+   # a tracepoint of udb's console stops the program too
+   answer("evaluate", table("context", "repl", "expression", "-exec trace write"))
+   request("continue", table("threadId", 1))
+   stopped()
+   answer("evaluate", table("context", "repl", "expression", "-exec delete trace 1"))
+   request("continue", table("threadId", 1))
+   program("read: spin\n")
+   write("exited: ", await("event", "exited")["body"]["exitCode"])
+   # udb ends when the editor goes away without a word
+   close(sock)
+   close(io)
+   every 1 to 100 do {
+      if v := wait(udbs[-1], "n") then break
+      delay(100)
+      }
+   write(if \v then "udb has ended" else "udb goes on without an editor")
+end
+
+# udb must not listen on an address that it was not given
+procedure elsewhere(what, n)
+   local f
+   writes("from another address, ", what, ": ")
+   if f := open("127.0.0.2:" || n, "n", 2000) then {
+      close(f)
+      write("accepted")
+      }
+   else write("refused")
+end
+
+# the scopes of a frame, but for the globals, and their variables
+procedure variables(frame)
+   local s, v
+   every s := !answer("scopes", table("frameId", frame))["scopes"] do
+      if s["name"] ~== "Globals" then {
+         writes(s["name"], " of frame ", frame, ":")
+         every v := !answer("variables", table("variablesReference",
+                                               s["variablesReference"]))["variables"] do
+            writes(" ", v["name"], "=", v["value"] ? tab(upto('_') | 0))
+         write()
+         }
+end
+
+# the members of a structure, or count of them after the first start
+procedure members(what, ref, start, count)
+   local v, t
+   writes(what, ":")
+   t := table("variablesReference", 0 < ref)
+   t["start"] := \start
+   t["count"] := \count
+   every v := !answer("variables", t)["variables"] do
+      writes(" ", v["name"], "=", v["value"] ? tab(upto('_') | 0))
+   write()
+   return
+end
+
+# what the program has written, when it has written all of s
+procedure program(s)
+   local got := ""
+   while *got < *s do {
+      if *select(io, 20000) = 0 then give_up("the program writes nothing")
+      got ||:= ready(io) | give_up("the program has gone")
+      }
+   got ? while write("program: ", tab(upto('\n'))) do move(1)
 end
 
 # What udb and the program write goes to a file: it comes at any time.
@@ -94,11 +319,14 @@ end
 procedure breakpoints(src, lines[])
    local L, b
    L := []
-   every put(L, table("line", !lines))
+   # a line, or a breakpoint as the request has it
+   every b := !lines do
+      put(L, if type(b) == "table" then b else table("line", b))
    request("setBreakpoints", table("source", src, "breakpoints", L))
    writes("breakpoints:")
    every b := !await("response", "setBreakpoints")["body"]["breakpoints"] do
-      writes(" ", if b["verified"] === "__true__" then b["line"] else "not set")
+      writes(" ", if b["verified"] === "__true__" then b["line"] else "not set",
+             " (" || (\b["message"] ? tab(find(":"))) || ")" | "")
    write()
 end
 
@@ -117,14 +345,18 @@ end
 procedure stopped()
    local e
    e := await("event", "stopped")
-   write("stopped: ", e["body"]["reason"])
+   writes("stopped: ", e["body"]["reason"])
+   # the error of a breakpoint's condition
+   \e["body"]["description"] ? if tab(find("in its condition: ")) then writes(", ", tab(0))
+   write()
 end
 
 # An editor in another directory opens the source by its path.
 procedure show(frame)
    local path
    path := frame["source"]["path"]
-   write("frame: ", frame["name"], " line ", frame["line"], ", ",
+   # the image of a structure has a number that can differ
+   write("frame: ", frame["name"] ? tab(upto('_') | 0), " line ", frame["line"], ", ",
          if not stat(path) then "no source"
          else if path[1] == "/" & not find("/../", path) then "source found"
          else "source path is not whole")

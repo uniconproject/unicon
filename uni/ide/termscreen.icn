@@ -1,0 +1,1353 @@
+#
+# termscreen.icn - the screen of a terminal
+#
+# A TermScreen takes what a program writes to its terminal and keeps the
+# picture that makes: lines of characters with their colours, the cursor,
+# and the lines that have left the screen at its top.  It understands what
+# xterm does with 256 colours, as far as programs use it.  No graphics
+# here: the class is also used by tests/ide, and TermPane draws it.
+#
+
+link chartext
+
+$define TERM_LINES 10000      # lines that are kept above the screen
+$define TERM_LONGEST 100000   # characters of a sequence without end that
+                              # are waited for
+$define TERM_PENS 250         # colours that the lines can have at a time
+$define TERM_SORT 2000        # changes of lines before those in use are found again
+
+$define PLAIN "\x00"          # the byte of the pen without any colours
+
+# in the text of a line, for characters that are not ASCII
+$define CH_WIDE "\x01"        # the character is in the table of the line
+$define CH_REST "\x02"        # the right half of the one before it
+
+# what a pen has beside its colours, as bits
+$define PEN_BOLD 1
+$define PEN_FAINT 2
+$define PEN_ITALIC 4
+$define PEN_LINE 8
+$define PEN_SWAP 16
+$define PEN_HIDE 32
+$define PEN_STRIKE 64
+
+#
+# A line: a byte for each of its characters, a byte for the pen of each,
+# and the characters that are not ASCII by their columns, or &null for
+# none.  Columns past the end are blank.  change is a number that is
+# another one after each change; wrapped is non-null if the text goes on
+# in the next line.
+#
+record term_line(text, pens, wide, change, wrapped)
+
+#
+# How characters are drawn: the colours of the text and behind it, each
+# &null for the usual one, a number from 0 to 255, or "r,g,b"; and the
+# sum of the PEN_ bits.
+#
+record term_pen(fg, bg, bits)
+
+#
+# What is saved and restored with the cursor.
+#
+record term_place(x, y, pen, code, origin, charsets, shift)
+
+class TermScreen(
+   rows, cols,          # the size
+   lines,               # the lines of the screen, a list
+   above,               # the lines that have left it, the oldest first
+   dropped,             # number of lines that have been forgotten
+   main,                # lines of the main screen while a program uses
+                        # the other one, or &null
+   x, y,                # the cursor, from 1
+   past,                # non-null if the last column was written: the next
+                        # character goes to the next line
+   top, bottom,         # the lines that scroll
+   pens,                # the pens in use: byte -> term_pen
+   sorted_out,          # value of changes when those not in use were forgotten
+   codes,               # what a pen has -> its byte
+   pen, code,           # the pen in use, and its byte
+   charsets, shift,     # the character sets G0 and G1, and which is used
+   saved, main_saved,   # places of the cursor
+   tabs,                # the columns of the tab stops, a set
+   modes,               # the modes that are on, a set: "?25" and so on
+   rest,                # the start of a sequence that is not complete
+   last,                # the character that was written last
+   changes,             # number of changes, for the lines
+   title,               # what the program calls the window, or &null
+   dir,                 # the directory that the shell says it is in
+   cursor_shape,        # 0 block, 1 underline, 2 bar
+   bell,                # non-null if the bell rang
+   answers,             # what is to be sent to the program, a list
+   colour_fg, colour_bg # the usual colours, "rrrr/gggg/bbbb", for programs
+                        # that ask
+   )
+
+   #
+   # A blank line, in the background colour of the pen.
+   #
+   method blank_line()
+      changes +:= 1
+      if /pen.bg then return term_line("", "", , changes)
+      return term_line(repl(" ", cols), repl(erased(), cols), , changes)
+   end
+
+   #
+   # The byte of the pen that an erased character has: only its
+   # background counts.
+   #
+   method erased()
+      if /pen.fg & pen.bits = 0 then return code
+      return pen_code(term_pen(, pen.bg, 0))
+   end
+
+   #
+   # Start again with a blank screen.
+   #
+   method reset()
+      pens := table()
+      codes := table()
+      sorted_out := changes
+      pen := term_pen(, , 0)
+      code := pen_code(pen)
+      lines := []
+      main := main_saved := past := title := dir := &null
+      modes := set("?7", "?25")
+      charsets := ["B", "B"]
+      shift := 1
+      cursor_shape := 0
+      x := y := top := 1
+      bottom := rows
+      saved := &null
+      every 1 to rows do put(lines, blank_line())
+      tab_stops()
+      return
+   end
+
+   method tab_stops()
+      tabs := set()
+      every insert(tabs, 9 to 1000 by 8)
+      return
+   end
+
+   #
+   # The byte of a pen like p.
+   #
+   method pen_code(p)
+      local k, c, n
+      k := pen_key(p)
+      if c := \codes[k] then return c
+      if *pens >= TERM_PENS / 2 then {
+         if changes - sorted_out > TERM_SORT then forget_pens()
+         if *pens >= TERM_PENS / 2 then {
+            # there are many colours at once: ones like them will do
+            p := term_pen(coarse(p.fg), coarse(p.bg), p.bits)
+            n := pen_key(p)
+            if c := \codes[n] then return codes[k] := c
+            if *pens >= TERM_PENS then return codes[k] := codes[n] := nearest(p)
+            k := n
+            }
+         }
+      every n := 0 to 255 do
+         if /pens[c := char(n)] then break
+      pens[c] := copy(p)
+      return codes[k] := c
+   end
+
+   method pen_key(p)
+      return (\p.fg | "") || ";" || (\p.bg | "") || ";" || p.bits
+   end
+
+   #
+   # Colour c with each of its parts one of nine.
+   #
+   method coarse(c)
+      local s
+      if type(c) ~== "string" then return c
+      s := ""
+      c ? while s ||:= max(0, min(255, (integer(tab(many(&digits))) / 257 + 16) /
+                                       32 * 32)) * 257 || "," do
+         move(1) | break
+      return s[1:-1]
+   end
+
+   #
+   # The byte of the pen most like p.
+   #
+   method nearest(p)
+      local c, d, best, least
+      best := PLAIN
+      every c := key(pens) do {
+         d := distance(p.fg, pens[c].fg) + distance(p.bg, pens[c].bg)
+         if p.bits ~= pens[c].bits then d +:= 500
+         if /least | d < least then {
+            least := d
+            best := c
+            }
+         }
+      return best
+   end
+
+   method distance(a, b)
+      local d, x, y
+      if a === b then return 0
+      if not (type(a) == type(b) == "string") then return 1000
+      d := 0
+      every 1 to 3 do {
+         x := a[1:upto(',', a) | 0]
+         y := b[1:upto(',', b) | 0]
+         d +:= abs(x - y) / 257
+         a := a[*x + 2:0] | ""
+         b := b[*y + 2:0] | ""
+         }
+      return d
+   end
+
+   #
+   # Forget the pens that no line has.
+   #
+   method forget_pens()
+      local used, l, k
+      sorted_out := changes
+      used := cset(code || PLAIN)
+      every l := !(lines | above | \main) do used ++:= cset(l.pens)
+      every k := key(codes) do
+         if not any(used, codes[k]) then {
+            delete(pens, codes[k])
+            delete(codes, k)
+            }
+      if *codes > 4 * TERM_PENS then {
+         codes := table()
+         every k := key(pens) do codes[pen_key(pens[k])] := k
+         }
+      return
+   end
+
+   #
+   # Make the screen r lines of c columns.  Lines go up out of the screen
+   # or come back into it, so that the cursor stays at its text; text at
+   # the right is kept.
+   #
+   method resize(r, c)
+      local n
+      r <:= 1
+      c <:= 2
+      if r = rows & c = cols then return
+      cols := c
+      if r < rows then {
+         n := rows - r
+         # blank lines under the cursor go first
+         while n > 0 & *lines > y & *trim(lines[-1].text) = 0 do {
+            pull(lines)
+            n -:= 1
+            }
+         every 1 to n do {
+            if /main then keep(pop(lines)) else pop(lines)
+            y -:= 1
+            }
+         }
+      else every n := 0 to r - rows - 1 do
+         if /main & *above > 0 & y = rows + n then {
+            push(lines, pull(above))
+            y +:= 1
+            }
+         else put(lines, blank_line())
+      if \main then {
+         # the cursor of the main screen stays at its text as well
+         n := (\main_saved).y | 1
+         while *main > r & *main > n & *trim(main[-1].text) = 0 do pull(main)
+         while *main > r do {
+            keep(pop(main))
+            n -:= 1
+            }
+         while *main < r do put(main, blank_line())
+         n <:= 1
+         (\main_saved).y := n
+         }
+      rows := r
+      y <:= 1
+      y >:= rows
+      x >:= cols
+      past := &null
+      top := 1
+      bottom := rows
+      return
+   end
+
+   #
+   # Put line l among those above the screen.
+   #
+   method keep(l)
+      put(above, l)
+      if *above > TERM_LINES then {
+         pop(above)
+         dropped +:= 1
+         }
+      return
+   end
+
+   #
+   # Line i, counted from the oldest one that is kept.
+   #
+   method line(i)
+      return above[0 < i] | lines[0 < i - *above]
+   end
+
+   method count()
+      return *above + *lines
+   end
+
+   #
+   # The program has written s.
+   #
+   method write(s)
+      local i, t
+      static plain
+      initial plain := &ascii[33:128] -- '\d'
+      s := ch_bytes(s)
+      if \rest then {
+         s := ch_bytes(rest || s)
+         rest := &null
+         }
+      s ? while not pos(0) do {
+         if t := tab(many(plain)) then put_text(t)
+         else {
+            i := &pos
+            if not sequence() then {
+               if *&subject - i > TERM_LONGEST then move(1)
+               else {
+                  rest := &subject[i:0]
+                  break
+                  }
+               }
+            }
+         }
+      return
+   end
+
+   #
+   # Take what is not plain text at &pos: a control character, a sequence
+   # or a character that is not ASCII.  Fails if it is not complete.
+   #
+   method sequence()
+      local c, i
+      i := &pos
+      c := move(1)
+      case c of {
+         "\e":  if not escape() then {
+                   &pos := i
+                   fail
+                   }
+         default:
+            if ord(c) >= 128 then {
+               &pos := i
+               return character()
+               }
+            else act(c)
+         }
+      return
+   end
+
+   #
+   # Do what the control character c says.
+   #
+   method act(c)
+      case c of {
+         "\n" | "\v" | "\f": line_feed()
+         "\r": {
+            x := 1
+            past := &null
+            }
+         "\b": {
+            if x > 1 then x -:= 1
+            past := &null
+            }
+         "\t":  next_tab(1)
+         "\^g": bell := 1
+         "\^n": shift := 2
+         "\^o": shift := 1
+         }
+      return
+   end
+
+   #
+   # Take a character that is not ASCII.
+   #
+   method character()
+      local n, c
+      n := ch_size(&subject, &pos)
+      if n = 1 then {
+         # it may only be cut off
+         c := ord(&subject[&pos])
+         if 16rC2 <= c <= 16rF4 &
+            *&subject - &pos + 1 < (if c < 16rE0 then 2 else if c < 16rF0 then 3 else 4) &
+            continues(&pos + 1) then fail
+         move(1)
+         put_wide("\xef\xbf\xbd", 1)
+         return
+         }
+      c := ch_code(&subject, &pos, n)
+      put_wide(&subject[&pos+:n], term_width(c))
+      move(n)
+      return
+   end
+
+   #
+   # Succeeds if all from column i on can be the rest of a character.
+   #
+   method continues(i)
+      local k
+      every k := i to *&subject do
+         if not (16r80 <= ord(&subject[k]) < 16rC0) then fail
+      return
+   end
+
+   #
+   # Write s, which is plain ASCII, at the cursor.
+   #
+   method put_text(s)
+      local n, l
+      last := s[-1]
+      if charsets[shift] == "0" & upto('`abcdefghijklmnopqrstuvwxyz{|}~', s) then {
+         every put_wide(term_drawing(!s), 1)
+         return
+         }
+      while *s > 0 do {
+         if \past then wrap()
+         n := cols - x + 1
+         if n >= *s | not member(modes, "?7") then n := *s
+         l := lines[y]
+         if member(modes, "4") then open_gap(l, x, *s)
+         if x + n - 1 > cols then {
+            # without wrapping the last one stays
+            n := cols - x + 1
+            s := s[1:n] || s[-1]
+            }
+         store(l, x, s[1+:n])
+         s := s[n + 1:0]
+         x +:= n
+         if x > cols then {
+            x := cols
+            if member(modes, "?7") then past := 1
+            }
+         }
+      return
+   end
+
+   #
+   # Put s into line l at column i, with the pen in use.
+   #
+   method store(l, i, s)
+      local n
+      n := *s
+      changes +:= 1
+      l.change := changes
+      fill(l, i + n - 1)
+      if \l.wide then free(l, i, n)
+      if n = 1 then {
+         l.text[i] := s
+         l.pens[i] := code
+         }
+      else {
+         l.text[i+:n] := s
+         l.pens[i+:n] := repl(code, n)
+         }
+      return
+   end
+
+   #
+   # Give line l at least n columns.
+   #
+   method fill(l, n)
+      if (n -:= *l.text) > 0 then {
+         l.text ||:= repl(" ", n)
+         l.pens ||:= repl(PLAIN, n)
+         }
+      return
+   end
+
+   #
+   # The n characters from column i on are to be replaced: what line l
+   # has of them in its table goes, and half of one that is cut in two is
+   # blank.
+   #
+   method free(l, i, n)
+      local k
+      if l.text[i] == CH_REST then blank(l, i - 1)
+      if l.text[i + n] == CH_REST then blank(l, i + n)
+      every k := key(l.wide) do
+         if i <= k < i + n then delete(l.wide, k)
+      if *l.wide = 0 then l.wide := &null
+      return
+   end
+
+   method blank(l, i)
+      l.text[i] := " "
+      delete(\l.wide, i)
+      return
+   end
+
+   #
+   # Write c, one character, which has n columns; or, if n is 0, which goes
+   # with the one before.
+   #
+   method put_wide(c, n)
+      local l, i
+      l := lines[y]
+      if n = 0 then {
+         i := if \past then x else x - 1
+         if l.text[i] == CH_REST then i -:= 1
+         if i < 1 | i > *l.text then return
+         if not (l.text[i] == CH_WIDE) then {
+            /l.wide := table()
+            l.wide[i] := l.text[i]
+            l.text[i] := CH_WIDE
+            }
+         if *l.wide[i] < 40 then l.wide[i] ||:= c
+         l.change := changes +:= 1
+         return
+         }
+      last := c
+      if \past then wrap()
+      # no half of it at the end of a line
+      if n = 2 & x = cols then {
+         if member(modes, "?7") then wrap() else return
+         }
+      l := lines[y]
+      if member(modes, "4") then open_gap(l, x, n)
+      store(l, x, if n = 2 then CH_WIDE || CH_REST else CH_WIDE)
+      /l.wide := table()
+      l.wide[x] := c
+      x +:= n
+      if x > cols then {
+         x := cols
+         if member(modes, "?7") then past := 1
+         }
+      return
+   end
+
+   #
+   # Go on at the start of the next line.
+   #
+   method wrap()
+      lines[y].wrapped := 1
+      x := 1
+      line_feed()
+      return
+   end
+
+   method line_feed()
+      past := &null
+      if y = bottom then scroll_up(1)
+      else if y < rows then y +:= 1
+      return
+   end
+
+   #
+   # Move the lines from top to bottom up by n.  At the top of the main
+   # screen they are kept.
+   #
+   method scroll_up(n)
+      local l
+      n >:= bottom - top + 1
+      every 1 to n do {
+         if top = 1 then {
+            l := pop(lines)
+            if /main then keep(l)
+            }
+         else delete_line(top)
+         insert_line(bottom)
+         }
+      return
+   end
+
+   method scroll_down(n)
+      n >:= bottom - top + 1
+      every 1 to n do {
+         delete_line(bottom)
+         insert_line(top)
+         }
+      return
+   end
+
+   method insert_line(i)
+      if i > *lines then put(lines, blank_line())
+      else if i = 1 then push(lines, blank_line())
+      else insert(lines, i, blank_line())
+      return
+   end
+
+   method delete_line(i)
+      delete(lines, i)
+      return
+   end
+
+   #
+   # Make room for n characters at column i of line l.
+   #
+   method open_gap(l, i, n)
+      n >:= cols - i + 1
+      cut_line(l)
+      if i > *l.text then return
+      cut_half(l, i)
+      l.text := (l.text[1:i] || repl(" ", n) || l.text[i:0])
+      l.pens := (l.pens[1:i] || repl(erased(), n) || l.pens[i:0])
+      if *l.text > cols then {
+         l.text := l.text[1:cols + 1]
+         l.pens := l.pens[1:cols + 1]
+         }
+      move_wide(l, i, n)
+      l.change := changes +:= 1
+      return
+   end
+
+   #
+   # Take off line l what it still has from a wider screen.
+   #
+   method cut_line(l)
+      local k
+      if *l.text <= cols then return
+      cut_half(l, cols + 1)
+      l.text := l.text[1:cols + 1]
+      l.pens := l.pens[1:cols + 1]
+      if \l.wide then
+         every k := key(l.wide) do
+            if k > cols then delete(l.wide, k)
+      return
+   end
+
+   #
+   # The number of columns of c, a character and the marks on it.
+   #
+   method columns_of(c)
+      return term_width(ch_code(c, 1, ch_size(c, 1)))
+   end
+
+   #
+   # Take n characters out of line l from column i on.
+   #
+   method close_gap(l, i, n)
+      local t
+      cut_line(l)
+      if i > *l.text then return
+      n >:= cols - i + 1
+      cut_half(l, i)
+      cut_half(l, i + n)
+      fill(l, cols)
+      if \l.wide then {
+         every t := key(l.wide) do
+            if i <= t < i + n then delete(l.wide, t)
+         }
+      l.text := l.text[1:i] || l.text[i + n:cols + 1] || repl(" ", n)
+      l.pens := l.pens[1:i] || l.pens[i + n:cols + 1] || repl(erased(), n)
+      move_wide(l, i + n, -n)
+      l.change := changes +:= 1
+      return
+   end
+
+   #
+   # A character of two columns that begins before column i does not go on
+   # there.
+   #
+   method cut_half(l, i)
+      if l.text[i] == CH_REST then {
+         blank(l, i - 1)
+         blank(l, i)
+         }
+      return
+   end
+
+   #
+   # The characters in the table of line l from column i on are n columns
+   # further.
+   #
+   method move_wide(l, i, n)
+      local t, k
+      if /l.wide then return
+      t := table()
+      every k := key(l.wide) do
+         if k < i then t[k] := l.wide[k]
+         else if k + n <= cols then t[k + n] := l.wide[k]
+      l.wide := if *t > 0 then t else &null
+      # and half of one is none
+      if l.text[-1] == CH_WIDE &
+         (/(\l.wide)[*l.text] | columns_of(l.wide[*l.text]) = 2) then
+         blank(l, *l.text)
+      return
+   end
+
+   #
+   # Erase columns a to b of line i.
+   #
+   method erase(i, a, b)
+      local l, c
+      l := lines[i]
+      if a = 1 & b >= cols then {
+         lines[i] := blank_line()
+         return
+         }
+      l.wrapped := &null
+      c := erased()
+      if \pen.bg then fill(l, b)
+      # and what a wider screen would show again
+      if b >= cols then b <:= *l.text
+      b >:= *l.text
+      if b >= a then {
+         if \l.wide then free(l, a, b - a + 1)
+         l.text[a:b + 1] := repl(" ", b - a + 1)
+         l.pens[a:b + 1] := repl(c, b - a + 1)
+         }
+      l.change := changes +:= 1
+      return
+   end
+
+   #
+   # Put the cursor at column c of line r, which counts from the top of
+   # the lines that scroll if a program wants that.
+   #
+   method go(r, c)
+      if member(modes, "?6") then {
+         r +:= top - 1
+         r <:= top
+         r >:= bottom
+         }
+      y := r
+      y <:= 1
+      y >:= rows
+      x := c
+      x <:= 1
+      x >:= cols
+      past := &null
+      return
+   end
+
+   method next_tab(n)
+      every 1 to n do {
+         if x >= cols then break
+         x +:= 1
+         until x >= cols | member(tabs, x) do x +:= 1
+         }
+      past := &null
+      return
+   end
+
+   method previous_tab(n)
+      every 1 to n do {
+         if x <= 1 then break
+         x -:= 1
+         until x <= 1 | member(tabs, x) do x -:= 1
+         }
+      past := &null
+      return
+   end
+
+   #
+   # Take the sequence after an escape character; fails if it is not
+   # complete.
+   #
+   method escape()
+      local c, s, k
+      static inner, ends
+      initial {
+         inner := cset(&ascii[33:65])
+         ends := cset(&ascii[65:128])
+         }
+      c := move(1) | fail
+      case c of {
+         "[": {
+            # a control character in the midst of it is carried out, once
+            # the sequence is complete
+            s := ""
+            k := ""
+            repeat {
+               s ||:= tab(many(inner))
+               c := move(1) | fail
+               if c >>= " " | c == ("\e" | "\^x" | "\^z") then break
+               k ||:= c
+               }
+            every act(!k)
+            if any(ends, c) then control(s, c)
+            else if c == "\e" then move(-1)
+            }
+         "]": {
+            s := tab(upto('\^g\e')) | fail
+            if ="\e" then {
+               if pos(0) then fail
+               ="\\" | move(-1)
+               }
+            else move(1)
+            command(s)
+            }
+         # text for the terminal, the window or a program round it
+         "P" | "X" | "^" | "_": {
+            tab(upto('\e\^x\^z')) | fail
+            if ="\e" then {
+               if pos(0) then fail
+               ="\\" | move(-1)
+               }
+            else move(1)
+            }
+         "(" | ")" | "*" | "+": {
+            k := move(1) | fail
+            if c == "(" then charsets[1] := k
+            else if c == ")" then charsets[2] := k
+            }
+         "#": {
+            k := move(1) | fail
+            if k == "8" then
+               every k := 1 to rows do {
+                  lines[k] := blank_line()
+                  store(lines[k], 1, repl("E", cols))
+                  }
+            }
+         " " | "%": move(1) | fail
+         "7": save()
+         "8": restore()
+         "D": line_feed()
+         "E": {
+            x := 1
+            line_feed()
+            }
+         "H": insert(tabs, x)
+         "M": {
+            past := &null
+            if y = top then scroll_down(1)
+            else if y > 1 then y -:= 1
+            }
+         "c": {
+            dropped +:= *above
+            above := []
+            reset()
+            }
+         "Z": answer("\e[?62;22c")
+         "=": insert(modes, "keypad")
+         ">": delete(modes, "keypad")
+         "\e": move(-1)
+         }
+      return
+   end
+
+   method answer(s)
+      put(answers, s)
+      return
+   end
+
+   method save()
+      saved := term_place(x, y, copy(pen), code, member(modes, "?6") | &null,
+                          copy(charsets), shift)
+      return
+   end
+
+   method restore()
+      local p
+      p := \saved | term_place(1, 1, term_pen(, , 0), , , ["B", "B"], 1)
+      y := p.y
+      x := p.x
+      y >:= rows
+      x >:= cols
+      past := &null
+      pen := copy(p.pen)
+      code := pen_code(pen)
+      charsets := copy(p.charsets)
+      shift := p.shift
+      if \p.origin then insert(modes, "?6") else delete(modes, "?6")
+      return
+   end
+
+   #
+   # Carry out the control sequence with parameters s that ends in c.
+   #
+   method control(s, c)
+      local kind, more, L, n, i
+      kind := more := ""
+      s ? {
+         kind := tab(many('<=>?'))
+         s := tab(many(&digits ++ ';:')) | ""
+         more := tab(0)
+         }
+      if c == "m" & kind == "" & more == "" then return colours(s)
+      L := []
+      s ? repeat {
+         put(L, integer(tab(many(&digits))) | 0)
+         tab(upto(';')) | break
+         move(1)
+         }
+      # most count from one
+      n := 0 < L[1] | 1
+      n >:= 100000
+      if kind ~== "" then return private(kind, more, L, c)
+      if more ~== "" then {
+         case more || c of {
+            " q": cursor_shape := if L[1] <= 2 then 0 else if L[1] <= 4 then 1 else 2
+            "!p": {
+               modes := modes -- set("4", "?1", "?6")
+               modes ++:= set("?7", "?25")
+               top := 1
+               bottom := rows
+               pen := term_pen(, , 0)
+               code := pen_code(pen)
+               charsets := ["B", "B"]
+               shift := 1
+               saved := &null
+               }
+            }
+         return
+         }
+      case c of {
+         "@": {
+            open_gap(lines[y], x, n)
+            past := &null
+            }
+         "A": {
+            i := if y >= top then top else 1
+            y -:= n
+            y <:= i
+            past := &null
+            }
+         "B" | "e": {
+            i := if y <= bottom then bottom else rows
+            y +:= n
+            y >:= i
+            past := &null
+            }
+         "C" | "a": {
+            x +:= n
+            x >:= cols
+            past := &null
+            }
+         "D": {
+            x -:= n
+            x <:= 1
+            past := &null
+            }
+         "E" | "F": {
+            x := 1
+            control(string(n), if c == "E" then "B" else "A")
+            }
+         "G" | "`": {
+            x := n
+            x >:= cols
+            past := &null
+            }
+         "H" | "f": go(n, 0 < L[2] | 1)
+         "I": next_tab(n)
+         "J": case L[1] of {
+            0: {
+               erase(y, x, cols)
+               every erase(y + 1 to rows, 1, cols)
+               }
+            1: {
+               every erase(1 to y - 1, 1, cols)
+               erase(y, 1, x)
+               }
+            2: every erase(1 to rows, 1, cols)
+            3: {
+               dropped +:= *above
+               above := []
+               }
+            }
+         "K": case L[1] of {
+            0: erase(y, x, cols)
+            1: erase(y, 1, x)
+            2: erase(y, 1, cols)
+            }
+         "L" | "M":
+            if top <= y <= bottom then {
+               n >:= bottom - y + 1
+               every 1 to n do
+                  if c == "L" then {
+                     delete_line(bottom)
+                     insert_line(y)
+                     }
+                  else {
+                     delete_line(y)
+                     insert_line(bottom)
+                     }
+               x := 1
+               past := &null
+               }
+         "P": {
+            close_gap(lines[y], x, n)
+            past := &null
+            }
+         "S": scroll_up(n)
+         "T": scroll_down(n)
+         "X": {
+            i := x + n - 1
+            i >:= cols
+            erase(y, x, i)
+            }
+         "Z": previous_tab(n)
+         "b": {
+            n >:= rows * cols
+            if *\last = 1 then put_text(repl(last, n))
+            else every 1 to n do put_wide(\last, term_width(ch_code(last, 1, *last)))
+            }
+         "c": if L[1] = 0 then answer("\e[?62;22c")
+         "d": go(n, x)
+         "g": case L[1] of {
+            0: delete(tabs, x)
+            3: tabs := set()
+            }
+         "h": every insert(modes, string(!L))
+         "l": every delete(modes, string(!L))
+         "n": case L[1] of {
+            5: answer("\e[0n")
+            6: {
+               i := if member(modes, "?6") then y - top + 1 else y
+               answer("\e[" || i || ";" || x || "R")
+               }
+            }
+         "r": {
+            i := 0 < L[2] | rows
+            i >:= rows
+            if n < i then {
+               top := n
+               bottom := i
+               go(1, 1)
+               }
+            }
+         "s": save()
+         "u": restore()
+         "t": if L[1] = 18 then answer("\e[8;" || rows || ";" || cols || "t")
+         }
+      return
+   end
+
+   #
+   # The sequences with a character of their own before the parameters.
+   #
+   method private(kind, more, L, c)
+      local m
+      if kind == "?" & c == ("h" | "l") then
+         every set_mode("?" || !L, c)
+      else if kind == "?" & c == "J" & L[1] < 3 then control(string(L[1]), "J")
+      else if kind == "?" & c == "K" then control(string(L[1]), "K")
+      else if kind == "?" & c == "n" & L[1] = 6 then
+         answer("\e[?" || y || ";" || x || "R")
+      else if kind == "?" & more == "$" & c == "p" then {
+         m := "?" || L[1]
+         answer("\e[" || m || ";" || (if member(modes, m) then 1 else 2) || "$y")
+         }
+      # as an xterm that tells the mouse in the form that vi asks for
+      else if kind == ">" & c == "c" & L[1] = 0 then answer("\e[>41;354;0c")
+      return
+   end
+
+   method set_mode(m, c)
+      if c == "h" then insert(modes, m) else delete(modes, m)
+      case m of {
+         "?6": go(1, 1)
+         "?47" | "?1047": other_screen(c)
+         "?1048": if c == "h" then save() else restore()
+         "?1049":
+            if c == "h" then {
+               if /main then save()
+               other_screen(c)
+               every erase(1 to rows, 1, cols)
+               }
+            else if \main then {
+               other_screen(c)
+               restore()
+               }
+         }
+      return
+   end
+
+   #
+   # Go to the other screen or back.  It keeps no lines above it.
+   #
+   method other_screen(c)
+      if c == "h" & /main then {
+         main := lines
+         main_saved := saved
+         lines := []
+         every 1 to rows do put(lines, blank_line())
+         }
+      else if c == "l" & \main then {
+         lines := main
+         main := &null
+         saved := main_saved
+         every (!lines).change := changes +:= 1
+         }
+      past := &null
+      top := 1
+      bottom := rows
+      return
+   end
+
+   #
+   # Choose colours and the like: the parameters s are separated by ";",
+   # and those that belong to one by ":".
+   #
+   method colours(s)
+      local L, p, q, n, i, c, bits
+      L := []
+      s ? repeat {
+         put(L, tab(upto(';') | 0))
+         move(1) | break
+         }
+      bits := pen.bits
+      i := 1
+      while p := L[i] do {
+         i +:= 1
+         q := []
+         p ? repeat {
+            put(q, integer(tab(many(&digits))) | "")
+            tab(upto(':')) | break
+            move(1)
+            }
+         n := integer(q[1]) | 0
+         if 30 <= n <= 37 then pen.fg := n - 30
+         else if 40 <= n <= 47 then pen.bg := n - 40
+         else if 90 <= n <= 97 then pen.fg := n - 82
+         else if 100 <= n <= 107 then pen.bg := n - 92
+         else case n of {
+            0: {
+               pen.fg := pen.bg := &null
+               bits := 0
+               }
+            1: bits := ior(bits, PEN_BOLD)
+            2: bits := ior(bits, PEN_FAINT)
+            3: bits := ior(bits, PEN_ITALIC)
+            4: bits := if q[2] === 0 then iand(bits, icom(PEN_LINE))
+                       else ior(bits, PEN_LINE)
+            7: bits := ior(bits, PEN_SWAP)
+            8: bits := ior(bits, PEN_HIDE)
+            9: bits := ior(bits, PEN_STRIKE)
+            21: bits := ior(bits, PEN_LINE)
+            22: bits := iand(bits, icom(PEN_BOLD + PEN_FAINT))
+            23: bits := iand(bits, icom(PEN_ITALIC))
+            24: bits := iand(bits, icom(PEN_LINE))
+            27: bits := iand(bits, icom(PEN_SWAP))
+            28: bits := iand(bits, icom(PEN_HIDE))
+            29: bits := iand(bits, icom(PEN_STRIKE))
+            38 | 48 | 58: {
+               c := &null
+               if *q > 1 then {
+                  # 38:5:n, 38:2:r:g:b or 38:2:space:r:g:b
+                  if q[2] === 5 then c := index_colour(q[3])
+                  else if q[2] === 2 then
+                     c := if *q > 5 then rgb_colour(q[4], q[5], q[6])
+                          else rgb_colour(q[3], q[4], q[5])
+                  }
+               else if L[i] == "5" then {
+                  c := index_colour(L[i + 1])
+                  i +:= 2
+                  }
+               else if L[i] == "2" then {
+                  c := rgb_colour(L[i + 1], L[i + 2], L[i + 3])
+                  i +:= 4
+                  }
+               if \c then
+                  if n = 38 then pen.fg := c
+                  else if n = 48 then pen.bg := c
+               }
+            39: pen.fg := &null
+            49: pen.bg := &null
+            }
+         }
+      pen.bits := bits
+      code := pen_code(pen)
+      return
+   end
+
+   #
+   # Colour n of the 256; the first sixteen depend on the scheme.
+   #
+   method index_colour(n)
+      return 0 <= (256 > integer(n))
+   end
+
+   method rgb_colour(r, g, b)
+      local c, s
+      s := ""
+      every c := r | g | b do {
+         c := integer(c) | 0
+         if not (0 <= c <= 255) then fail
+         s ||:= c * 257 || ","
+         }
+      return s[1:-1]
+   end
+
+   #
+   # An operating system command: a number and a text.
+   #
+   method command(s)
+      local n, t
+      s ? {
+         n := tab(many(&digits)) | return
+         =";" | return
+         t := tab(0)
+         }
+      case n of {
+         "0" | "2": title := t
+         "7": t ? {
+            # file://host/directory; another host has other directories
+            if ="file://" & n := tab(upto('/')) & t := term_unescape(tab(0)) then
+               dir := if n == ("" | "localhost") | first_label(n) == first_label(&host)
+                      then t else &null
+            }
+         "10": if t == "?" then tell_colour("10", colour_fg)
+         "11": if t == "?" then tell_colour("11", colour_bg)
+         }
+      return
+   end
+
+   #
+   # The name of a host without that of its network.
+   #
+   method first_label(s)
+      return map(s[1:upto('.', s) | 0])
+   end
+
+   method tell_colour(n, c)
+      if \c then answer("\e]" || n || ";rgb:" || c || "\e\\")
+      return
+   end
+
+   #
+   # The program has ended, in whatever state it has left: what the next one
+   # writes goes on in the line after this, on the main screen.
+   #
+   method settle()
+      rest := &null
+      if \main then set_mode("?1049", "l")
+      modes := set("?7", "?25")
+      charsets := ["B", "B"]
+      shift := 1
+      top := 1
+      bottom := rows
+      cursor_shape := 0
+      pen := term_pen(, , 0)
+      code := pen_code(pen)
+      answers := []
+      if x > 1 then write("\r\n")
+      return
+   end
+
+   #
+   # Characters a to b of line i as text, without the blanks at the end of
+   # the line.
+   #
+   method text_of(i, a, b)
+      local l, s, k, t
+      static other
+      initial other := cset(CH_WIDE || CH_REST)
+      l := line(i) | return ""
+      b >:= *l.text + 1
+      if a >= b then return ""
+      t := l.text[a:b]
+      if b > *l.text & /l.wrapped then t := trim(t)
+      if /l.wide then return t
+      s := ""
+      t ? {
+         while s ||:= tab(upto(other)) do {
+            if =CH_WIDE then s ||:= \l.wide[a + &pos - 2]
+            else move(1)
+            }
+         s ||:= tab(0)
+         }
+      return s
+   end
+
+   initially(r, c)
+      rows := r
+      cols := c
+      above := []
+      answers := []
+      changes := dropped := 0
+      reset()
+end
+
+#
+# The number of columns of the character with code c: 0 for a mark that
+# goes with the one before, 2 for those of East Asia and the emoji.
+#
+procedure term_width(c)
+   local L, lo, hi, m
+   static none, two
+   initial {
+      none := [16r300, 16r36F, 16r483, 16r489, 16r591, 16r5BD, 16r5BF, 16r5BF,
+         16r5C1, 16r5C2, 16r5C4, 16r5C5, 16r5C7, 16r5C7, 16r610, 16r61A,
+         16r64B, 16r65F, 16r670, 16r670, 16r6D6, 16r6DC, 16r6DF, 16r6E4,
+         16r6E7, 16r6E8, 16r6EA, 16r6ED, 16r711, 16r711, 16r730, 16r74A,
+         16r8D3, 16r902, 16r93A, 16r93A, 16r93C, 16r93C, 16r941, 16r948,
+         16r94D, 16r94D, 16rE31, 16rE31, 16rE34, 16rE3A, 16rE47, 16rE4E,
+         16r1AB0, 16r1AFF, 16r1DC0, 16r1DFF, 16r200B, 16r200F, 16r202A, 16r202E,
+         16r2060, 16r2064, 16r2066, 16r206F, 16r20D0, 16r20F0, 16r302A, 16r302D,
+         16r3099, 16r309A, 16rFE00, 16rFE0F, 16rFE20, 16rFE2F, 16rFEFF, 16rFEFF,
+         16r1F3FB, 16r1F3FF, 16rE0100, 16rE01EF]
+      two := [16r1100, 16r115F, 16r231A, 16r231B, 16r2329, 16r232A, 16r23E9, 16r23EC,
+         16r23F0, 16r23F0, 16r23F3, 16r23F3, 16r25FD, 16r25FE, 16r2614, 16r2615,
+         16r2648, 16r2653, 16r267F, 16r267F, 16r2693, 16r2693, 16r26A1, 16r26A1,
+         16r26AA, 16r26AB, 16r26BD, 16r26BE, 16r26C4, 16r26C5, 16r26CE, 16r26CE,
+         16r26D4, 16r26D4, 16r26EA, 16r26EA, 16r26F2, 16r26F3, 16r26F5, 16r26F5,
+         16r26FA, 16r26FA, 16r26FD, 16r26FD, 16r2705, 16r2705, 16r270A, 16r270B,
+         16r2728, 16r2728, 16r274C, 16r274C, 16r274E, 16r274E, 16r2753, 16r2755,
+         16r2757, 16r2757, 16r2795, 16r2797, 16r27B0, 16r27B0, 16r27BF, 16r27BF,
+         16r2B1B, 16r2B1C, 16r2B50, 16r2B50, 16r2B55, 16r2B55, 16r2E80, 16r303E,
+         16r3041, 16r33FF, 16r3400, 16r4DBF, 16r4E00, 16r9FFF, 16rA000, 16rA4CF,
+         16rA960, 16rA97F, 16rAC00, 16rD7A3, 16rF900, 16rFAFF, 16rFE30, 16rFE6F,
+         16rFF00, 16rFF60, 16rFFE0, 16rFFE6, 16r1F004, 16r1F004, 16r1F0CF, 16r1F0CF,
+         16r1F18E, 16r1F18E, 16r1F191, 16r1F19A, 16r1F200, 16r1F320, 16r1F32D, 16r1F335,
+         16r1F337, 16r1F37C, 16r1F37E, 16r1F393, 16r1F3A0, 16r1F3CA, 16r1F3CF, 16r1F3D3,
+         16r1F3E0, 16r1F3F0, 16r1F3F4, 16r1F3F4, 16r1F3F8, 16r1F43E, 16r1F440, 16r1F440,
+         16r1F442, 16r1F4FC, 16r1F4FF, 16r1F53D, 16r1F54B, 16r1F54E, 16r1F550, 16r1F567,
+         16r1F57A, 16r1F57A, 16r1F595, 16r1F596, 16r1F5A4, 16r1F5A4, 16r1F5FB, 16r1F64F,
+         16r1F680, 16r1F6C5, 16r1F6CC, 16r1F6CC, 16r1F6D0, 16r1F6D2, 16r1F6D5, 16r1F6D7,
+         16r1F6EB, 16r1F6EC, 16r1F6F4, 16r1F6FC, 16r1F7E0, 16r1F7EB, 16r1F90C, 16r1F9FF,
+         16r1FA70, 16r1FAFF, 16r20000, 16r3FFFD]
+      }
+   if c < 16r300 then return 1
+   every L := none | two do {
+      lo := 1
+      hi := *L / 2
+      while lo <= hi do {
+         m := (lo + hi) / 2
+         if c < L[2 * m - 1] then hi := m - 1
+         else if c > L[2 * m] then lo := m + 1
+         else return if L === none then 0 else 2
+         }
+      }
+   return 1
+end
+
+#
+# Character c of the set for drawing lines, in UTF-8.
+#
+procedure term_drawing(c)
+   static t
+   initial {
+      t := table()
+      t["`"] := "\xe2\x97\x86"; t["a"] := "\xe2\x96\x92"
+      t["f"] := "\xc2\xb0";     t["g"] := "\xc2\xb1"
+      t["j"] := "\xe2\x94\x98"; t["k"] := "\xe2\x94\x90"
+      t["l"] := "\xe2\x94\x8c"; t["m"] := "\xe2\x94\x94"
+      t["n"] := "\xe2\x94\xbc"; t["o"] := "\xe2\x8e\xba"
+      t["p"] := "\xe2\x8e\xbb"; t["q"] := "\xe2\x94\x80"
+      t["r"] := "\xe2\x8e\xbc"; t["s"] := "\xe2\x8e\xbd"
+      t["t"] := "\xe2\x94\x9c"; t["u"] := "\xe2\x94\xa4"
+      t["v"] := "\xe2\x94\xb4"; t["w"] := "\xe2\x94\xac"
+      t["x"] := "\xe2\x94\x82"; t["y"] := "\xe2\x89\xa4"
+      t["z"] := "\xe2\x89\xa5"; t["{"] := "\xcf\x80"
+      t["|"] := "\xe2\x89\xa0"; t["}"] := "\xc2\xa3"
+      t["~"] := "\xc2\xb7"
+      }
+   return \t[c] | c
+end
+
+#
+# String s with each %xx as the byte it stands for.
+#
+procedure term_unescape(s)
+   local t
+   t := ""
+   s ? {
+      while t ||:= tab(find("%")) do {
+         move(1)
+         t ||:= char(integer("16r" || move(2))) | "%"
+         }
+      return t || tab(0)
+      }
+end

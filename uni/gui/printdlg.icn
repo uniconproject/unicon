@@ -38,8 +38,8 @@ class pdialog : Dialog(printerInfo_tab_item, printer_tabset,
 
       printers_tbl := []
 $ifdef _UNIX
-      system("lpstat -v > prn1.txt")
-      system("lpstat -p > prn2.txt")
+      system("lpstat -v 2>/dev/null > prn1.txt")
+      system("lpstat -p 2>/dev/null > prn2.txt")
       if log1 := open("prn1.txt", "r") then {
          while prn := read(log1) do {
             prn ? {
@@ -54,7 +54,7 @@ $ifdef _UNIX
            put(loc_lst, loc)
            }
            close(log1)
-           remove("prn1.txt")
+           ::remove("prn1.txt")
         }
       if log1 := open("prn2.txt", "r") then {
          while prn := read(log1) do {
@@ -68,7 +68,7 @@ $ifdef _UNIX
             put(stat_lst, status)
             }
          close(log1)
-         remove("prn2.txt")
+         ::remove("prn2.txt")
          }
       every i := 1 to * name_lst do {
          printers_lst := [name_lst[i], loc_lst[i], stat_lst[i]]

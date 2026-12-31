@@ -1,0 +1,31 @@
+import cite
+
+record page(numbers, width)
+class Index(numbers, lines)
+   method add(n)
+      numbers := n
+      return self.numbers
+   end
+end
+
+procedure main()
+   local t, s, i, p, x
+   t := CitationTable()
+   t.add("a")
+   write(t.numbers["a"], (\t).numbers["b"])
+   s := cite::SortedTable()
+   every s$add("b" | "c")
+   i := Index(3)
+   i.add(4)
+   write(i.numbers)
+   p := page(1, 2)
+   write(p.numbers, p.width)
+   x := if *t.order > 0 then t else i
+   write(x.numbers)
+   show(s)
+end
+
+procedure show(t)
+   write(t.numbers[1], " ", *t.order, " ", CitationTable().numbers)
+   t.label("numbers")
+end

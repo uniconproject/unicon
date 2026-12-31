@@ -2712,6 +2712,10 @@ void init_progstate(struct progstate *pstate){
    pstate->EVstralc = EVStrAlc_0;
    pstate->Interp = interp_0;
    ATOMIC_STORE(pstate->attention, 0);
+#if !HAVE_PROFIL
+   pstate->Tick_polls = pstate->Tick_gap = 1;
+   pstate->Tick_time = -1;
+#endif                                  /* !HAVE_PROFIL */
    pstate->Cnvcset = cnv_cset_0;
    pstate->Cnvint = cnv_int;
    pstate->Cnvreal = cnv_real;

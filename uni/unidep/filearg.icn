@@ -353,6 +353,12 @@ class FileArg(file,
                "Field" : {
                   scopecheck_field(node, res1, res2, local_vars, self_vars)
                }
+               # In x$m() and x$C.m() the names m and C are not uses of symbols
+               "methodlookup" | "superlookup" : {
+                  scopecheck_expr(node.children[1], res1, res2, local_vars, self_vars)
+                  if type(node.children[2]) == "treenode" then
+                     scopecheck_expr(node.children[2], res1, res2, local_vars, self_vars)
+               }
                default :
                   every scopecheck_expr(!node.children, res1, res2,
 					local_vars, self_vars)

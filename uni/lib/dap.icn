@@ -1,0 +1,721 @@
+#<p>
+# A client for the Debug Adapter Protocol: it starts udb as a debug
+# adapter, has it run a program, and hands what udb reports to callbacks.
+#</p>
+#<p>
+# <tt>DapClient</tt> never waits for udb.  <tt>start()</tt> starts udb
+# and returns; <tt>process()</tt> lets it connect, reads what it and the
+# program have written so far, calls the callbacks of the complete
+# messages, and writes what udb can take of the requests made.  A
+# program calls <tt>process()</tt> when <tt>select()</tt> reports one of
+# the files that <tt>inputs()</tt> generates, and every 50 ms or so
+# while the state is "starting".
+#</p>
+#<p>
+# The state is "off"; "starting" from <tt>start()</tt> until the program
+# runs; then "running" or "stopped"; "ended" when the program has ended;
+# "dead" when udb has gone or could not load the program, and
+# "unavailable" when udb or the program is not there: <tt>error</tt>
+# then says why.
+#</p>
+#<p>
+# The client listens on a port of this machine, and udb connects to it
+# twice, once for the protocol and once for the program's input and
+# output.  Each connection must begin with a word that the client has
+# made up and given to udb on its standard input: a connection of any
+# other program is closed.
+#</p>
+#<p>
+# udb runs the program inside its own process.  While the program runs,
+# udb looks for requests at clock ticks: it sets breakpoints, pauses and
+# ends then, and refuses what needs a stopped program.  So the requests
+# that look at the program (<tt>stack()</tt>, <tt>scopes()</tt>,
+# <tt>variables()</tt>, <tt>evaluate()</tt>, <tt>set_variable()</tt>) and
+# those that let it go on fail unless the state is "stopped".  A program
+# that waits, for input or in one long operation, has no clock ticks:
+# <tt>pause()</tt> and <tt>stop()</tt> also interrupt udb where the
+# system has signals, and without them such a program is paused, or
+# given new breakpoints, when it goes on.
+#</p>
+#<p>
+# A callback is a procedure, or the name of a method together with its
+# object.  The answer to a request calls it with the body of the
+# response (a table, or &null), the message of a request that was
+# refused (or &null) and the context value given with the request.  A
+# listener is called with the body of an event:
+# <ul>
+# <li>"stopped": the program has stopped; <tt>reason</tt> is
+#  "breakpoint", "step", "pause", "exception" (a run-time error, with its
+#  <tt>text</tt>), "data breakpoint" or "signal"</li>
+# <li>"continued": the program runs again</li>
+# <li>"output": <tt>output</tt> is text that the program has written
+#  (<tt>category</tt> "stdout"), or that udb says ("console", "stderr")</li>
+# <li>"breakpoints": the <tt>breakpoints</tt> of the file <tt>path</tt>
+#  as udb has set them, each with <tt>verified</tt> and <tt>line</tt>, or
+#  a <tt>message</tt>; <tt>wanted</tt> is the list of those that were asked
+#  for, in the same order</li>
+# <li>"terminated": the session is over; <tt>exitCode</tt> is the
+#  program's exit status, or <tt>error</tt> says what went wrong</li>
+# </ul>
+#</p>
+#<p>
+# <b>Author:</b> Jafar Al-Gharaibeh
+#</p>
+
+package dap
+
+import json
+import framing
+
+#<p>
+# A request that has no response yet: its command, and the callback and
+# context that <tt>DapClient.request()</tt> was given.
+#</p>
+record dap_call(name, object, callback, context)
+
+#<p>
+# A debugging session with one program.
+# <[param cmd list: udb and options for it; by default <tt>["udb"]</tt>]>
+# <[param errfile name of a file for what udb itself writes; &null
+#   leaves it where this program's output goes]>
+#</p>
+class DapClient : FramedClient(
+   cmd,           # udb and its options, a list
+   errfile,       # file name for udb's own output, or &null
+   launch,        # the arguments of the launch request, a table
+   io,            # the program's input and output, a socket, or &null
+   listener,      # the socket where udb connects, until it has done so twice
+   address,       # its address
+   token,         # what a connection of udb begins with
+   guests,        # those that have not said it yet, each [socket, text]
+   loading,       # non-null once udb has accepted the launch request
+   limit,         # how long udb may take to connect and answer, in ms
+   pausing,       # non-null when a pause was asked for
+   hushed,        # text of udb that is not to be shown, or &null
+   state,         # "off", "starting", "running", "stopped", "ended",
+                  # "dead" or "unavailable"
+   error,         # why the state is "dead" or "unavailable"
+   capabilities,  # udb's answer to initialize
+   exit_code,     # the exit status of the program that has ended
+   seq,           # sequence number of the last message sent
+   pending,       # seq -> dap_call
+   listeners,     # event -> [object, callback]
+   breakpoints,   # path -> list of the breakpoints wanted there
+   unset,         # the paths whose breakpoints udb has not been given
+   started,       # when udb was started, in ms
+   quiet          # non-null while stop() ends the session
+   )
+
+   #<p>
+   # Start udb and have it load and run a program.  The state is
+   # "starting" until the program runs.
+   # <[param program the program, or the source file it was built from;
+   #   it must have been built]>
+   # <[param args list of the program's arguments]>
+   # <[param cwd the directory to run it in; by default, this one]>
+   # <[param env table of environment variables to add for it]>
+   # <[fails if udb or the program is not found (state "unavailable"),
+   #   udb cannot be started, or a session is going on]>
+   #</p>
+   method start(program, args, cwd, env)
+      local p
+      if state == ("starting" | "running" | "stopped") then fail
+      if \program then {
+         /args := []
+         launch := table("program", program, "args", args)
+         launch["cwd"] := \cwd
+         launch["env"] := \env
+         }
+      reap()
+      state := "unavailable"
+      exit_code := &null
+      if not which(cmd[1]) then {
+         error := cmd[1] || " is not found"
+         fail
+         }
+      p := \(\launch)["program"] | fail
+      if p[-4:0] == ".icn" then p := p[1:-4]
+      if not stat(p | p || ".exe") then {
+         error := "there is no program " || p || ": build it first"
+         fail
+         }
+      error := &null
+$ifdef _UNIX
+      # a write to a udb that has gone must fail, not end this program
+      survive_sigpipe()
+$endif
+      return spawn()
+   end
+
+   #<p>
+   # The files to give to <tt>select()</tt>: when one has input,
+   # <tt>process()</tt> has work to do.
+   #</p>
+   method inputs()
+      suspend \inf | \io
+   end
+
+   #<p>
+   # Do what can be done without waiting: let a udb that was started
+   # connect, read what udb and the program have written, call the
+   # callbacks of the complete messages, and write queued requests.
+   # <[returns the number of messages and pieces of output handled]>
+   # <[fails if there is no session]>
+   #</p>
+   method process()
+      local n
+      if state == "starting" then {
+         welcome()
+         if /capabilities | /io then late()
+         if /inf then return 0
+         }
+      if /inf then {
+         reap()
+         fail
+         }
+      n := 0
+      if fill() then
+         while handle(take()) do
+            n +:= 1
+      else
+         gone()
+      if \loading & \io then {
+         # udb has all it needs to run the program
+         loading := &null
+         send_breakpoints()
+         request("configurationDone")
+         }
+      if read_output() then n +:= 1
+      flush()
+      return n
+   end
+
+   #
+   # Hand on what the program has written; fails if that is nothing.
+   #
+   method read_output()
+      local s
+      if /io | *select(io, 0) = 0 then fail
+      if s := ready(io, 65536) then {
+         emit("output", table("category", "stdout", "output", s))
+         return
+         }
+      close(io)
+      io := &null
+   end
+
+   #<p>
+   # Send a request.
+   # <[param name the command, such as "stackTrace"]>
+   # <[param arguments its arguments, a table, or &null for none]>
+   # <[param object the object whose method <tt>callback</tt> names, or
+   #   &null if <tt>callback</tt> is a procedure]>
+   # <[param callback called with the body, the error message and
+   #   <tt>context</tt> when the response arrives; may be &null]>
+   # <[param context any value, passed to the callback]>
+   # <[returns the sequence number of the request]>
+   # <[fails if udb is not connected]>
+   #</p>
+   method request(name, arguments, object, callback, context)
+      local t
+      \inf | fail
+      t := table("type", "request", "command", name)
+      t["arguments"] := \arguments
+      send(t)
+      pending[seq] := dap_call(name, object, callback, context)
+      return seq
+   end
+
+   #<p>
+   # Forget request <tt>id</tt>: its response, if one comes, is dropped.
+   #</p>
+   method forget(id)
+      delete(pending, id)
+      return
+   end
+
+   #<p>
+   # Have event <tt>name</tt> call <tt>callback</tt> with its body;
+   # with no callback, stop doing so.
+   #</p>
+   method listen(name, object, callback)
+      if /callback then delete(listeners, name)
+      else listeners[name] := [object, callback]
+      return
+   end
+
+   #<p>
+   # Set the breakpoints of a source file, in place of those it had.
+   # They are given to udb when the program is loaded, and at once
+   # after that; the "breakpoints" listener learns what udb did with
+   # them.
+   # <[param path the file, as a whole path]>
+   # <[param L list of lines, or of tables with <tt>line</tt> and
+   #   optionally <tt>condition</tt>, an expression: the program stops
+   #   there when it succeeds]>
+   #</p>
+   method set_breakpoints(path, L)
+      local x, B
+      B := []
+      every x := !\L do
+         put(B, if type(x) == "table" then x else table("line", x))
+      breakpoints[path] := B
+      insert(unset, path)
+      if state == ("stopped" | "running") then send_breakpoints()
+      return
+   end
+
+   #<p>
+   # Let the stopped program go on, until a breakpoint or its end.
+   # <[fails unless the state is "stopped"]>
+   #</p>
+   method resume()
+      return go("continue")
+   end
+
+   #<p>
+   # Run to the next line of the procedure, over calls.
+   #</p>
+   method step_over()
+      return go("next")
+   end
+
+   #<p>
+   # Run to the next line, which may be in a procedure that is called.
+   #</p>
+   method step_in()
+      return go("stepIn")
+   end
+
+   #<p>
+   # Run until the procedure returns.
+   #</p>
+   method step_out()
+      return go("stepOut")
+   end
+
+   #<p>
+   # Stop the running program: the "stopped" listener is called when it
+   # has stopped.  A program that waits for input stops when it gets
+   # some.
+   # <[fails unless the state is "running"]>
+   #</p>
+   method pause()
+      state == "running" | fail
+      pausing := 1
+$ifdef _UNIX
+      # for a program that is busy in one operation; udb answers the
+      # request when the program has stopped
+      kill(\pid, "SIGINT")
+$endif
+      return request("pause", table("threadId", 1))
+   end
+
+   #<p>
+   # Ask for the frames of the stopped program, the newest first: the
+   # body has <tt>stackFrames</tt>, each with <tt>id</tt>, <tt>name</tt>,
+   # <tt>line</tt> and <tt>source.path</tt>.
+   # <[fails unless the state is "stopped"; so do the next four]>
+   #</p>
+   method stack(object, callback, context)
+      return ask("stackTrace", table("threadId", 1), object, callback, context)
+   end
+
+   #<p>
+   # Ask for the scopes of frame <tt>frame</tt>: the body has
+   # <tt>scopes</tt>, each with <tt>name</tt> and a
+   # <tt>variablesReference</tt> for <tt>variables()</tt>.  The
+   # references of scopes are those of the frame asked for last.
+   #</p>
+   method scopes(frame, object, callback, context)
+      return ask("scopes", table("frameId", frame), object, callback, context)
+   end
+
+   #<p>
+   # Ask for the variables of a scope, or the members of a structure:
+   # the body has <tt>variables</tt>, each with <tt>name</tt>,
+   # <tt>value</tt>, <tt>type</tt> and a <tt>variablesReference</tt>
+   # that is not 0 if it has members.  Of a structure with many members,
+   # <tt>count</tt> of them after the first <tt>start</tt> can be asked for.
+   #</p>
+   method variables(reference, object, callback, context, start, count)
+      local t
+      t := table("variablesReference", reference)
+      t["start"] := \start
+      t["count"] := \count
+      return ask("variables", t, object, callback, context)
+   end
+
+   #<p>
+   # Assign to variable <tt>name</tt> of the scope or structure
+   # <tt>reference</tt> the value of the expression <tt>value</tt>; the
+   # body has its new <tt>value</tt>.
+   #</p>
+   method set_variable(reference, name, value, object, callback, context)
+      return ask("setVariable", table("variablesReference", reference, "name", name,
+                                      "value", value), object, callback, context)
+   end
+
+   #<p>
+   # Evaluate an expression in frame <tt>frame</tt> (0 by default): the
+   # body has <tt>result</tt>, the image of its value or "failure", and
+   # a <tt>variablesReference</tt>.
+   # <[param kind "watch" by default, "hover", or "repl" for what the
+   #   user types: there "-exec " and a udb command runs that command]>
+   #</p>
+   method evaluate(expression, frame, kind, object, callback, context)
+      /frame := 0
+      /kind := "watch"
+      return ask("evaluate", table("expression", expression, "frameId", frame,
+                                   "context", kind), object, callback, context)
+   end
+
+   #<p>
+   # Write <tt>s</tt> to the program's standard input.
+   # <[fails if the program has none]>
+   #</p>
+   method send_input(s)
+      local n
+      s := bytes(s)
+      while *s > 0 do {
+         n := syswrite(\io, s) | fail
+         s := s[n + 1:0]
+         }
+      return
+   end
+
+   #<p>
+   # End the session and udb, and the program with it.  This takes at
+   # most <tt>ms</tt> milliseconds (300 by default); a udb that has not
+   # ended as long again after that is killed.  The state becomes "off".
+   #</p>
+   method stop(ms)
+      local t
+      /ms := 300
+      t := now()
+      quiet := 1
+      if \inf then {
+$ifdef _UNIX
+         # a program that waits has no clock ticks for udb to read at
+         if state == "running" then kill(\pid, "SIGINT")
+$endif
+         if state ~== "ended" then request("disconnect")
+         while \inf & now() - t < ms do {
+            select(inf, 10)
+            process()
+            }
+         }
+$ifndef _UNIX
+      # one that has not answered does not end by itself, and wait()
+      # cannot tell
+      kill_program(\pid)
+$endif
+      closed()
+      state := "off"
+      # with its connection closed, udb ends by itself when it reads
+      finish(ms)
+      quiet := &null
+      return
+   end
+
+   #<p>
+   # End the session, if there is one, and start the same program again.
+   #</p>
+   method restart()
+      stop()
+      return start()
+   end
+
+   # Start a udb that connects to a port of this program.
+   method spawn()
+      local f, p, pin, port
+      state := "dead"
+      listener := &null
+      # a port on which no program listens
+      every 1 to 50 do {
+         port := 20000 + integer("16r" || secret()[1+:6]) % 40000
+         address := "127.0.0.1:" || port
+         if listener := open(address, "nl") then break
+         }
+      if /listener then {
+         error := "cannot listen on a port"
+         fail
+         }
+      keep(listener)
+      token := secret()
+      if pin := pipe() then {
+         keep(pin[2])
+         f := open(\errfile, "w")
+         p := system([which(cmd[1])] ||| cmd[2:0] ||| ["--connect", string(port)],
+                     pin[1], f, f, "nowait")
+         close(\f)
+         close(pin[1])
+         if \p then syswrite(pin[2], token || "\n")
+         close(pin[2])
+         }
+      pid := \p | {
+         error := "cannot start " || cmd[1]
+         closed()
+         fail
+         }
+      started := now()
+      capabilities := loading := pausing := hushed := &null
+      state := "starting"
+      return
+   end
+
+   #
+   # Let those in who have connected, and take the two that say the word:
+   # udb is one of them, and other programs may try.
+   #
+   method welcome()
+      local g, size, waiting
+      size := *token + 5
+      every 1 to 100 do
+         if *select(\listener, 0) > 0 then {
+            # the listener has become the connection
+            keep(listener)
+            put(guests, [listener, ""])
+            if *guests > 100 then close(pop(guests)[1])
+            listener := open(address, "nl") | &null
+            }
+         else break
+      waiting := []
+      every g := !guests do {
+         if *select(g[1], 0) > 0 then
+            g[2] ||:= bytes(ready(g[1], size - *g[2])) | {
+               close(g[1])
+               next
+               }
+         if *g[2] < size then put(waiting, g)
+         else if g[2] == token || " dap\n" & /inf then converse(g[1])
+         else if g[2] == token || " run\n" & /io then unblock(io := g[1])
+         else close(g[1])
+         }
+      guests := waiting
+      if \inf & \io then dismiss()
+   end
+
+   # udb has connected twice: nobody else is let in
+   method dismiss()
+      close(\listener)
+      every close((!guests)[1])
+      listener := &null
+      guests := []
+   end
+
+   # the socket s is udb's: begin the session
+   method converse(s)
+      inf := outf := s
+      buf := ""
+      outq := []
+      pending := table()
+      seq := 0
+      nonblocking := if unblock(s) then 1 else &null
+      request("initialize", table("clientID", "unicon", "adapterID", "udb",
+                                  "linesStartAt1", "__true__", "columnsStartAt1", "__true__",
+                                  "pathFormat", "path"))
+      request("launch", launch)
+   end
+
+   # udb has not connected and answered yet: see whether it will
+   method late()
+$ifdef _UNIX
+      if /inf & exit_status := wait(\pid, "n") then {
+         pid := &null
+         return failed("udb does not start")
+         }
+$endif
+      if now() - started > limit then {
+         kill_program(\pid)
+         return failed("udb does not answer")
+         }
+   end
+
+   # a request that is answered only while the program is stopped
+   method ask(name, arguments, object, callback, context)
+      state == "stopped" | fail
+      return request(name, arguments, object, callback, context)
+   end
+
+   # let the stopped program run
+   method go(name)
+      state == "stopped" | fail
+      request(name, table("threadId", 1)) | fail
+      state := "running"
+      emit("continued", table())
+      return
+   end
+
+   # give udb the breakpoints that it does not have yet
+   method send_breakpoints()
+      local path
+      every path := !sort(unset) do
+         request("setBreakpoints", table("source", table("path", path),
+                                         "breakpoints", breakpoints[path]),
+                 self, "breakpoints_set", [path, breakpoints[path]])
+      unset := set()
+   end
+
+   method breakpoints_set(body, why, asked)
+      local L
+      L := (\body)["breakpoints"] | []
+      emit("breakpoints", table("path", asked[1], "breakpoints", L, "wanted", asked[2]))
+   end
+
+   # queue message t, a table, and write what can be written
+   method send(t)
+      t["seq"] := seq +:= 1
+      put(outq, frame(t))
+      flush()
+   end
+
+   method flush()
+      local s
+      \outf | fail
+      if \nonblocking then
+         write_queued()
+      else while s := pop(outq) do
+         write_all(s) | return gone()
+   end
+
+   #
+   # Act on one message from udb: the response to a request, an event,
+   # or a request of its own.
+   #
+   method handle(body)
+      local m, c, why
+      m := jtous(body) | return
+      type(m) == "table" | return
+      case m["type"] of {
+         "response": {
+            c := \pending[\m["request_seq"]] | return
+            delete(pending, m["request_seq"])
+            if m["success"] ~=== "__true__" then why := \m["message"] | "refused"
+            case c.name of {
+               "initialize": capabilities := m["body"]
+               "launch": if /why then loading := 1
+                  else return failed(why)
+               "configurationDone": if /why then {
+                     state := "running"
+                     # those that came meanwhile
+                     send_breakpoints()
+                     }
+                  else return failed(why)
+               "pause":
+                  # answered before it stops the program, or it has stopped
+                  if state ~== "running" then pausing := &null
+               "disconnect": return gone()
+               }
+            call(c.object, c.callback, m["body"], why, c.context)
+            }
+         "event": {
+            /m["body"] := table()
+            event(m["event"], m["body"])
+            }
+         "request":
+            send(table("type", "response", "command", m["command"], "request_seq", m["seq"],
+                       "success", "__false__", "message", "not supported"))
+         }
+      return
+   end
+
+   method event(name, body)
+      case name of {
+         "initialized": &null
+         "stopped":
+            # before the program runs, udb has no program to run; a
+            # step that ends at a breakpoint stops twice
+            if state == "running" then {
+               state := "stopped"
+               if \pausing & body["reason"] === "pause" then {
+                  # it was not another program's signal: do not say so
+                  pausing := &null
+                  hushed := "Paused" ~=== body["description"]
+                  body["description"] := "Paused"
+                  }
+               send_breakpoints()
+               emit(name, body)
+               }
+         "output": {
+            if \hushed === body["output"] then {
+               hushed := &null
+               return
+               }
+            if state == "starting" & body["category"] === "stderr" then
+               error := trim(string(body["output"]), ' \n', 0)
+            emit(name, body)
+            }
+         "exited": exit_code := body["exitCode"]
+         "terminated":
+            if state == "starting" then
+               failed(\error | "udb cannot run the program")
+            else if state ~== "ended" then {
+               state := "ended"
+               # what the program wrote comes before the news of its end
+               while read_output()
+               request("disconnect")
+               emit(name, table("exitCode", exit_code))
+               }
+         default: emit(name, body)
+         }
+   end
+
+   # a listener need not return
+   method emit(name, body)
+      local L
+      if /quiet & L := \listeners[name] then
+         call(L[1], L[2], body)
+      return
+   end
+
+   # the session cannot go on
+   method failed(why)
+      error := why
+      closed()
+      state := "dead"
+      emit("terminated", table("error", why))
+   end
+
+   # udb has closed the connection or has ended
+   method gone()
+      local was
+      was := state
+      # what the program wrote last can come after what udb said
+      while read_output()
+      closed()
+      if was == ("ended" | "off") then state := was
+      else {
+         state := "dead"
+         /error := "udb has gone"
+         emit("terminated", table("error", error))
+         }
+   end
+
+   # the connection is of no more use
+   method closed()
+      close(\inf)
+      close(\io)
+      dismiss()
+      inf := outf := io := loading := &null
+      buf := ""
+      pending := table()
+      outq := []
+      put(zombies, \pid)
+      pid := &null
+      reap()
+   end
+
+   initially(cmd, errfile)
+      self.FramedClient.initially()
+      self.cmd := \cmd | ["udb"]
+      self.errfile := errfile
+      state := "off"
+      limit := 20000
+      guests := []
+      seq := 0
+      pending := table()
+      listeners := table()
+      breakpoints := table()
+      unset := set()
+end

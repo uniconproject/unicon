@@ -1,0 +1,307 @@
+#
+# colours.icn - the window in which a user chooses the colours of the
+# text in the editor
+#
+# The choices are kept in ide_own_colours, apart for the light and the
+# dark scheme, and scheme.icn puts them into the scheme in use.
+#
+
+import gui
+$include "guih.icn"
+
+$define SWATCH_W 32
+$define SWATCH_H 26
+$define SWATCHES 8            # in a row
+
+#
+# The parts of the editor that have a colour of their own: the field of
+# the scheme and what the user calls it.
+#
+procedure ide_colour_parts()
+   static L
+   initial L := [
+      ["bg",        "Background"],
+      ["fg",        "Text"],
+      ["decl",      "procedure, class, end"],
+      ["stor",      "local, global, link"],
+      ["kw",        "Other reserved words"],
+      ["str",       "Strings and csets"],
+      ["num",       "Numbers"],
+      ["amp",       "&keywords"],
+      ["pre",       "$ directives"],
+      ["com",       "Comments"],
+      ["gutter_fg", "Line numbers"],
+      ["curline",   "Line of the cursor"],
+      ["sel",       "Selected text"],
+      ["err",       "Errors"]
+      ]
+   return L
+end
+
+#
+# The colours to choose from: rows of grays, blues, greens, reds and
+# purples.
+#
+procedure ide_swatches()
+   static L
+   initial {
+      L := []
+      "000000 1F2328 57606A 8C959F D0D7DE F6F8FA FFFFFF FFFFE8 _
+       0A3069 0033CC 0068B8 2563EB 4DA6FF 4FC8FF BBD6FB E3ECFF _
+       004D2C 007A1F 16A34A 007878 2EE6C5 6FCF7C 4ADE80 D7F5DD _
+       C42B00 DC2626 F87171 A34400 FF9A5C FFA940 FFF3B0 FDE7C7 _
+       6F42C1 8A00E6 C080FF D1005D FF79B8 BF8700 FBBF24 F3E8FF" ? {
+         while put(L, tab(many(&digits ++ 'ABCDEF'))) do tab(many(' '))
+         }
+      }
+   return L
+end
+
+#
+# The squares of colour; a click on one chooses it.
+#
+class SwatchGrid : Component(
+   chosen       # the colour chosen, or &null
+   )
+
+   method set_chosen(c)
+      chosen := c
+      invalidate()
+      return
+   end
+
+   method handle_event(e)
+      local i, j
+      if e === &lpress & in_region() then {
+         i := (&x - x) / SWATCH_W
+         j := (&y - y) / SWATCH_H
+         set_chosen(ide_hex(\ide_swatches()[j * SWATCHES + i + 1])) | fail
+         fire(SELECTION_CHANGED_EVENT, e)
+         }
+   end
+
+   method display(buffer_flag)
+      local cw, i, L, sx, sy, c, sch
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      EraseRectangle(cw, x, y, w, h)
+      L := ide_swatches()
+      every i := 1 to *L do {
+         sx := x + (i - 1) % SWATCHES * SWATCH_W
+         sy := y + (i - 1) / SWATCHES * SWATCH_H
+         c := ide_hex(L[i])
+         Fg(cw, c)
+         FillRectangle(cw, sx + 3, sy + 3, SWATCH_W - 7, SWATCH_H - 7)
+         Fg(cw, if c == \chosen then sch.accent else sch.border)
+         DrawRectangle(cw, sx + 2, sy + 2, SWATCH_W - 6, SWATCH_H - 6)
+         if c == \chosen then
+            DrawRectangle(cw, sx + 1, sy + 1, SWATCH_W - 4, SWATCH_H - 4)
+         }
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      set_fields(a)
+end
+
+#
+# A piece of source in the colours of a scheme.
+#
+class ColourSample : Component(
+   scheme
+   )
+
+   method display(buffer_flag)
+      local cw, L, i, s, r, c, p, lh, tx, base, gw, cont, hl
+      L := ["# the area of a circle",
+            "$define LIMIT 100",
+            "global shapes",
+            "procedure area(r)",
+            "   if r > LIMIT then stop(\"too big: \", r)",
+            "   return &pi * r ^ 2",
+            "end"]
+      cw := Clone(cbwin, "font=" || fontname, "fillstyle=solid", "drawop=copy",
+                  "linewidth=1", "linestyle=solid")
+      lh := h / (*L + 1)
+      gw := TextWidth(cw, "00") + 16
+      tx := x + gw + 6
+      Fg(cw, scheme.bg)
+      FillRectangle(cw, x, y, w, h)
+      Clip(cw, x, y, w, h)
+      every i := 1 to *L do {
+         s := L[i]
+         base := y + lh / 2 + (i - 1) * lh
+         if i = 6 then {
+            Fg(cw, scheme.curline)
+            FillRectangle(cw, x + gw, base, w - gw, lh)
+            }
+         if i = 4 then {
+            Fg(cw, scheme.sel)
+            FillRectangle(cw, tx + TextWidth(cw, s[1:11]), base, TextWidth(cw, s[11:15]), lh)
+            }
+         base +:= (lh + WAttrib(cw, "ascent") - WAttrib(cw, "descent")) / 2
+         Fg(cw, scheme.gutter_fg)
+         DrawString(cw, x + gw - 8 - TextWidth(cw, i), base, i)
+         hl := unicon_hilite(s, cont)
+         cont := hl.cont
+         p := 1
+         every r := !hl.runs | hl_run(*s + 1, 0, "fg") do {
+            Fg(cw, scheme.fg)
+            DrawString(cw, tx + TextWidth(cw, s[1:p]), base, s[p:r.col])
+            p := r.col + r.len
+            Fg(cw, scheme[r.role])
+            DrawString(cw, tx + TextWidth(cw, s[1:r.col]), base, s[r.col:p])
+            }
+         if i = 5 then {
+            Fg(cw, scheme.err)
+            c := tx + TextWidth(cw, s[1:22])
+            FillRectangle(cw, c, base + 2, TextWidth(cw, s[22:26]), 2)
+            }
+         }
+      Clip(cw)
+      Fg(cw, ide_scheme().border)
+      DrawRectangle(cw, x, y, w - 1, h - 1)
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      set_fields(a)
+end
+
+class ColoursDialog : Dialog(
+   own,         # the user's colours as they are chosen
+   list, grid, field, sample
+   )
+
+   method component_setup()
+      if *self.children < 1 then self.setup()
+   end
+
+   method add_button(lab, handler, x, y, xa, ya, w)
+      local b
+      b := TextButton()
+      b.set_label(lab)
+      b.set_pos(x, y)
+      b.set_align(xa, ya)
+      b.set_size(w)
+      b.connect(self, handler, ACTION_EVENT)
+      add(b)
+      return b
+   end
+
+   method setup()
+      local p, L, l
+      own := ::copy(ide_own_colours)
+      set_attribs("size=620,500", "label=Colors, " || ide_scheme().name)
+      ide_dress(self, 620, 500)
+      L := []
+      every p := !ide_colour_parts() do put(L, p[2])
+      list := TextList("select_one")
+      list.set_pos(24, 24)
+      list.set_size(250, 246)
+      list.set_contents(L)
+      list.set_selections([1])
+      list.connect(self, "on_part", SELECTION_CHANGED_EVENT)
+      add(list)
+      grid := SwatchGrid()
+      grid.set_pos(306, 22)
+      grid.set_size(SWATCHES * SWATCH_W, *ide_swatches() / SWATCHES * SWATCH_H)
+      grid.connect(self, "on_swatch", SELECTION_CHANGED_EVENT)
+      add(grid)
+      l := Label()
+      l.set_pos(308, 178)
+      l.set_align("l", "c")
+      l.set_label("Name or RRGGBB:")
+      add(l)
+      field := IdeTextField()
+      field.set_pos("100%-24", 178)
+      field.set_align("r", "c")
+      field.set_size(130)
+      field.connect(self, "on_field", CONTENT_CHANGED_EVENT)
+      add(field)
+      add_button("Default Color", "on_default", 308, 206, "l", "t", 130)
+      add_button("All Defaults", "on_all_defaults", 308, 242, "l", "t", 130)
+      sample := ColourSample()
+      sample.set_pos(24, 288)
+      sample.set_size("100%-48", 154)
+      add(sample)
+      add_button("Cancel", "dispose", "100%-110", "100%-18", "r", "b", 76)
+      add_button("OK", "on_ok", "100%-24", "100%-18", "r", "b", 76)
+      connect(self, "dispose", CLOSE_BUTTON_EVENT)
+      show_part()
+   end
+
+   #
+   # The field of the scheme for the part that is chosen in the list.
+   #
+   method part()
+      return ide_colour_parts()[list.get_selections()[1]][1]
+   end
+
+   method key_of(p)
+      return ide_scheme().name || "." || p
+   end
+
+   #
+   # Show the colour of the part that is chosen; what the user types in
+   # the field is left alone if typing is not null.
+   #
+   method show_part(typing)
+      local c, p
+      sample.scheme := ide_make_scheme(ide_scheme().name, own)
+      sample.invalidate()
+      p := part() | return
+      c := sample.scheme[p]
+      grid.set_chosen(c)
+      if /typing then field.set_contents(ide_to_hex(c))
+   end
+
+   method on_part(ev)
+      show_part()
+   end
+
+   method on_swatch(ev)
+      own[key_of(part())] := grid.chosen
+      show_part()
+   end
+
+   method on_field(ev)
+      local c
+      c := ide_colour_named(field.get_contents()) | return
+      own[key_of(part())] := c
+      show_part(1)
+   end
+
+   method on_default(ev)
+      delete(own, key_of(part()))
+      show_part()
+   end
+
+   method on_all_defaults(ev)
+      local k
+      every match(key_of(""), k := key(::copy(own))) do delete(own, k)
+      show_part()
+   end
+
+   method on_ok(ev)
+      ide_own_colours := own
+      dispose()
+      uidlog.menubar.use_colours()
+   end
+
+   #
+   # Esc is Cancel.
+   #
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.Dialog.process_event(e)
+   end
+
+   initially
+      self.Dialog.initially()
+end

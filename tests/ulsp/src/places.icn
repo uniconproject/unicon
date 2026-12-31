@@ -1,0 +1,44 @@
+#
+# names whose definitions are asked for: see ../definition.icn
+#
+import gui, lang
+link strings
+
+global total
+
+class Base(size)
+   method area()
+      return size * 2
+   end
+end
+
+class Box : Base(name)
+   method show(depth)
+      i := depth + size
+      total := i
+      write(name, size, i, self.name)
+      return area() + self.area()
+   end
+end
+
+class Panel : Dialog (box)
+   method shown()
+      self.resize()
+      return is_open
+   end
+end
+
+class Copy : Object (x)
+end
+
+procedure helper(n)
+   x := n + 1
+   every y := 1 to x do write(y, total)
+   return deletec("a-b", '-') || Object ()
+end
+
+procedure main()
+   b := Box("a")
+   b.show(helper(2), lang::Object())
+   write(b.name, nothing)
+end

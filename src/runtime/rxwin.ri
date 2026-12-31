@@ -45,6 +45,8 @@ static int        handle_focus     (wbp w, XFocusChangeEvent *event);
 static int        release_keys     (wsp ws, char *down);
  void        postcursor       (wbp w);
  void        scrubcursor      (wbp w);
+static void       sel_answer       (wsp ws, XSelectionRequestEvent *rq);
+static void       sel_lost         (wsp ws, Atom sel);
 static XImage *      getximage        (wbp w, int x, int y,
                                               int width, int height, int init);
 void              moveWindow       (wbp w, int x, int y);
@@ -64,12 +66,14 @@ static int        readable3d       (wbp w, int x, int y,
 #endif                                  /* Graphics3D */
 
 
+static void       set_net_name     (wsp ws, int utf8);
+
 /*
  * write some text to both the window and the pixmap
  */
 void xdis(register wbp w, char *s, int n)
    {
-   int x, y, delta_x;
+   int x, y, delta_x, fillfirst;
    CURTSTATE();
    STDLOCALS(w);
 
@@ -77,14 +81,17 @@ void xdis(register wbp w, char *s, int n)
    x = ws->x;
    y = ws->y;
    delta_x = TEXTWIDTH(w,s,n);
-#ifdef HAVE_LIBXFT
    /*
     * XDrawImageString uses the font installed in the graphics context.
-    * An Xft face leaves the core "fixed" font there, so opaque text has
-    * to fill the background and then draw with the Xft face.
+    * An Xft face leaves the core "fixed" font there, and UTF-8 text has
+    * characters of several fonts, so opaque text has to fill the
+    * background and then draw.
     */
-   if (wc->font->xft != NULL && wc->drawop == DRAWOP_COPY &&
-       !ISXORREVERSE(w)) {
+   fillfirst = UTF8TEXT(w, s, n);
+#ifdef HAVE_LIBXFT
+   fillfirst |= wc->font->xft != NULL;
+#endif                                  /* HAVE_LIBXFT */
+   if (fillfirst && wc->drawop == DRAWOP_COPY && !ISXORREVERSE(w)) {
       int ascent = wc->font->ascent;
       int fill = wc->fillstyle;
       if (fill != FillSolid)
@@ -96,438 +103,26 @@ void xdis(register wbp w, char *s, int n)
          XSetFillStyle(stddpy, stdgc, fill);
       drawstrng(w, x, y, s, n);
       }
+   else if (UTF8TEXT(w, s, n)) {
+      /* as XDrawImageString draws it, without the drawing operation */
+      XGCValues v;
+      XGetGCValues(stddpy, stdgc, GCForeground | GCBackground |
+                   GCFillStyle, &v);
+      XSetFunction(stddpy, stdgc, GXcopy);
+      XSetFillStyle(stddpy, stdgc, FillSolid);
+      XSetForeground(stddpy, stdgc, v.background);
+      RENDER4(XFillRectangle, x, y - wc->font->ascent, delta_x,
+              wc->font->height);
+      XSetForeground(stddpy, stdgc, v.foreground);
+      utf8core(w, x, y, s, n);
+      XSetFillStyle(stddpy, stdgc, v.fill_style);
+      XSetFunction(stddpy, stdgc, wc->drawop);
+      }
    else
-#endif                                  /* HAVE_LIBXFT */
       RENDER4(XDrawImageString,x,y,s,n);
    ws->x += delta_x;
    }
 
-
-
-/*
- * Routines to convert property data into text strings.
- */
-
-#define NUMBER_ATOMS    14
-
-char*   atom_names[NUMBER_ATOMS]= {
-   "CHARACTER_POSITION",
-   "CLIENT_WINDOW",
-   "CLIPBOARD",
-   "HOST_NAME",
-   "HOSTNAME",
-   "LENGTH",
-   "LIST_LENGTH",
-   "NAME",
-   "OWNER_OS",
-   "SPAN",
-   "STRING",
-   "TARGETS",
-   "TIMESTAMP",
-   "USER"
-};
-
-static Atom     atom_array[NUMBER_ATOMS];
-
-/* Macros to access elements in atom_names array. */
-#define CHARACTER_POSITION      0
-#define CLIENT_WINDOW           1
-#define CLIPBOARD               2
-#define HOST_NAME               3
-#define HOSTNAME                4
-#define LENGTH                  5
-#define LIST_LENGTH             6
-#define NAME                    7
-#define OWNER_OS                8
-#define SPAN                    9
-#define STRING                  10
-#define TARGETS                 11
-#define TIMESTAMP               12
-#define USER                    13
-
-
-static int InternAtoms(Display* display)
-{
-   int i;
-
-#if XlibSpecificationRelease > 5
-   /*
-    * X11R6 introduces XInternAtoms.
-    */
-   return XInternAtoms(display, atom_names, NUMBER_ATOMS, False, atom_array);
-
-#else                                   /* R5 and below. */
-
-   for (i = 0; i < NUMBER_ATOMS; i++) {
-      atom_array[i] = XInternAtom(display, atom_names[i], False);
-
-      if (atom_array[i] == None) {
-         return 0;
-         }
-      }
-
-   return 1;
-
-#endif                                  /* R5 and below. */
-}
-
-/* TODO: move this into a field on the display structure */
-int  intern_status = 0;
-
-Atom ConvertTarget(Display* display, Atom desired_target)
-{
-   /* Ensure that our atoms are interned. */
-   if (intern_status == 0) intern_status = InternAtoms(display);
-
-   /* Check for common cases. */
-   if ( (desired_target == atom_array[TIMESTAMP])    ||
-       (desired_target == atom_array[LIST_LENGTH] ) ||
-       (desired_target == atom_array[LENGTH] ) ) {
-      return XA_INTEGER;
-      }
-
-   if ( desired_target == atom_array[CHARACTER_POSITION] ) {
-      return atom_array[SPAN];
-      }
-
-   if ( desired_target == atom_array[TARGETS] ) {
-      return XA_ATOM;
-      }
-
-   if ( desired_target == atom_array[CLIENT_WINDOW] ) {
-      return XA_WINDOW;
-      }
-
-   if (( desired_target == atom_array[HOST_NAME] ) ||
-       ( desired_target == atom_array[HOSTNAME] ) ||
-       ( desired_target == atom_array[NAME] ) ||
-       ( desired_target == atom_array[OWNER_OS] ) ||
-       ( desired_target == atom_array[USER] ) ) {
-      return XA_STRING;
-      }
-   /* Otherwise, no need to convert target. */
-   return desired_target;
-}
-
-char* PropertyToString(Display* display, Atom target, int number_items,
-    char* data)
-{
-   Atom            new_target;
-   unsigned long*  long_array;
-   int*            int_array;
-   char*           string = NULL;
-   int             i, length;
-   char            temp[100];
-   char*           atom_name;
-
-   /* Ensure that our atoms are interned. */
-   if (intern_status == 0) intern_status = InternAtoms(display);
-
-   /* Convert target, if necessary. */
-   new_target = ConvertTarget(display, target);
-
-   if (new_target == XA_ATOM) {
-
-      long_array = (unsigned long*) data;
-
-      length = number_items * 30;
-      string = (char*) malloc( length + 1 );
-      string[0] = '\0';
-
-      /* Convert to atom names. */
-      for (i = 0; i < number_items; i++) {
-         atom_name = XGetAtomName(display, long_array[i] );
-
-         if (atom_name != NULL) {
-
-            /* Check that space is available. */
-            length -= strlen(atom_name);
-
-            if (length > 1) {
-               strcat(string, atom_name);
-               strcat(string, "\n");
-               }
-            XFree(atom_name);
-            }
-         }
-      }
-   else if (new_target == XA_STRING) {
-      string = (char*) malloc(number_items + 1);
-      strcpy(string, data);
-      }
-   else if ((new_target == XA_INTEGER) ||
-            (new_target == atom_array[SPAN]) ||
-            (new_target == atom_array[TIMESTAMP]) ) {
-
-      int_array = (int*) data;
-
-      length = number_items * 20;
-      string = (char*) malloc( length + 1 );
-      string[0] = '\0';
-
-      for (i = 0; i < number_items; i++) {
-         sprintf(temp, "%d ", int_array[i]);
-
-         /* Check that space is available. */
-         length -= strlen(temp);
-         if (length > 0) {
-            strcat(string, temp);
-            }
-         }
-      }
-   else if (new_target == XA_WINDOW) {
-
-      long_array = (unsigned long*) data;
-
-      length = number_items * 12;
-      string = (char*) malloc( length + 1 );
-      string[0] = '\0';
-
-      for (i = 0; i < number_items; i++) {
-         sprintf(temp, "0x%8.8ld ", long_array[i]);
-         strcat(string, temp);
-         }
-
-      }
-   else {
-      /* Add extra cases as necessary... */
-      }
-
-   return string;
-
-}
-
-XEvent selectfoo, *bar;
-
-XSelectionEvent *getselectionnotify(wsp ws)
-{
-   bar = NULL;
-   XSelectInput(ws->display->display, ws->win,
-                XMasks(ws->inputmask | PropertyChangeMask));
-   XFlush(ws->display->display);
-   while(bar == NULL) {
-      handle_misc(ws->display, NULL);
-      }
-   XSelectInput(ws->display->display, ws->win, XMasks(ws->inputmask));
-   return (XSelectionEvent *)bar;
-}
-
-Window requestor;
-Atom selection, target;
-Time timestmp;
-
-/*
- * Copy from selection/clipboard into our program. Ask for it by asking
- *  to convert, then wait for a notify.
- */
-char *copyselection(wsp ws, char* s, int *ip)
-{
-   Display *display = ws->display->display;
-   Window window = ws->win;
-   Time timestamp = (Time) ws->timestamp;
-   XSelectionEvent* event;
-   int                status;
-   unsigned char*     data;
-   Atom               actual_target, new_target;
-   int                actual_format;
-   unsigned long      bytes_remaining, number_items;
-   char*              string = NULL;
-   unsigned long      str_len = 0;
-
-   /* Ensure that our atoms are interned. */
-   if (intern_status == 0) intern_status = InternAtoms(display);
-   target = atom_array[STRING];
-
-   XConvertSelection(display, XA_PRIMARY, XA_STRING, target,
-                     window, timestamp);
-   timestmp = timestamp;
-   requestor = window;
-   XFlush(display);
-
-   event = getselectionnotify(ws);
-
-   /* Check that property is not NULL. */
-   if ((event->property == (Atom) None) ||
-       ((event->selection != XA_PRIMARY) &&
-                 (event->selection != atom_array[CLIPBOARD])) ||
-       (event->requestor == (Window) None) ) {
-
-      /* printf("Owning program failed to convert data."); */
-
-      *ip = 0;
-      return NULL;
-      }
-
-   /* Check if we need to convert target. */
-   new_target = ConvertTarget(display, event->target);
-
-   /*
-    * Read data from property identified in SelectionNotify event.
-    */
-   status = XGetWindowProperty(display, event->requestor, event->property,
-                0L,        /* offset */
-#define FULL_LENGTH 8192L
-                FULL_LENGTH,
-                True,      /* Delete when read. */
-                new_target,
-                &actual_target,
-                &actual_format,
-                &number_items,
-                &bytes_remaining,
-                &data);
-
-    if ( ( status == Success ) && (number_items > 0)) {
-
-       /* Convert data to text string. */
-       string = PropertyToString(display,
-                                 new_target, number_items, (char*) data);
-
-       if (string != NULL) {
-          str_len = strlen(string);
-          if (str_len > 4000) s = strdup(string);
-          else strcpy(s, string);
-          XFree(string);
-          }
-       if (data)
-          XFree( data );
-       }
-   *ip = str_len;
-   return s;
-}
-
-char *getselection(wbp w, char *buf)
-{
-   int i;
-   char *s;
-
-   s = copyselection(w->window, buf, &i);
-   if (i == -1) return NULL;
-
-   return s;
-}
-
-
-/*
- * Function to append data to an X property.
- */
-
-static int     ErrorFlag = False;
-static int     LastError = None;
-
-#define BUFSIZE     1024
-
-#define NUMBER_ERRORS   18
-
-char*  ErrorCodes[ NUMBER_ERRORS ] = {
-   "Success",           /* 0  */
-   "BadRequest",        /* 1  */
-   "BadValue",          /* 2  */
-   "BadWindow",         /* 3  */
-   "BadPixmap",         /* 4  */
-   "BadAtom",           /* 5  */
-   "BadCursor",         /* 6  */
-   "BadFont",           /* 7  */
-   "BadMatch",          /* 8  */
-   "BadDrawable",       /* 9  */
-   "BadAccess",         /* 10 */
-   "BadAlloc",          /* 11 */
-   "BadColor",          /* 12 */
-   "BadGC",             /* 13 */
-   "BadIDChoice",       /* 14 */
-   "BadName",           /* 15 */
-   "BadLength",         /* 16 */
-   "BadImplementation"  /* 17 */
-};
-
-
-static void ErrorHandler(Display* display, XErrorEvent* error_event)
-{
-   char string[BUFSIZE + 1];
-
-   ErrorFlag = True;
-   LastError = (int) error_event->error_code;
-
-   /* Find out the error message and print it. */
-   XGetErrorText(display, error_event->error_code, string, BUFSIZE);
-
-   fprintf(stderr, "X Error on display %s.i\nResource %ld:  ",
-           DisplayString( display ), error_event->resourceid );
-
-   if ((error_event->error_code > 0 ) &&
-       (error_event->error_code < NUMBER_ERRORS ) ) {
-
-      fprintf( stderr, "%s (%s).\n", string,
-              ErrorCodes[ error_event->error_code ] );
-      }
-   else {
-      fprintf( stderr, "%s.\n", string );
-      }
-
-   fprintf(stderr, "Op code %d.%d, Error code %d\n", error_event->request_code,
-           error_event->minor_code, error_event->error_code );
-   }
-
-int CheckErrorFlag()
-{
-   return ErrorFlag;
-}
-
-void ResetErrorFlag()
-{
-   ErrorFlag = False;
-   LastError = None;
-}
-
-void SetErrorHandler()
-{
-   (void) XSetErrorHandler((XErrorHandler) ErrorHandler);
-}
-
-int AppendProperty(Display* display, Window window,
-    Atom  property,                         /* you should pass "property" */
-    Atom  target,                           /* XA_STRING */
-    int   format,                           /* 8 */
-    unsigned char* data,                    /* data to append */
-    int   number_items)                     /* length of data to append */
-{
-   SetErrorHandler();                       /* the error handler is set up. */
-   ResetErrorFlag();
-   if (target != XA_STRING) {
-      /* fprintf(stderr, "target %x XA_STRING %x\n", target, XA_STRING); */
-      }
-
-   if (number_items > 0) {
-      XChangeProperty(display, window, property, target, format,
-                        PropModeReplace, data, number_items);
-      XSync(display, False);
-      if (CheckErrorFlag()) {
-         return False;
-         }
-      }
-   return True;
-}
-
-
-int ownselection(Display* display,Window window,Atom selection, Time timestamp)
-{
-   Window owner;
-   if ((window == (Window) None ) || (selection == (Atom) None ) ) {
-      /* printf("No selection was selected"); */
-      return False;
-      }
-
-   /* Assert ownership of selection. */
-   XSetSelectionOwner(display, selection, window, timestamp);
-
-   /* Now check if we made it. */
-   owner = XGetSelectionOwner(display, selection);
-
-   if (owner != window) {
-      /* fprintf(stderr, "Failed to ownselection\n"); */
-      return False;
-      }
-   return True;
-}
 
 
 /*
@@ -780,91 +375,11 @@ int handle_misc(wdp wd, wbp w)
          }
       else {
       switch (event.type) {
-         case SelectionRequest: {
-            XEvent theevent;
-
-            /* Ensure that our atoms are interned. */
-            if (intern_status == 0)
-               intern_status = InternAtoms(ws->display->display);
-
-            if ((event.xselectionrequest.selection != XA_PRIMARY) &&
-                (event.xselectionrequest.selection != atom_array[CLIPBOARD])) {
-               fprintf(stderr, "unknown selectionrequest\n");
-               }
-
-            if (event.xselectionrequest.target == atom_array[TARGETS]) {
-               Atom xastring = XA_STRING;
-               XChangeProperty(ws->display->display,
-                               event.xselectionrequest.requestor,
-                               event.xselectionrequest.property,
-                               XA_ATOM, 32, PropModeReplace,
-                               (unsigned char *)&xastring, 1);
-               goto sendevent;
-               }
-            else if (event.xselectionrequest.target != XA_STRING) {
-               Atom ct, cs, ut, mu;
-               ct = XInternAtom(ws->display->display, "COMPOUND_TEXT", False);
-               cs = XInternAtom(ws->display->display, "COMPOUND_STRING", False);
-               ut = XInternAtom(ws->display->display, "UTF8_STRING", False);
-               mu = XInternAtom(ws->display->display, "MULTIPLE", False);
-               if (event.xselectionrequest.target == cs)
-                  fprintf(stderr, "compoundstring\n");
-               else if (event.xselectionrequest.target == ut)
-                  fprintf(stderr, "UTF8\n");
-               else if (event.xselectionrequest.target == mu)
-                  fprintf(stderr, "MULTIPLE\n");
-               else if (event.xselectionrequest.target == ct)
-                  fprintf(stderr, "unlikely\n");
-               else
-                  fprintf(stderr, "idk\n");
-               }
-
-/* TODO: check timestamp to verify that we owned selection at that time. */
-
-            if (ws->selectiondata != NULL) {
-               if (AppendProperty(ws->display->display,
-                                  event.xselectionrequest.requestor,
-                              event.xselectionrequest.property, XA_STRING, 8,
-                              (unsigned char *)ws->selectiondata,
-                              strlen(ws->selectiondata)) == False) {
-                  fprintf(stderr, "selection property error\n");
-                  }
-
- sendevent:
-               memset(&theevent, 0, sizeof(theevent));
-               theevent.type = SelectionNotify;
-               theevent.xselection.property = event.xselectionrequest.property;
-               theevent.xselection.serial = event.xselectionrequest.serial;
-               theevent.xselection.send_event = False;/* Was True. Why? */
-               theevent.xselection.display = event.xselectionrequest.display;
-               theevent.xselection.requestor = event.xselectionrequest.requestor;
-               theevent.xselection.selection = event.xselectionrequest.selection;
-               theevent.xselection.target = event.xselectionrequest.target;
-               theevent.xselection.time = event.xselectionrequest.time;
-               XSendEvent(ws->display->display,
-                          event.xselectionrequest.requestor,
-                          False, 0, &theevent);
-               XSync(ws->display->display, False);
-               }
-            }
+         case SelectionRequest:
+            sel_answer(ws, &event.xselectionrequest);
             break;
          case SelectionClear:
-            /* printf("selectionclear\n"); */
-            ws->inputmask &= ~(PropertyChangeMask);
-            if (ws->selectiondata) {
-               free(ws->selectiondata);
-               ws->selectiondata = 0;
-               }
-            break;
-         case SelectionNotify:
-            if ((event.xselection.selection == XA_PRIMARY) &&
-                (event.xselection.time == timestmp) &&
-                (event.xselection.requestor == requestor) &&
-                (event.xselection.target == target)
-                ) {
-               selectfoo = event;
-               bar = &selectfoo;
-            }
+            sel_lost(ws, event.xselectionclear.selection);
             break;
          case KeyRelease: {
                if (ws->inputmask & KeyReleaseMask) {
@@ -2008,6 +1523,7 @@ int wmap(wbp w)
          }
       XSetStandardProperties(stddpy, stdwin, ws->windowlabel, ws->iconlabel,
                              0,0,0, &size_hints);
+      set_net_name(ws, wc->utf8);
       winrsc_unlock();
       XSelectInput(stddpy, stdwin, XMasks(ws->inputmask));
       }
@@ -2337,6 +1853,25 @@ int seticonlabel(wbp w, char *val)
    }
 
 /*
+ * set_net_name - the label of window ws as UTF-8 text for the window
+ * manager, if it is that.  Window managers take this one before the name
+ * that XStoreName() and XSetStandardProperties() give, which is Latin-1.
+ */
+static void set_net_name(wsp ws, int utf8)
+{
+   Display *dpy = ws->display->display;
+   Atom name = XInternAtom(dpy, "_NET_WM_NAME", False);
+
+   if (utf8 && ws->windowlabel != NULL)
+      XChangeProperty(dpy, ws->win, name,
+                      XInternAtom(dpy, "UTF8_STRING", False), 8,
+                      PropModeReplace, (unsigned char *)ws->windowlabel,
+                      strlen(ws->windowlabel));
+   else
+      XDeleteProperty(dpy, ws->win, name);
+}
+
+/*
  * setwindowlabel
  */
 int setwindowlabel(wbp w, char *s)
@@ -2349,9 +1884,11 @@ int setwindowlabel(wbp w, char *s)
    winrsc_lock();                       /* as in seticonlabel() */
    old = ws->windowlabel;
    ws->windowlabel = t;
-   if (ws->display && ws->display->display && ws->win)
-      XStoreName(ws->display->display, ws->win,
-         *t ? t : " ");                 /* empty string fails */
+   if (ws->display && ws->display->display && ws->win) {
+      Display *dpy = ws->display->display;
+      XStoreName(dpy, ws->win, *t ? t : " ");  /* empty string fails */
+      set_net_name(ws, w->context->utf8);
+      }
    winrsc_unlock();
    if (old != NULL) free(old);
    return Succeeded;
@@ -2475,29 +2012,337 @@ void getcanvas(wbp w, char *s)
       }
    }
 
-int setselection(wbp w, dptr val)
+/*
+ * The selections of X: PRIMARY, which is the attribute selection, and
+ * CLIPBOARD, which is the attribute clipboard.  A window that owns one
+ * keeps its text, and handle_misc() answers the programs that ask for it.
+ */
+
+#define SEL_WAIT 2000.0                 /* ms for the owner to do a step */
+#define SEL_LIMIT 30000.0               /* ms for it to do them all */
+#define SEL_CHUNK 262144L               /* 4-byte units to read at once */
+
+static char *sel_copy(char *s, long len, long *n)
+{
+   char *p = malloc(len + 1);
+
+   if (p != NULL) {
+      memcpy(p, s, len);
+      p[len] = '\0';
+      *n = len;
+      }
+   return p;
+}
+
+static Atom sel_atom(Display *dpy, int clip)
+{
+   return clip ? XInternAtom(dpy, "CLIPBOARD", False) : XA_PRIMARY;
+}
+
+/* the most bytes that go to the server in one request */
+static long sel_max(Display *dpy)
+{
+   long n = XExtendedMaxRequestSize(dpy);
+
+   if (n == 0)
+      n = XMaxRequestSize(dpy);
+   return n * 4 - 100;
+}
+
+/*
+ * The program that asked for a selection may be gone when the answer
+ * comes, which is no error of this one.
+ */
+static Display *sel_dpy;
+static XErrorHandler sel_old;
+
+static int sel_error(Display *dpy, XErrorEvent *e)
+{
+   if (dpy == sel_dpy && (e->request_code == X_ChangeProperty ||
+                          e->request_code == X_SendEvent))
+      return 0;
+   return sel_old ? (*sel_old)(dpy, e) : 0;
+}
+
+/*
+ * sel_answer(ws, rq) - answer a program that asks for a selection of ws.
+ * What cannot be given is refused, so that nobody waits for it.
+ */
+static void sel_answer(wsp ws, XSelectionRequestEvent *rq)
+{
+   Display *dpy = rq->display;
+   Atom targets = XInternAtom(dpy, "TARGETS", False);
+   Atom text = XInternAtom(dpy, "TEXT", False);
+   Atom utf8 = XInternAtom(dpy, "UTF8_STRING", False);
+   Atom prop = (rq->property == None) ? rq->target : rq->property;
+   Atom list[4];
+   XEvent e;
+   char *s = NULL;
+   long n = 0;
+   int i = (rq->selection == sel_atom(dpy, 1));
+   int owned = (i || rq->selection == XA_PRIMARY);
+
+   winrsc_lock();                       /* another thread may set it */
+   owned = owned && ws->sel[i].s != NULL;
+   if (owned) {
+      if (rq->target == utf8 || rq->target == text)
+         s = ws->sel[i].utf8 ? to_utf8(ws->sel[i].s, ws->sel[i].n, &n) :
+                               latin1_utf8(ws->sel[i].s, ws->sel[i].n, &n);
+      else if (rq->target == XA_STRING)
+         s = ws->sel[i].utf8 ? to_latin1(ws->sel[i].s, ws->sel[i].n, &n) :
+                               sel_copy(ws->sel[i].s, ws->sel[i].n, &n);
+      }
+   winrsc_unlock();
+
+   XSync(dpy, False);
+   sel_dpy = dpy;
+   sel_old = XSetErrorHandler((XErrorHandler) sel_error);
+   if (owned && rq->target == targets) {
+      list[0] = targets;
+      list[1] = utf8;
+      list[2] = text;
+      list[3] = XA_STRING;
+      XChangeProperty(dpy, rq->requestor, prop, XA_ATOM, 32,
+                      PropModeReplace, (unsigned char *)list, 4);
+      }
+   else if (s != NULL && n <= sel_max(dpy))
+      XChangeProperty(dpy, rq->requestor, prop,
+                      (rq->target == XA_STRING) ? XA_STRING : utf8, 8,
+                      PropModeReplace, (unsigned char *)s, (int)n);
+   else
+      prop = None;
+   memset(&e, 0, sizeof(e));
+   e.xselection.type = SelectionNotify;
+   e.xselection.requestor = rq->requestor;
+   e.xselection.selection = rq->selection;
+   e.xselection.target = rq->target;
+   e.xselection.property = prop;
+   e.xselection.time = rq->time;
+   XSendEvent(dpy, rq->requestor, False, 0, &e);
+   XSync(dpy, False);
+   (void) XSetErrorHandler(sel_old);
+   free(s);
+}
+
+/*
+ * sel_lost(ws, sel) - another window has taken selection sel.  The event
+ * that says so may be older than ws's own last call for the selection.
+ */
+static void sel_lost(wsp ws, Atom sel)
+{
+   Display *dpy = ws->display->display;
+   int i = (sel == sel_atom(dpy, 1));
+
+   if ((!i && sel != XA_PRIMARY) || XGetSelectionOwner(dpy, sel) == ws->win)
+      return;
+   winrsc_lock();
+   free(ws->sel[i].s);
+   ws->sel[i].s = NULL;
+   winrsc_unlock();
+}
+
+/*
+ * sel_wait(dpy, win, type, e, end) - take the next event of a type to win,
+ * or return 0 if none comes in time.
+ */
+static int sel_wait(Display *dpy, Window win, int type, XEvent *e, double end)
+{
+   double deadline = x_ticks() + SEL_WAIT;
+
+   if (deadline > end)
+      deadline = end;
+   while (!XCheckTypedWindowEvent(dpy, win, type, e)) {
+      if (x_ticks() >= deadline)
+         return 0;
+      DEC_NARTHREADS;                   /* let another thread collect */
+      iselect(XConnectionNumber(dpy), 10);
+      INC_NARTHREADS_CONTROLLED;
+      }
+   return 1;
+}
+
+/*
+ * sel_read(dpy, win, prop, s, n, type) - append the text in a property of
+ * win to the n bytes at s, and delete the property.  Returns the text in
+ * new memory, or NULL if there is none; type becomes that of the property.
+ */
+static char *sel_read(Display *dpy, Window win, Atom prop, char *s, long *n,
+                      Atom *type)
+{
+   unsigned long items, left;
+   unsigned char *data;
+   long offset = 0;
+   int format;
+   char *p;
+
+   do {
+      data = NULL;
+      if (XGetWindowProperty(dpy, win, prop, offset, SEL_CHUNK, True,
+                             AnyPropertyType, type, &format, &items, &left,
+                             &data) != Success)
+         format = items = left = 0;
+      if (format != 8 && items > 0)     /* INCR, or something else */
+         items = left = 0;
+      if ((p = realloc(s, *n + items + 1)) == NULL)
+         free(s);
+      else {
+         memcpy(p + *n, data ? (char *)data : "", items);
+         *n += items;
+         p[*n] = '\0';
+         }
+      s = p;
+      offset += items / 4;
+      if (data)
+         XFree(data);
+      } while (s != NULL && left > 0);
+   return s;
+}
+
+/*
+ * sel_ask(dpy, sel, target, n, latin1, late) - ask the owner of a selection
+ * for its text, n bytes, and tell whether it is Latin-1: owners answer with
+ * UTF-8 to either target.  Returns NULL if it has none for the target; late
+ * is set if it did not answer in time.  The answer goes to a window made
+ * for it, so that one that comes too late is not taken for the next.
+ */
+static char *sel_ask(Display *dpy, Atom sel, Atom target, long *n,
+                     int *latin1, int *late)
+{
+   XSetWindowAttributes attr;
+   XEvent e;
+   Atom type = None, prop = XInternAtom(dpy, "UNICON_SELECTION", False);
+   Atom incr = XInternAtom(dpy, "INCR", False);
+   Atom utf8 = XInternAtom(dpy, "UTF8_STRING", False);
+   Window win;
+   char *s = NULL;
+   long had;
+   double end = x_ticks() + SEL_LIMIT;
+
+   *n = 0;
+   attr.event_mask = PropertyChangeMask;
+   win = XCreateWindow(dpy, DefaultRootWindow(dpy), 0, 0, 1, 1, 0, 0,
+                       InputOnly, CopyFromParent, CWEventMask, &attr);
+   XConvertSelection(dpy, sel, target, prop, win, CurrentTime);
+   if (!sel_wait(dpy, win, SelectionNotify, &e, end))
+      *late = 1;
+   else if (e.xselection.property != None) {
+      /*
+       * A long text may come in parts.  Its owner sends the next one when
+       * the last one has been deleted, and an empty one at the end.
+       */
+      while (XCheckTypedWindowEvent(dpy, win, PropertyNotify, &e));
+      s = sel_read(dpy, win, prop, s, n, &type);
+      if (type == incr) {
+         do {
+            had = *n;
+            do
+               if (!sel_wait(dpy, win, PropertyNotify, &e, end)) {
+                  *late = 1;
+                  break;
+                  }
+            while (e.xproperty.state != PropertyNewValue);
+            if (!*late)
+               s = sel_read(dpy, win, prop, s, n, &type);
+            } while (!*late && s != NULL && *n > had);
+         }
+      *latin1 = (type == XA_STRING);
+      if (*late || (type != XA_STRING && type != utf8)) {
+         /* part of a text is no text */
+         free(s);
+         s = NULL;
+         }
+      }
+   XDestroyWindow(dpy, win);
+   XFlush(dpy);
+   return s;
+}
+
+/*
+ * getselection(w, clip, n) - the text of the clipboard or of the primary
+ * selection, n bytes in new memory, or NULL if there is none.  The text of
+ * a window of this program is taken from it: the program cannot answer
+ * itself while it waits.
+ */
+char *getselection(wbp w, int clip, long *n)
+{
+   wsp ws;
+   Display *dpy = w->window->display->display;
+   Atom sel = sel_atom(dpy, clip);
+   Window owner = XGetSelectionOwner(dpy, sel);
+   char *s = NULL, *p;
+   int own = 0, late = 0, latin1 = 0, utf8 = clip || w->context->utf8;
+   double deadline = x_ticks() + SEL_WAIT;
+
+   if (owner == None)
+      return NULL;
+   winrsc_lock();
+   for (ws = wstates; ws; ws = ws->next)
+      if (ws->win == owner && ws->display == w->window->display &&
+          ws->sel[clip].s != NULL) {
+         own = 1;
+         if (utf8 == ws->sel[clip].utf8)
+            s = sel_copy(ws->sel[clip].s, ws->sel[clip].n, n);
+         else if (utf8)
+            s = latin1_utf8(ws->sel[clip].s, ws->sel[clip].n, n);
+         else
+            s = to_latin1(ws->sel[clip].s, ws->sel[clip].n, n);
+         break;
+         }
+   winrsc_unlock();
+   if (own)
+      return s;
+
+   while (!begin_events()) {            /* no other thread takes the events */
+      if (x_ticks() >= deadline)
+         return NULL;
+      idelay(1);
+      }
+   if (utf8)
+      s = sel_ask(dpy, sel, XInternAtom(dpy, "UTF8_STRING", False), n,
+                  &latin1, &late);
+   if (s == NULL && !late)
+      s = sel_ask(dpy, sel, XA_STRING, n, &latin1, &late);
+   end_events();
+   if (s != NULL && (utf8 || !latin1)) {
+      p = s;
+      s = !utf8 ? to_latin1(p, *n, n) :
+          latin1 ? latin1_utf8(p, *n, n) : to_utf8(p, *n, n);
+      free(p);
+      }
+   return s;
+}
+
+/*
+ * setselection(w, val, clip) - w's window takes the clipboard, or both the
+ * primary selection and the clipboard, and keeps their text.
+ */
+int setselection(wbp w, dptr val, int clip)
 {
    wsp ws = w->window;
-   int i, j;
+   Display *dpy = ws->display->display;
+   Window win = ws->win;
+   Atom sel;
+   char *s;
+   long n;
+   int i, r = Succeeded;
 
-   /* Ensure that our atoms are interned. */
-   if (intern_status == 0) intern_status = InternAtoms(ws->display->display);
-
-   i = ownselection(ws->display->display, ws->win, XA_PRIMARY,
-                        (Time) ws->timestamp);
-   j = ownselection(ws->display->display, ws->win, atom_array[CLIPBOARD],
-                        (Time) ws->timestamp);
-   ws->selectiondata = malloc(StrLen(*val)+1);
-   if (ws->selectiondata == NULL) return Failed;
-   strncpy(ws->selectiondata, StrLoc(*val), StrLen(*val));
-   ws->selectiondata[StrLen(*val)] = '\0';
-
-   ws->inputmask |= PropertyChangeMask;
-   /* if inputmask changed, maybe need to XSelectInput here */
-
-   /* tried to own PRIMARY and CLIPBOARD; if failure, report */
-   if ((i != True) || (j != True)) return Failed;
-   return Succeeded;
+   if (!win || StrLen(*val) > sel_max(dpy))
+      return Failed;
+   for (i = clip; i < 2; i++) {
+      if ((s = sel_copy(StrLoc(*val), StrLen(*val), &n)) == NULL)
+         return Failed;
+      winrsc_lock();
+      free(ws->sel[i].s);
+      ws->sel[i].s = s;
+      ws->sel[i].n = n;
+      ws->sel[i].utf8 = clip || w->context->utf8;
+      winrsc_unlock();
+      sel = sel_atom(dpy, i);
+      XSetSelectionOwner(dpy, sel, win, CurrentTime);
+      if (XGetSelectionOwner(dpy, sel) != win)
+         r = Failed;
+      }
+   return r;
 }
 
 int setinputmask(wbp w, char *val)
@@ -5160,6 +5005,7 @@ int remap(wbp w, int x, int y)
    }
    XSetStandardProperties(stddpy, ws->win, ws->windowlabel,
                           ws->iconlabel, 0, 0, 0, &size_hints);
+   set_net_name(ws, wc->utf8);
    XSelectInput(stddpy, ws->win, XMasks(ws->inputmask));
 
    ws->iconwin = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
@@ -6028,6 +5874,7 @@ char my_wmap(wbp w)
 */
       XSetStandardProperties(wd->display, ws->win, ws->windowlabel, ws->iconlabel,
                              0,0,0, &size_hints);
+      set_net_name(ws, wc->utf8);
       XSelectInput(wd->display, ws->win, XMasks(ws->inputmask));
       }
 

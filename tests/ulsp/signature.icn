@@ -1,0 +1,52 @@
+#
+# signature.icn: signature help asked for inside a call that is already
+# there, not by typing its "("
+#
+link lspclient
+
+# the label and active parameter of each signature of a reply
+procedure show(label, reply)
+   local s
+   writes(label, ":")
+   every s := !reply["signatures"] do
+      writes(" ", s["label"], " parameter ", s["activeParameter"])
+   write(" (active signature ", image(reply["activeSignature"]), ")")
+end
+
+procedure main()
+   local r, ids, labels, invoked, i, help
+   lsp_init()
+   lsp_open("calls.icn")
+   invoked := table("triggerKind", 1, "isRetrigger", "__false__")
+   labels := []
+   ids := []
+   # line 7 is "   n := scale(1, max(2, 3), 4)"
+   put(labels, "after the first argument, no context")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 15))
+   put(labels, "before the second argument")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 17, table("context", invoked)))
+   put(labels, "in the inner call")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 24, table("context", invoked)))
+   put(labels, "after the inner call")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 26, table("context", invoked)))
+   put(labels, "before the last argument")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 28, table("context", invoked)))
+   put(labels, "after its )")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 30, table("context", invoked)))
+   put(labels, "outside a call")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 5, table("context", invoked)))
+   # as an editor goes on after an answer: it sends the help it shows
+   put(labels, "before the second argument, again")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 17, table("context", invoked)))
+   help := table("signatures", [table("label", "scale(value, factor, offset)")], "activeSignature", 0)
+   put(labels, "then moved to the last argument")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 28,
+       table("context", table("triggerKind", 3, "isRetrigger", "__true__", "activeSignatureHelp", help))))
+   # at the "(" itself, as when it is typed
+   put(labels, "after (")
+   put(ids, lsp_at("textDocument/signatureHelp", "calls.icn", 7, 14,
+       table("context", table("triggerKind", 2, "triggerCharacter", "(", "isRetrigger", "__false__"))))
+   r := lsp_run("signature")
+   every i := 1 to *ids do
+      show(labels[i], lsp_reply(r, ids[i]))
+end

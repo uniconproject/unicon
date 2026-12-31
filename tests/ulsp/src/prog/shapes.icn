@@ -1,0 +1,21 @@
+# Shape is the class that the others inherit from: report() uses it.
+class Shape(name)
+   method area()
+      return 0
+   end
+   method describe()
+      report(name)
+      report(area())
+   end
+initially
+   /name := "shape"
+end
+
+class Square : Shape(side)
+   method area()
+      return side ^ 2
+   end
+initially(n)
+   self.Shape.initially()
+   side := n
+end

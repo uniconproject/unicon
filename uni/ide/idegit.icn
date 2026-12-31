@@ -1,0 +1,573 @@
+#
+# idegit.icn - what git knows of the files of the IDE
+#
+# IdeGit asks the program git, which it starts without a shell and does
+# not wait for, in what lines a file differs from the last commit, what
+# files of the folder are changed and new, and what the branch is.  The
+# lines are compared here (linediff.icn), a moment after they were
+# edited.  Without git, or outside a repository, nothing of it is shown.
+#
+
+import gui
+$include "guih.icn"
+$include "keysyms.icn"
+
+$ifdef _MS_WINDOWS_NT
+$define NULL_FILE "NUL"
+$else
+$define NULL_FILE "/dev/null"
+$endif
+
+$define DIFF_MS 300           # pause in typing before the lines are compared
+$define STATE_MS 2000         # git is not asked for the state more often
+$define JOBS 3                # programs that run at a time
+$define MAX_LINES 100000      # a longer file is not compared
+$define MAX_OUTPUT 20000000   # output of git that is read
+$define OLD_ROWS 12           # old lines that the box shows
+
+#
+# A git that was started or is to be: its arguments, the method that gets
+# its output and what is passed on to it; its output so far and pid.
+#
+record git_job(args, callback, what, output, pid)
+
+#
+# A file as it is in the last commit: its path, and its lines, or &null
+# if it is not in the commit.
+#
+record git_base(path, lines)
+
+class IdeGit : Ticker(
+   prog,        # path of git, or &null if there is none
+   queue,       # git_jobs that wait
+   running,     # file with the output of a git -> its git_job
+   ended,       # pids whose end was not noticed yet
+   tops,        # directory -> that of its repository, or "" for none
+   states,      # directory of a repository -> git_state
+   asked,       # the same -> when its state came, "asked" while git is
+                # asked for it
+   bases,       # tab -> git_base; "asked" while git is asked for it
+   hunks,       # tab -> diff_hunks from the commit to the text
+   dirty        # tab -> when its lines are to be compared; directory of a
+                # repository -> when its state is to be asked for
+   )
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   # ------------------------------------------------------------------
+   # Running git
+   # ------------------------------------------------------------------
+
+   method find_git()
+      local sep, dir, f
+      sep := if \is_MSWindows then ';' else ':'
+      (getenv("PATH") | "") ? repeat {
+         dir := tab(upto(sep) | 0)
+         if *dir > 0 & stat(f := dir || PATHSEP || ("git" | "git.exe")).mode[1] ~== "d" then
+            return f
+         move(1) | fail
+         }
+   end
+
+   #
+   # Start git in directory dir with the arguments of list args; when it
+   # has ended, its output goes to the method named callback with what.
+   #
+   method run(dir, args, callback, what)
+      \prog | fail
+      put(queue, git_job([prog, "-C", dir, "--no-optional-locks"] ||| args,
+                         callback, what, ""))
+      start_jobs()
+      return
+   end
+
+   method start_jobs()
+      local j, p, in, err
+      while *running < JOBS & j := pop(queue) do {
+         p := pipe() | return
+         in := open(NULL_FILE, "r")
+         err := open(NULL_FILE, "w")
+$ifdef _UNIX
+         # git would wait for the end of its own output
+         fcntl(p[1], "X", 1)
+$endif
+         j.pid := system(j.args, in, p[2], err, "nowait")
+         every close(\in | \err | p[2])
+         if /j.pid then {
+            close(p[1])
+            prog := &null
+            return
+            }
+         running[p[1]] := j
+         gui::dispatcher.add_input(p[1], self)
+         }
+   end
+
+   #
+   # The dispatcher has output of a git, or its end.
+   #
+   method on_input(f)
+      local j, s
+      j := running[f]
+      if s := ready(f, 65536) then {
+         if *j.output < MAX_OUTPUT then j.output ||:= s
+         return
+         }
+      gui::dispatcher.remove_input(f)
+      delete(running, f)
+      close(f)
+      put(ended, j.pid)
+      # half of a file or of the state is worse than none
+      if *j.output >= MAX_OUTPUT then j.output := ""
+      reap()
+      self.__m[j.callback](self, j.output, j.what)
+      start_jobs()
+      return
+   end
+
+   method reap()
+      local p, L
+      L := []
+$ifdef _UNIX
+      every p := !ended do
+         wait(p, "n") | put(L, p)
+$endif
+      ended := L
+      if *ended > 0 & not is_ticking() then start(100, 100)
+   end
+
+   # ------------------------------------------------------------------
+   # The repository
+   # ------------------------------------------------------------------
+
+   #
+   # The directory that matters now: that of the current file, which can
+   # be in another repository than the folder, or else the folder.
+   #
+   method current_dir()
+      return dir_of(\ide.CurrentTabItem().path) | \ide.folder.path
+   end
+
+   method dir_of(path)
+      return ("" ~== trim(path[1:-*file_name(path)], '/\\')) | folder_separator()
+   end
+
+   #
+   # The git_state of the repository that directory dir is in, if it is
+   # known; else it is asked for.
+   #
+   method state_of(dir)
+      local top
+      if /tops[dir] then {
+         tops[dir] := "asked"
+         run(dir, ["rev-parse", "--show-toplevel", "--show-prefix"], "on_top", dir)
+         fail
+         }
+      top := tops[dir]
+      if top == ("" | "asked") then fail
+      return \states[top]
+   end
+
+   method on_top(s, dir)
+      tops[dir] := git_top(s, dir) | ""
+      if *tops[dir] > 0 then ask_state(dir)
+      show_branch()
+   end
+
+   #
+   # Ask for the state of the repository of dir, if that was not just
+   # done.
+   #
+   method ask_state(dir)
+      local top
+      top := \tops[dir] | return state_of(dir)
+      if top == ("" | "asked") then return
+      if asked[top] === "asked" | \asked[top] > now() - STATE_MS then {
+         # not now, but soon
+         dirty[top] := now() + STATE_MS
+         if not is_ticking() then start(100, 100)
+         return
+         }
+      asked[top] := "asked"
+      run(top, ["status", "--porcelain=v2", "--branch", "-z",
+                "--untracked-files=normal"], "on_state", top)
+   end
+
+   method on_state(s, top)
+      local old, g, c
+      asked[top] := now()
+      if *s = 0 then return
+      old := states[top]
+      g := states[top] := git_parse(s, top)
+      # after a commit or a change of the branch, the files are others
+      if (\old).commit ~=== g.commit then
+         every c := key(copy(bases)) do
+            if folder_has(top, \c.path) then delete(bases, c)
+      show_branch()
+      see(ide.CurrentTabItem())
+      ide.folder.tree().invalidate()
+   end
+
+   method show_branch()
+      local s, g
+      if g := state_of(current_dir()) then {
+         s := \g.branch | ""
+         if *s > 30 then s := s[1:ch_start(s, 28)] || "..."
+         if *g.files + *g.folders > 0 then s ||:= "*"
+         }
+      uidlog.Status.set_item("git", s)
+   end
+
+   #
+   # The user has come back to the IDE, or a file was saved: ask again.
+   #
+   method look()
+      local d
+      if /prog then return
+      d := current_dir() | return
+      # a repository can have been made there
+      if tops[d] === "" & stat(d || folder_separator() || ".git") then
+         delete(tops, d)
+      ask_state(d)
+      if \ide.folder.path ~== d then ask_state(ide.folder.path)
+   end
+
+   #
+   # The colour in which the tree shows the folder_entry e; fails if it
+   # has the usual one.
+   #
+   method file_colour(e)
+      local g, h, sch, s
+      # of a repository in another one, the inner one knows
+      every h := !states do
+         if folder_has(h.top, e.path) & (/g | *h.top > *g.top) then g := h
+      if /g then fail
+      s := (if \e.is_folder then git_folder_state(g, e.path)
+            else git_file_state(g, e.path)) | fail
+      sch := ide_scheme()
+      return case s of {
+         "new": sch.go
+         "changed": sch.warn
+         }
+   end
+
+   # ------------------------------------------------------------------
+   # The lines of a file
+   # ------------------------------------------------------------------
+
+   #
+   # Tab c is shown: see that the text it had in the commit is known.
+   #
+   method see(c)
+      local k
+      if /prog then return
+      show_branch()
+      # forget the tabs that were closed
+      every k := key(copy(bases)) do
+         if not (k === !uidlog.FileTabSet.children) then
+            every delete(bases | hunks | dirty, k)
+      if /c.path then return
+      if bases[c] === "asked" then return
+      if /bases[c] | bases[c].path ~== c.path then {
+         bases[c] := "asked"
+         run(dir_of(c.path), ["show", "HEAD:./" || file_name(c.path)], "on_base", [c, c.path])
+         }
+   end
+
+   method on_base(s, what)
+      local c
+      c := what[1]
+      if not (c === !uidlog.FileTabSet.children) then return delete(bases, c)
+      if c.path ~=== what[2] then {
+         # it was saved under another name
+         delete(bases, c)
+         return see(c)
+         }
+      bases[c] := git_base(what[2])
+      if *s > 0 & not find("\0", s[1:9000] | s) then
+         bases[c].lines := buffer_parse(s).lines
+      compare(c)
+   end
+
+   #
+   # The text of tab c has changed.
+   #
+   method text_changed(c)
+      if /prog | /bases[c] then return
+      dirty[c] := now() + DIFF_MS + *c.children[1].contents / 50
+      if not is_ticking() then start(100, 100)
+   end
+
+   method tick()
+      local t, k, L
+      t := now()
+      L := []
+      every k := key(dirty) do
+         if dirty[k] <= t then put(L, k)
+      every k := !L do {
+         delete(dirty, k)
+         if type(k) == "string" then ask_state(k)
+         else compare(k)
+         }
+      reap()
+      if *dirty + *ended = 0 then stop()
+   end
+
+   #
+   # Compare the text of tab c with that in the commit and mark the
+   # lines.
+   #
+   method compare(c)
+      local L, eb, h, a, b, kind, old
+      if not (c === !uidlog.FileTabSet.children) then {
+         delete(bases, c)
+         delete(hunks, c)
+         return
+         }
+      eb := c.children[1]
+      old := hunks[c]
+      hunks[c] := find_hunks(c) | []
+      L := []
+      every h := !hunks[c] do {
+         if h.bn = 0 then
+            put(L, if h.b > *eb.contents then ide_decoration("removed_after", *eb.contents)
+                   else ide_decoration("removed", h.b))
+         else {
+            kind := if h.an = 0 then "added" else "changed"
+            # one for so many lines is not cut short by the editor
+            every a := h.b to h.b + h.bn - 1 by 500 do {
+               b := a + 499
+               b >:= h.b + h.bn - 1
+               put(L, ide_decoration(kind, a, , b))
+               }
+            }
+         }
+      if *L > 0 | *\old > 0 then eb.set_decorations("git", L)
+   end
+
+   method find_hunks(c)
+      local b
+      b := bases[c]
+      if type(b) == "string" | *\(\b).lines > MAX_LINES |
+         *c.children[1].contents > MAX_LINES then fail
+      return diff_lines(\(\b).lines, c.children[1].contents)
+   end
+
+   # ------------------------------------------------------------------
+   # Going through the changes
+   # ------------------------------------------------------------------
+
+   #
+   # The bar beside line i of the current editor was clicked.
+   #
+   method clicked(i)
+      local c, h
+      c := ide.CurrentTabItem()
+      compare(c)
+      if h := diff_hunk_at(hunks[c], i) |
+              (i = *c.children[1].contents & diff_hunk_at(hunks[c], i + 1)) then
+         show_change(c, h)
+   end
+
+   #
+   # Go to the next change after the cursor, or, with dir -1, the one
+   # before, and show it.
+   #
+   method step(dir)
+      local c, eb, L, h, found, l
+      c := ide.CurrentTabItem()
+      eb := c.children[1]
+      if type(bases[c]) == "string" then return
+      if not \(\bases[c]).lines then
+         return ide.notice("There is nothing to compare this file with")
+      compare(c)
+      L := hunks[c]
+      if *L = 0 then return ide.notice("No changes since the last commit")
+      l := eb.cursor_y
+      if dir > 0 then {
+         every h := !L do
+            if line_of(eb, h) > l then break found := h
+         if /found then {
+            found := L[1]
+            ide.notice("Back at the first change")
+            }
+         }
+      else {
+         every h := !L do if line_of(eb, h) < l then found := h
+         if /found then {
+            found := L[-1]
+            ide.notice("Back at the last change")
+            }
+         }
+      l := line_of(eb, found)
+      ide.places.go(ide_place_row(c, c.path, , l, 1, l, 1))
+      show_change(c, found)
+   end
+
+   method line_of(eb, h)
+      return *eb.contents >= h.b | *eb.contents
+   end
+
+   method show_change(c, h)
+      local box
+      ide.lsp.overlay.close_all()
+      box := ChangeBox(c, c.children[1], h, bases[c].lines)
+      c.children[1].set_popup(box)
+   end
+
+   #
+   # Undo the change that box tells of.
+   #
+   method take_back(box)
+      local h, i
+      box.close()
+      # the text is as it was when the box was shown
+      every i := 1 to *box.lines do
+         if box.editor.contents[box.hunk.b + i - 1] ~== box.lines[i] then
+            return ide.notice("The text has changed")
+      box.editor.change_text(diff_edits(box.old, box.editor.contents, [box.hunk]))
+      ide.notice("The lines are again as in the last commit")
+      compare(box.tab)
+   end
+
+   initially
+      self.Ticker.initially()
+      queue := []
+      running := table()
+      ended := []
+      tops := table()
+      states := table()
+      asked := table()
+      bases := table()
+      hunks := table()
+      dirty := table()
+      prog := find_git() | &null
+end
+
+#
+# The box that shows the lines a change took the place of, over the text
+# of the editor, under the change.
+#
+class ChangeBox(
+   tab, editor,
+   hunk,        # the diff_hunk
+   old,         # the lines of the file in the commit
+   lines,       # the lines that the change put there
+   box_x, box_y, box_w, box_h,  # where it was drawn
+   links        # lists of the left and right edge of each of the words that
+                # can be clicked, and a method
+   )
+
+   method close()
+      if editor.popup === self then editor.set_popup()
+   end
+
+   #
+   # Take event e if it is for the box.  Any key closes it, and only Esc
+   # does no more than that.
+   #
+   method handle_event(e)
+      local l
+      if e === -12 then fail
+      if e === (&lrelease | &rrelease | &mrelease) then fail
+      if e === &lpress & \box_x <= &x < box_x + box_w & box_y <= &y < box_y + box_h then {
+         every l := !links do
+            if l[1] <= &x < l[2] & &y < l[3] then {
+               self.__m[l[4]](self)
+               break
+               }
+         return
+         }
+      close()
+      if e === "\e" then return
+      fail
+   end
+
+   method take_back()
+      ide.git.take_back(self)
+   end
+
+   method go_next()
+      ide.git.step(1)
+   end
+
+   method go_prev()
+      ide.git.step(-1)
+   end
+
+   method draw(W, ed)
+      local sch, cw, tw, v, n, fh, y, i, s, title, ly, lh, l, more, x
+      if ed ~=== editor then return
+      sch := ide_scheme()
+      cw := Clone(W, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      tw := Clone(cw, "font=" || uidlog.chrome_font) | Clone(cw)
+      v := ed.view
+      lh := ed.line_height
+      fh := WAttrib(tw, "fheight") + 10
+      n := hunk.an
+      n >:= OLD_ROWS
+      while n > 1 & fh + n * lh + 8 > v.h * 2 / 3 do n -:= 1
+      more := hunk.an - n
+      box_h := fh + n * lh + (if n > 0 then 6 else 0) + (if more > 0 then lh else 0)
+      box_w := v.w - ed.gutter_width() - 19
+      box_x := v.x + ed.gutter_width() + 1
+      # under the change, or above it where there is no room
+      l := hunk.b + hunk.bn - 1
+      if hunk.bn = 0 then l := hunk.b - 1
+      ly := v.y + (l + 1 - ed.get_first_line()) * lh
+      if ly + box_h + 4 > v.y + v.h then {
+         ly := v.y + (hunk.b - ed.get_first_line()) * lh - box_h - 2
+         if ly < v.y then ly := v.y + v.h - box_h - 6
+         }
+      box_y := ly + 1
+      box_y <:= v.y
+      ide.lsp.overlay.frame(cw, box_x, box_y, box_w, box_h)
+
+      # the title and what can be done
+      y := box_y + fh / 2
+      title := if hunk.an = 0 then count(hunk.bn) || " added"
+               else if hunk.bn = 0 then count(hunk.an) || " removed"
+               else count(hunk.bn) || " changed, before:"
+      Fg(tw, sch.muted)
+      left_string(tw, box_x + 10, y, title)
+      links := []
+      x := box_x + box_w - 8
+      every s := ["Undo This Change", "take_back"] | ["Next", "go_next"] |
+                 ["Previous", "go_prev"] do {
+         x -:= TextWidth(tw, s[1]) + 12
+         Fg(tw, sch.accent)
+         left_string(tw, x + 6, y, s[1])
+         put(links, [x, x + TextWidth(tw, s[1]) + 12, box_y + fh, s[2]])
+         }
+
+      # the old lines
+      y := box_y + fh
+      every i := 0 to n - 1 do {
+         Fg(cw, ide_mix(ide.lsp.overlay.box_bg(), sch.removed, 0.18))
+         FillRectangle(cw, box_x + 1, y, box_w - 2, lh)
+         s := old[hunk.a + i]
+         Fg(cw, sch.fg)
+         while TextWidth(cw, detab(s)) > box_w - 16 do
+            s := s[1:ch_start(s, *s - *s / 10)]
+         left_string(cw, box_x + 5, y + lh / 2, detab(s))
+         y +:= lh
+         }
+      if more > 0 then {
+         Fg(tw, sch.muted)
+         left_string(tw, box_x + 10, y + lh / 2, "and " || count(more) || " more")
+         }
+      Uncouple(tw)
+      Uncouple(cw)
+   end
+
+   method count(n)
+      return n || (if n = 1 then " line" else " lines")
+   end
+
+   initially
+      lines := editor.contents[hunk.b +: hunk.bn] | []
+      links := []
+end

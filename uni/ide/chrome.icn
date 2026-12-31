@@ -1,0 +1,263 @@
+#
+# chrome.icn - parts of the IDE's window that take the place of the
+# toolkit's: the menu bar and the scroll bars, drawn in the colours of
+# the scheme.
+#
+
+import gui
+$include "guih.icn"
+$include "ideh.icn"
+
+#
+# The colour between colours a and b, f of the way from a to b.
+#
+procedure ide_mix(a, b, f)
+   local x, y, s, i
+   x := []
+   a ? while put(x, integer(tab(many(&digits)))) do move(1)
+   y := []
+   b ? while put(y, integer(tab(many(&digits)))) do move(1)
+   if *x ~= 3 | *y ~= 3 then return a
+   s := ""
+   every i := 1 to 3 do
+      s ||:= integer(x[i] + (y[i] - x[i]) * f) || ","
+   return s[1:-1]
+end
+
+
+#
+# The menu bar of the IDE: the toolkit's, with the line under it in
+# the colour of the IDE's other lines.
+#
+class IdeMenuBar : MenuBar()
+   #
+   # Esc has closed a menu: the bar lets go of the keyboard too, so that
+   # the next key is for the editor.
+   #
+   method make_partial()
+      set_which_highlight()
+      unique_end()
+   end
+
+   #
+   # A menu opens: its items are shaded as the state of the IDE has it now.
+   #
+   method set_which_open(x)
+      if \x ~=== which_open then ide.update_tools()
+      return self.MenuBar.set_which_open(x)
+   end
+
+   method display(buffer_flag)
+      local cw
+      self.MenuBar.display(1)
+      cw := Clone(cbwin, "fg=" || ide_scheme().border, "linewidth=1",
+                  "linestyle=solid", "drawop=copy")
+      DrawLine(cw, x, y + h - 1, x + w - 1, y + h - 1)
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.MenuBar.initially()
+      set_fields(a)
+end
+
+#
+# The area a scroll bar's bar moves in, and the bar.
+#
+class IdeBarArea : BarArea()
+   method display(buffer_flag)
+      local cw, sch, m
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, parent.track())
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, if \parent.bar_down then sch.muted
+             else ide_mix(sch.border, sch.muted, 0.2))
+      FillRectangle(cw, bar_x, bar_y, bar_w, bar_h)
+      every m := (\parent.marked).scroll_marks() do {
+         Fg(cw, m[2])
+         FillRectangle(cw, x, y + integer(m[1] * (h - 2)), w, 2)
+         }
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.BarArea.initially()
+      set_fields(a)
+end
+
+#
+# A scroll bar without arrows: a narrow bar in a track of the colour
+# of what it scrolls.
+#
+class IdeScrollBar : ScrollBar(
+   marked       # an object whose scroll_marks() generates marks to show
+                # on a vertical bar, or &null: lists of a place, from 0.0
+                # at the top to 1.0, and a colour
+   )
+
+   #
+   # The colour of the track: the background of the scrolled component.
+   #
+   method track()
+      return ThemeComponentBg(parent.attribs) | ide_scheme().bg
+   end
+
+   method resize()
+      self.ScrollBar.resize()
+      # there are no arrows: the bar has the whole length
+      if /is_horizontal_flag then {
+         bar_area.set_pos(3, 2)
+         bar_area.set_size(w - 6, h - 4)
+         bar_area.resize()
+         bar_area.bar_x := bar_area.x
+         bar_area_pos := bar_area.y
+         bar_area.bar_w := bar_area.w
+         bar_area_size := bar_area.h
+         }
+      else {
+         bar_area.set_pos(2, 3)
+         bar_area.set_size(w - 4, h - 6)
+         bar_area.resize()
+         bar_area_pos := bar_area.x
+         bar_area.bar_y := bar_area.y
+         bar_area_size := bar_area.w
+         bar_area.bar_h := bar_area.h
+         }
+      b1.w := b1.h := b2.w := b2.h := 0
+      reconfigure()
+   end
+
+   #
+   # The bar is long enough to be seen and taken with the mouse.
+   #
+   method reconfigure()
+      self.ScrollBar.reconfigure()
+      if /x | /bar_size then return
+      if bar_size < 24 <= bar_area_size / 2 then {
+         bar_size := 24
+         if /is_horizontal_flag then bar_area.bar_h := bar_size
+         else bar_area.bar_w := bar_size
+         set_pos_from_value()
+         }
+      return
+   end
+
+   method display(buffer_flag)
+      local W, cw, sch
+      sch := ide_scheme()
+      W := if /buffer_flag then cwin else cbwin
+      cw := Clone(W, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, track())
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, ide_mix(track(), sch.border, 0.6))
+      if /is_horizontal_flag then DrawLine(cw, x, y, x, y + h - 1)
+      else DrawLine(cw, x, y, x + w - 1, y)
+      Uncouple(cw)
+      bar_area.display(buffer_flag)
+   end
+
+   initially(a[])
+      self.ScrollBar.initially()
+      remove(bar_area)
+      bar_area := IdeBarArea()
+      add(bar_area)
+      set_fields(a)
+end
+
+#
+# Give scroll area sa the IDE's scroll bars in place of the toolkit's.
+# It is called at the end of the area's set_internal_fields(), which
+# has made, kept or removed the bars; the area has no border.
+#
+procedure ide_slim_bars(sa)
+   local vw, hh, n
+   if /sa.vsb & /sa.hsb then return
+   if \sa.vsb & lang::get_class_name(sa.vsb) ~== "IdeScrollBar" then
+      sa.vsb := ide_slim_bar(sa, sa.vsb, "on_vsb")
+   if \sa.hsb & lang::get_class_name(sa.hsb) ~== "IdeScrollBar" then
+      sa.hsb := ide_slim_bar(sa, sa.hsb, "on_hsb")
+   vw := if \sa.vsb then IDE_SB else 0
+   hh := if \sa.hsb then IDE_SB else 0
+   sa.view.set_size(sa.w - vw, sa.h - hh)
+   sa.view.resize()
+   if \sa.vsb then {
+      sa.vsb.set_pos(sa.w - IDE_SB, 0)
+      sa.vsb.set_size(IDE_SB, sa.h - hh)
+      n := sa.view.h
+      n <:= 1
+      sa.vsb.set_page_size(n)
+      sa.vsb.resize()
+      }
+   if \sa.hsb then {
+      sa.hsb.set_pos(0, sa.h - IDE_SB)
+      sa.hsb.set_size(sa.w - vw, IDE_SB)
+      n := sa.view.w
+      n <:= 1
+      sa.hsb.set_page_size(n)
+      sa.hsb.resize()
+      }
+end
+
+#
+# An item of a menu. While it cannot be chosen it is written in a faint
+# colour.
+#
+class IdeMenuItem : TextMenuItem()
+   method display_label(lw, mw, rw)
+      local cw, fg
+      if /is_shaded_flag then
+         return self.TextMenuItem.display_label(lw, mw, rw)
+      cw := parent_component.cbwin
+      fg := Fg(cw)
+      Fg(cw, ide_mix(ide_scheme().muted, ide_scheme().chrome, 0.45))
+      is_shaded_flag := &null
+      self.TextMenuItem.display_label(lw, mw, rw)
+      is_shaded_flag := 1
+      Fg(cw, fg)
+   end
+
+   initially(a[])
+      self.TextMenuItem.initially()
+      set_fields(a)
+end
+
+#
+# A bar of the IDE in the place of bar old of scroll area sa, whose
+# method named handler hears of its moves.
+#
+procedure ide_slim_bar(sa, old, handler)
+   local sb
+   sb := IdeScrollBar()
+   if \old.is_horizontal_flag then sb.set_is_horizontal()
+   sb.set_pos(old.x_spec, old.y_spec)
+   sb.set_size(old.w_spec, old.h_spec)
+   sb.set_page_size(old.page_size)
+   sb.set_total_size(old.total_size)
+   sb.set_increment_size(old.increment_size)
+   every sb.connect(sa, handler,
+                    SCROLLBAR_PRESSED_EVENT | SCROLLBAR_DRAGGED_EVENT)
+   sb.set_value(old.get_value())
+   old.finally()
+   sa.remove(old)
+   sa.add(sb)
+   sb.init()
+   sb.resize()
+   sb.firstly()
+   return sb
+end
+
+#
+# Give dialog d, which the IDE is about to show, the font and the
+# colour rendering of the IDE's window; and, if its width w and height
+# h are given, a place in the middle of the IDE.
+#
+procedure ide_dress(d, w, h)
+   d.attrib("gamma=1.0", "font=" || uidlog.dialog_font)
+   if \w then d.attrib("pos=" || ide.centred(w, h))
+   return d
+end

@@ -196,6 +196,19 @@ extern union {                  /* clock ticker -- keep in sync w/ fmonitor.r */
 extern unsigned long oldtick;   /* previous sum of the two longs */
 #endif                                  /* HAVE_PROFIL && E_Tick */
 
+#if E_Tick && !HAVE_PROFIL
+/*
+ * Without profil(), the instrumented interpreter reads the clock itself
+ * and reports a Tick event for every TickMs milliseconds of processor
+ * time.  After a tick it looks at the clock at the next poll, and then
+ * after twice as many polls each time, up to TickGap.  So a program that
+ * spends its time in calls of built-in functions, with few polls in a
+ * tick, has its ticks too.
+ */
+#define TickGap 1024
+#define TickMs 10
+#endif                                  /* E_Tick && !HAVE_PROFIL */
+
 
 #ifndef MultiProgram
 struct descrip value_tmp;       /* list argument to Op_Apply */
@@ -1649,6 +1662,31 @@ int interp_x(int fsig,dptr cargp)
 #endif                                  /* e_line || e_loc */
          }
       }
+
+#if e_tick && !HAVE_PROFIL
+      if (--curpstate->Tick_polls <= 0) {
+         if (!is:null(curpstate->eventmask) &&
+             Testb((word)ToAscii(E_Tick), curpstate->eventmask)) {
+            long now = millisec();
+            if (curpstate->Tick_time < 0)
+               curpstate->Tick_time = now;
+            if (now - curpstate->Tick_time >= TickMs) {
+               word nticks = (now - curpstate->Tick_time) / TickMs;
+               InterpEVVal(nticks, e_tick);
+               /* what the monitor does with a tick brings no other */
+               curpstate->Tick_time = millisec();
+               curpstate->Tick_gap = 1;
+               }
+            else if (curpstate->Tick_gap < TickGap)
+               curpstate->Tick_gap *= 2;
+            }
+         else {
+            curpstate->Tick_time = -1;
+            curpstate->Tick_gap = TickGap;
+            }
+         curpstate->Tick_polls = curpstate->Tick_gap;
+         }
+#endif                                  /* e_tick && !HAVE_PROFIL */
 #elif defined(PosixFns)                 /* MultiProgram */
       if (ATOMIC_LOAD_ACQUIRE(traps_attention)) {
          ExInterp_sp;

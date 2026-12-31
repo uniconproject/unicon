@@ -345,13 +345,19 @@ class UniFile : Object (iKeySet, uKeySet, oldTokens, buffer, line, fName,
         while line := read(f) do cBuf.add(line)
     end
 
+    # With <tt>contents</tt>, a string, that is the text of the file, which
+    # then need not exist.
     # <b>Fails if cannot open <tt>fName</tt> for reading.</b>
-    initially (fileName, path)
+    initially (fileName, path, contents)
         /path := ""
         fName := delSuffix(fileName,".icn")||".icn"
-        f := open(path||fName) | fail
-        readFile(f)
-        close(f)
+        if \contents then
+            updateContent(contents)
+        else {
+            f := open(path||fName) | fail
+            readFile(f)
+            close(f)
+            }
         clearBuffer()
         line := ""
         # the only keywords we care about, everything else is noise...

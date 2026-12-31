@@ -1,0 +1,335 @@
+#<p>
+# The run-time part of the Try pane of ui, the Unicon IDE.
+#</p>
+#<p>
+# Each input to the pane is made into a program of its own, which links
+# this file.  The program restores the variables that the inputs before
+# it have set, tells the IDE of the results of its expression, and saves
+# the variables for the next one.  What it tells the IDE is mixed with
+# the output of the program, as strings between <tt>"\x02"</tt> and
+# <tt>"\x03"</tt>; the first character says what it is.
+#</p>
+#<p>
+# <b>Author:</b> Jafar Al-Gharaibeh
+#</p>
+
+package tryrun
+
+$define IMAGE_MAX 2000        # characters of a result that are shown
+
+#
+# Tell the IDE s, of the given kind.
+#
+procedure tell(kind, s)
+   writes("\x02", kind, s, "\x03")
+   flush(&output)
+   return
+end
+
+# x is a result
+procedure show(x)
+   x := image(x)
+   if *x > IMAGE_MAX then x := x[1:IMAGE_MAX] || "..."
+   return tell("=", x)
+end
+
+#
+# Restore the table of variables from the file named name; an empty one
+# if there is none.  L lists the constructors of the records, and the
+# names of the classes, that save() has named: the program refers to
+# the constructors, so that it has them.
+#
+procedure restore(name, L, classes)
+   local f, s, c, d, m
+   f := open(name, "ru") | return table()
+   s := ""
+   while s ||:= reads(f, 1000000)
+   close(f)
+   # the methods of a class know those of the classes it inherits from
+   every proc(\!classes || "initialize")()
+   every c := \!classes do {
+      m := variable(c || "__oprec")
+      every d := \!classes do
+         /m[c ~== d & (d | d[find("__", d) + 2:0])] := variable(d || "__oprec")
+      }
+   return s ? {
+      # what is in the first two lines was for the IDE
+      tab(find("\n") + 1) & tab(find("\n") + 1) & decode([])
+      } | table()
+end
+
+#
+# Save T, a table of variables by name, to the file named name, and
+# tell the IDE of those whose values last only as long as the program.
+# The first line of the file has the types of its records, the second
+# one the names of the variables; both are for the IDE.
+#
+procedure save(name, T)
+   local f, seen, out, types, k, x, lost, body
+   seen := table()
+   types := set()
+   lost := set()
+   # null values, and procedures under their own names, or those that a
+   # package gives them, are not kept
+   every k := key(copy(T)) do
+      if /T[k] | (type(T[k]) == "procedure" & x := proc_name(T[k]) &
+                  (x == k | x[-*k - 2:0] == "__" || k)) then
+         delete(T, k)
+   body := []
+   out := [body, seen, types, &null]
+   put(body, "T", *T, "\n", "N\n")
+   seen[T] := 1
+   every k := key(T) do {
+      encode(k, out)
+      out[4] := &null
+      encode(T[k], out)
+      if \out[4] then insert(lost, k || " (" || out[4] || ")")
+      }
+   if f := open(name, "wu") then {
+      every writes(f, !sort(types), " ")
+      write(f)
+      every writes(f, key(T), " ")
+      write(f)
+      every writes(f, !body)
+      close(f)
+      }
+   else tell("!", "the variables cannot be saved")
+   if *lost > 0 then {
+      x := ""
+      every x ||:= ", " || !sort(lost)
+      tell("!", "not kept for the next input: " || x[3:0])
+      }
+   return
+end
+
+#
+# The name of procedure p, as its image has it.
+#
+procedure proc_name(p)
+   image(p) ? {
+      while tab(find(" ") + 1)
+      return tab(0)
+      }
+end
+
+#
+# Put value x, in letters and digits, at the end of list out[1]; what
+# out[2] has been given a number for already is put as that.  out[3]
+# collects the names of types, and out[4] is set to the type of a value
+# that cannot be saved.
+#
+procedure encode(x, out)
+   local t, n, s, L, seen, k
+   L := out[1]
+   seen := out[2]
+   if n := \seen[x] then return put(L, "@", n, "\n")
+   t := type(x)
+   case t of {
+      "null":    put(L, "N\n")
+      "integer": put(L, "I", string(x), "\n")
+      "real":    put(L, "D", real_digits(x), "\n")
+      # U is a string whose characters are not its bytes
+      "string":  put(L, if *x = *(s := bytes(x)) then "S" else "U", *s, "\n", s)
+      "cset":    put(L, "C", *(s := bytes(string(x))), "\n", s)
+      "procedure": put(L, "P", proc_name(x), "\n")
+      "list": {
+         seen[x] := *seen + 1
+         put(L, "L", *x, "\n")
+         every encode(!x, out)
+         }
+      "set": {
+         seen[x] := *seen + 1
+         put(L, "E", *x, "\n")
+         every encode(!x, out)
+         }
+      "table": {
+         seen[x] := *seen + 1
+         put(L, "T", *x, "\n")
+         # the default value is that of a key that is not there
+         encode(x[[]], out)
+         every k := key(x) do {
+            encode(k, out)
+            encode(x[k], out)
+            }
+         }
+      "file" | "window" | "co-expression" | "thread" | "pattern" | "external": {
+         if x === (&input | &output | &errout) then
+            put(L, "F", image(x), "\n")
+         else {
+            put(L, "N\n")
+            out[4] := t
+            }
+         }
+      default: {
+         if not match("record " | "object ", image(x)) then {
+            put(L, "N\n")
+            out[4] := t
+            return
+            }
+         # a record, or an object: a record of a type of its class
+         seen[x] := *seen + 1
+         if match("object ", image(x)) then types_of(x, out[3])
+         else insert(out[3], t)
+         n := 0
+         every fieldnames(x) do n +:= 1
+         put(L, "R", t, " ", n, "\n")
+         every k := fieldnames(x) do {
+            put(L, k, "\n")
+            if k == ("__s" | "__m") then put(L, "N\n")
+            else encode(x[k], out)
+            }
+         }
+      }
+   return
+end
+
+#
+# Put the name of the class of object x in set types, and the names of
+# the classes that it inherits from, each with a : before it.
+#
+procedure types_of(x, types)
+   local m, L, c
+   L := [x["__m"]]
+   while m := pop(L) do {
+      c := type(m)[1:-9] | next           # C__methods
+      if member(types, ":" || c) then next
+      insert(types, ":" || c)
+      every c := !m do
+         if match("record ", image(c)) then put(L, c)
+      }
+end
+
+#
+# Real x as an integer and the number of times that it was doubled.
+#
+procedure real_digits(x)
+   local n, y
+   y := x
+   every n := 0 to 1100 do {
+      if y = integer(y) then return integer(y) || "/" || n
+      y *:= 2
+      }
+   return string(x)
+end
+
+#
+# Return the value that is next in &subject.  L has the structures that
+# there were so far.
+#
+procedure decode(L)
+   local todo, x
+   todo := []
+   x := decode_new(L, todo)
+   while decode_rest(L, pop(todo))
+   return x
+end
+
+#
+# Make the value that is next in &subject.  Of a structure only the head
+# is taken, and a list of it and what follows in &subject is put before
+# those in list todo.  A table is made after its default value, which can
+# hold the table: that one is made when both have their numbers in L, and
+# what is in it follows before the elements of the table.
+#
+procedure decode_new(L, todo)
+   local kind, s, n, x, t
+   kind := move(1) | fail
+   s := tab(find("\n")) | fail
+   move(1)
+   case kind of {
+      "N": return &null
+      "@": return L[s]
+      "I": return integer(s)
+      "D": return (s ? (real(integer(tab(upto('/')))) / (move(1) & 2.0 ^ tab(0)))) |
+                  real(s)
+      "S": return move(s)
+      "U": return proc("unicode", 0)(move(s))
+      "C": return cset(move(s))
+      "P": return proc(s) | &null
+      "F": return case s of {
+              "&input": &input
+              "&output": &output
+              default: &errout
+              }
+      "L": {
+         put(L, x := [])
+         push(todo, [kind, x, s])
+         }
+      "E": {
+         put(L, x := set())
+         push(todo, [kind, x, s])
+         }
+      "T": {
+         put(L, &null)
+         n := *L
+         t := []
+         L[n] := x := table(decode_new(L, t))
+         push(todo, [kind, x, s])
+         while push(todo, pull(t))
+         }
+      "R": {
+         s ? {
+            t := tab(find(" "))
+            move(1)
+            n := integer(tab(0))
+            }
+         x := proc(t)() | &null
+         put(L, x)
+         push(todo, [kind, x, n, t])
+         }
+      }
+   return x
+end
+
+#
+# Take what is in a structure, of which the list job tells: its kind, the
+# structure, the number of elements and the type of a record.
+#
+procedure decode_rest(L, job)
+   local x, k, d
+   x := job[2]
+   case job[1] of {
+      "L": every 1 to job[3] do put(x, decode(L))
+      "E": every 1 to job[3] do insert(x, decode(L))
+      "T": every 1 to job[3] do {
+         k := decode(L)
+         x[k] := decode(L)
+         }
+      "R": {
+         every 1 to job[3] do {
+            k := tab(find("\n"))
+            move(1)
+            d := decode(L)
+            # a field that the type has no more is left out
+            if k == ("__s" | "__m") then next
+            if k == fieldnames(\x) then x[k] := d
+            }
+         if \x & job[4][-7:0] == "__state" then {
+            x["__s"] := x
+            x["__m"] := variable(job[4][1:-7] || "__oprec")
+            }
+         }
+      }
+   return
+end
+
+#
+# Keep the windows of the program open, now that it has nothing more to
+# do, until the IDE ends it.  L has the values of its variables.
+#
+procedure hold(L)
+$ifdef _GRAPHICS
+   local W, w
+   W := set()
+   insert(W, \&window)
+   every w := !L do
+      if type(w) == "window" then insert(W, w)
+   if *W = 0 then return
+   tell("w")
+   repeat {
+      every w := !W do
+         while *Pending(w) > 0 do Event(w)
+      delay(20)
+      }
+$endif
+end

@@ -1,0 +1,152 @@
+#
+# buffer.icn - the IDE reads and writes files without changing what
+# the user did not edit, and names them by one path
+#
+
+link bufferio
+
+procedure main()
+   local name, s
+
+   name := "local/buffer.tmp"
+
+   write("round trips")
+   every s := "a\nb\nc\n" |                    # LF
+              "a\r\nb\r\nc\r\n" |              # CRLF
+              "a\nb\nno newline at end" |
+              "a\r\nb\r\nno newline at end" |
+              "one line" |
+              "" |
+              "\n\n" |
+              "\ta\n\t\tb \n" |                # tabs and a trailing blank
+              "x := \"\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85\" # \xc3\xa9 \xf0\x9f\x99\x82\n" |
+              "a\rb\nc\r\n" |                  # CR inside an LF file
+              "a\r\nb\nc\r\n" do               # mixed: written as CRLF
+      round_trip(name, s)
+
+   write("edits")
+   edited(name, "", ["abc"])
+   edited(name, "a\r\nb\r\n", ["a", "x", "b"])
+   edited(name, "a\nb", ["a", "b", "c"])
+   edited(name, "a\r\nb\r\n", ["a", "pasted\r", "b"])
+   edited(name, "a\nb\n", [""])
+   remove(name)
+
+   write("cannot open")
+   if buffer_read("local/no/such/dir/x.icn") then write("  read: opened")
+   else write("  read: fails")
+   if buffer_write("local/no/such/dir/x.icn", ["a"], "LF", 1) then
+      write("  write: opened")
+   else write("  write: fails")
+   if close(open("x.icn")) then write("  wrote x.icn here")
+
+   write("in the place of a file")
+   replaced("local/buffer.dir")
+
+   write("paths")
+   every s := "x.icn" | "./x.icn" | "a/../x.icn" | "a//b/./x.icn" |
+              "../x.icn" | "../../../../x.icn" | "/abs/x.icn" |
+              "/abs/../x.icn" | "/" | "a/" | "." do
+      write("  ", left(s, 20), buffer_normal_path(s, "/home/u/w"))
+   write("  ", left("(cwd) x.icn", 20),
+         if buffer_path("x.icn") == buffer_path(chdir() || "/x.icn") then
+            "same" else "differs")
+   if buffer_is_absolute(buffer_path("x.icn")) then write("  absolute")
+
+   write("paths, MS Windows rules")
+   every s := "x.icn" | ".\\x.icn" | "a\\..\\x.icn" | "a/b\\x.icn" |
+              "C:\\abs\\x.icn" | "c:/abs/../x.icn" | "D:\\" |
+              "\\\\srv\\share\\a\\..\\x.icn" | "//srv/share" do
+      write("  ", left(s, 28), buffer_normal_path(s, "C:\\Users\\u", 1))
+end
+
+#
+# Write s to a file, read it as the IDE does, write it back and compare.
+#
+procedure round_trip(name, s)
+   local t
+   put_file(name, s)
+   t := buffer_read(name) | return write("  cannot read")
+   buffer_write(name, t.lines, t.eol, t.final_newline) |
+      return write("  cannot write")
+   write("  ", left(image(s)[1:40 | 0], 40), " ", left(t.eol, 5),
+         right(*t.lines, 2), if \t.final_newline then " nl " else "    ",
+         if get_file(name) == s then "same" else
+            "changed to " || image(get_file(name)))
+end
+
+#
+# Read a file with the contents s, replace its lines and write it back.
+#
+procedure edited(name, s, lines)
+   local t
+   put_file(name, s)
+   t := buffer_read(name) | return write("  cannot read")
+   buffer_write(name, lines, t.eol, t.final_newline)
+   write("  ", left(image(s), 16), " -> ", image(get_file(name)))
+end
+
+#
+# What a file is besides its contents stays when it is written, and what
+# cannot be written stays as it is.  Where the system has no links,
+# permissions or full device, the line is written as for one that has.
+#
+procedure replaced(dir)
+   local a, b, old
+   mkdir(dir)
+   a := dir || "/a.icn"
+   b := dir || "/b.icn"
+   put_file(a, "old\n")
+$ifdef _UNIX
+   chmod(a, 8r751)
+   symlink("a.icn", b)
+   old := stat(a).ino
+$else
+   put_file(b, "old\n")
+$endif
+   buffer_write(b, ["new"], "LF", 1) | write("  ", buffer_error)
+$ifdef _UNIX
+   write("  link: ", if stat(b).symlink == "a.icn" & get_file(a) == "new\n" then
+      "stays" else "changed")
+   # it is a new file, which has the permissions of the old one
+   write("  permissions: ", if stat(a).ino = old then "no new file" else
+      if stat(a).mode == "-rwxr-x--x" then "stay" else
+      "are " || stat(a).mode)
+   remove(b)
+   if hardlink(a, b) then {
+      buffer_write(b, ["hard"], "LF", 1) | write("  ", buffer_error)
+      write("  other name: ", if get_file(a) == "hard\n" then "stays" else "changed")
+      }
+   else write("  other name: stays")      # not on a file system without them
+   remove(b)
+   symlink("b.icn", b)
+   write("  link to itself: ", if buffer_write(b, ["x"], "LF", 1) then
+      "written" else "fails")
+$else
+   every write("  ", "link: stays" | "permissions: stay" | "other name: stays" |
+               "link to itself: fails")
+$endif
+   write("  full device: ", if stat("/dev/full") &
+      buffer_write("/dev/full", ["x"], "LF", 1) then "written" else "fails")
+   write("  directory: ", if buffer_write(dir, ["x"], "LF", 1) then "written"
+      else "fails")
+   write("  beside them: ", if (!open(dir))[-1] == "~" then "something" else
+      "nothing")
+   every remove(b | a)
+   rmdir(dir)
+end
+
+procedure put_file(name, s)
+   local f
+   f := open(name, "wu") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure get_file(name)
+   local f, s := ""
+   f := open(name, "ru") | stop("cannot read ", name)
+   while s ||:= reads(f, 1000)
+   close(f)
+   return s
+end

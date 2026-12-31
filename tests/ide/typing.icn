@@ -1,0 +1,94 @@
+#
+# typing.icn - where the IDE indents a line to while it is typed: a
+# program is typed line by line without its indentation, and comes out
+# with it
+#
+
+link autoindent, hilite
+
+procedure main()
+   write("braces below what opens them")
+   type_in("   ", [
+      "record point(x, y)",
+      "class Shape(name, at,",
+      "colour)",
+      "method area()",
+      "if x > 0 then",
+      "return 1",
+      "else",
+      "return f(\"{\") # {",
+      "every i := 1 to 3 do",
+      "if i = 2 then",
+      "write(i)",
+      "end",
+      "initially(a[])",
+      "/at := point(0, 0)",
+      "end",
+      "",
+      "procedure main(argv)",
+      "local a, b,",
+      "c",
+      "while line := read() do {",
+      "case line of {",
+      "\"a\": write(1)",
+      "\"b\" | \"c\": {",
+      "write(2)",
+      "}",
+      "default:",
+      "write(3)",
+      "}",
+      "x := f(a,",
+      "b[1],",
+      "c)",
+      "s := \"a string that _",
+      "goes on\" || t",
+      "if a then {",
+      "b()",
+      "} else {",
+      "c()",
+      "}",
+      "repeat",
+      "if g() then {",
+      "h()",
+      "}",
+      "total := a +",
+      "b",
+      "z := [",
+      "1,",
+      "2",
+      "]",
+      "}",
+      "$ifdef X",
+      "write()",
+      "$endif",
+      "end",
+      "}"
+      ])
+   write("braces below what is in them")
+   type_in("\t", [
+      "procedure p()",
+      "if a then {",
+      "\t\t}",
+      "repeat {",
+      "every x() do {",
+      "y()",
+      "}",
+      "z()",
+      "}",
+      "end"])
+end
+
+procedure type_in(unit, lines)
+   local L, s, t
+   L := [""]
+   every s := !lines do {
+      # a line that is indented here is meant to be so
+      if any('\t', s) then L[-1] := s
+      else if s[1] == "$" then L[-1] := s
+      else L[-1] ||:= s
+      if s[1] == "}" then L[-1] := indent_brace(L, *L, unit) || s
+      else if s == "end" then L[-1] := indent_end(L, *L) || s
+      put(L, indent_next(L, *L, unit))
+      }
+   every write("|", map(!L, "\t", ">"))
+end

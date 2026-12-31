@@ -1,0 +1,115 @@
+#
+# workspace.icn: the uses of a name in the other files of the folder, its
+# definition there, and renaming it in all of them
+#
+link lspclient
+
+global labels, ids
+
+procedure main()
+   local r, i
+   lsp_init()
+   labels := []
+   ids := []
+
+   # a procedure of util.icn: not that of alone.icn, nor the parameter
+   ask("uses of report", "textDocument/references", "prog/main.icn", "report(area)")
+   ask("uses of limit", "textDocument/references", "prog/util.icn", "limit")
+   ask("uses of limit in a program of its own", "textDocument/references",
+       "prog/alone.icn", "report(1)")
+   ask("uses of Shape", "textDocument/references", "prog/shapes.icn", "Shape(name)")
+   ask("uses of area", "textDocument/references", "prog/main.icn", "area()", 1)
+   ask("uses of count", "textDocument/references", "prog/pack/use.icn", "count([1")
+
+   ask("definition of report", "textDocument/definition", "prog/shapes.icn", "report(name)")
+   ask("definition of Square", "textDocument/definition", "prog/main.icn", "Square")
+   ask("definition of count", "textDocument/definition", "prog/pack/more.icn", "count")
+   ask("definition of limit", "textDocument/definition", "prog/main.icn", "limit :=")
+   ask("definition of side", "textDocument/definition", "prog/cube.icn", "side ^")
+
+   ask("rename report", "textDocument/rename", "prog/main.icn", "report(area)", , "tell")
+   ask("rename limit", "textDocument/rename", "prog/util.icn", "limit", , "top")
+   ask("rename Shape", "textDocument/rename", "prog/cube.icn", "Shape(side)", , "Figure")
+   ask("rename count", "textDocument/rename", "prog/pack/lib.icn", "count(L)\nend", , "size")
+   ask("rename point", "textDocument/rename", "prog/util.icn", "point", , "place")
+   ask("rename area", "textDocument/rename", "prog/main.icn", "area()", 1, "surface")
+
+   # what a rename must not do
+   ask("rename report to Square", "textDocument/rename", "prog/main.icn", "report(area)", , "Square")
+   ask("rename report to area", "textDocument/rename", "prog/main.icn", "report(area)", , "area")
+   ask("rename report to write", "textDocument/rename", "prog/main.icn", "report(area)", , "write")
+   ask("rename count to trim_all", "textDocument/rename", "prog/pack/lib.icn", "count(L)\nend", , "trim_all")
+   ask("rename main", "textDocument/prepareRename", "prog/main.icn", "main")
+   ask("rename helper", "textDocument/prepareRename", "prog/util.icn", "helper(s)")
+   ask("rename finish", "textDocument/prepareRename", "prog/made/two.icn", "finish")
+   ask("rename start", "textDocument/prepareRename", "prog/made/two.icn", "start")
+
+   # an open document counts as it is, not as it is on disk
+   lsp_open("prog/shapes.icn", "procedure other()\n   report(limit)\nend\n")
+   ask("uses of report after a change", "textDocument/references", "prog/main.icn", "report(area)")
+   lsp_change("prog/shapes.icn", "procedure other()\n   report(limit\nend\n", 2)
+   ask("rename report with an error in a file", "textDocument/prepareRename", "prog/main.icn", "report(area)")
+
+   # and one that has no file yet, while it is open
+   lsp_open("prog/extra.icn", "link util\nprocedure extra()\n   limit := 7\nend\n")
+   ask("uses of limit with an unsaved file", "textDocument/references", "prog/util.icn", "limit")
+   lsp_close("prog/extra.icn")
+   ask("uses of limit when it is closed", "textDocument/references", "prog/util.icn", "limit")
+
+   # a Makefile that changes says which files belong together
+   ask("uses of start", "textDocument/references", "prog/made/two.icn", "start")
+   lsp_pause("echo 'one: one.u two.u stray.u' > src/prog/made/Makefile")
+   ask("uses of start in another Makefile", "textDocument/references", "prog/made/two.icn", "start")
+
+   r := lsp_run("workspace")
+   every i := 1 to *ids do show(labels[i], lsp_reply(r, ids[i]))
+end
+
+#
+# Queue request meth at the place where s begins in the file src/f, or at
+# its n+1st place; the document is opened for it.
+#
+procedure ask(label, meth, f, s, n, new)
+   local in, text, i, line, t
+   static opened
+   initial opened := set()
+   in := open("src/" || f) | stop("cannot open src/", f)
+   text := reads(in, -1)
+   close(in)
+   if not member(opened, f) then {
+      insert(opened, f)
+      lsp_open(f)
+      }
+   /n := 0
+   every i := find(s, text) do if (n -:= 1) < 0 then break
+   line := 0
+   text[1:i] ? {
+      while tab(find("\n") + 1) do line +:= 1
+      t := table("context", table("includeDeclaration", "__true__"))
+      t["newName"] := \new
+      put(labels, label)
+      put(ids, lsp_at(meth, f, line, *tab(0), t))
+      }
+end
+
+#
+# Write a reply: Locations and edits as file:line:column, in order.
+#
+procedure show(label, x)
+   local u, L
+   write(label)
+   if type(x) == "table" & \x["message"] then return write("   refused: ", x["message"])
+   L := []
+   if type(x) == "table" & \x["changes"] then
+      every put(L, place(u := key(x["changes"]), (!x["changes"][u])["range"]))
+   else if type(x) == "list" then every u := !x do put(L, place(u["uri"], u["range"]))
+   else if type(x) == "table" & \x["uri"] then put(L, place(x["uri"], x["range"]))
+   else return write("   ", lsp_canon(x))
+   every write("   ", !sort(L))
+end
+
+procedure place(uri, r)
+   uri := uri[*lsp_uri("src/prog/") + 1:0]
+   return uri || " " || right(r["start"]["line"] + 1, 2) || ":" ||
+      (r["start"]["character"] + 1) || "-" || (r["end"]["character"] + 1)
+end

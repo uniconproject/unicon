@@ -442,6 +442,7 @@ typedef struct _wfont {
   int           height;
   int           maxwidth;               /* max width of one char */
   XFontStruct * fsp;                    /* core X font; unused when xft is set */
+  struct uchfonts *uchfonts;            /* what UTF-8 text needs, see udraw.c */
 #ifdef HAVE_LIBXFT
   XftFont     * xft;                    /* set only while UNICON_XFT is on */
   int           core;                   /* xft laid out as core font, or 0 */
@@ -675,6 +676,7 @@ typedef struct _wcontext {
   int           rgbmode;                /* 0=auto, 1=24, 2=48, 3=norm */
   double        gamma;                  /* gamma correction value */
   int           bits;                   /* context bits */
+  int           utf8;                   /* text is UTF-8, not Latin-1 */
 
   wdp           display;
 #ifdef XWindows
@@ -817,7 +819,12 @@ typedef struct _wstate {
   int           numiColors;             /* allocated color info for the icon */
   int           siziColors;             /* malloced size of iconColors */
   int           *iconColors;            /* indices into display color table */
-  char *selectiondata;
+  struct {
+     char *s;                           /* the text, or NULL */
+     long n;
+     int utf8;                          /* it is UTF-8, not Latin-1 */
+     } sel[2];                          /* the primary selection and the
+                                           clipboard, while win has them */
   int           iconic;                 /* window state; icon, window or root*/
   int           iconx, icony;           /* location of icon */
   unsigned int  iconw, iconh;           /* width and height of icon */
@@ -1030,7 +1037,9 @@ struct wbind_list {
 #define A_OVERLAY       92
 #define A_RESOLUTION    93
 #define A_TEXFILTER     94
+#define A_UTF8          95
+#define A_CLIPBOARD     96
 
-#define NUMATTRIBS      94
+#define NUMATTRIBS      96
 
 #define XICONSLEEP      20 /* milliseconds */

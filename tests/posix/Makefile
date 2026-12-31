@@ -40,6 +40,9 @@ ssh: TEST_ENV := STRSIZE=100000
 # system() converts more arguments than this has room for.
 sysargs: TEST_ENV := STRSIZE=30000
 
+# startpath is about running icode, and a compiled program has none.
+CSKIP=startpath
+
 IGNORE=
 
 # Windows (WINSKIP): review case-by-case — many are skipped only because the NT runtime

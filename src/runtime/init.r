@@ -502,13 +502,17 @@ static FILE *readhdr(char *name, struct header *hdr)
 
       }
 
-   if (fdname == -1)                    /* try the name as given */
+   if (fdname == -1) {                  /* try the name as given */
+      if (n >= sizeof(tname))
+         error(name, "icode file name too long");
+      strcpy(tname, name);
 
 #if MSDOS
       fdname = pathOpenHandle(name, ReadBinary);
 #else                                   /* MSDOS */
       fdname = open(name, O_RDONLY);
 #endif                                  /* MSDOS */
+      }
 
 #if MSDOS
       } /* end if (n >= 4 && !stricmp(".exe", name + n - 4)) */

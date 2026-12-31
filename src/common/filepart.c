@@ -357,8 +357,10 @@ int pathFind(char target[], char buf[], int n)
 
    if (n <= 0)
       return 0;
+   /* a full path, with either slash after a drive letter */
    if ((target[0] == '/') || (target[0] == '\\') ||
-       (target[1]==':' && target[2]=='\\')) {
+       (target[0] != '\0' && target[1] == ':' &&
+        (target[2] == '\\' || target[2] == '/'))) {
       if ((res = stat(target, &sbuf)) == 0) {
          if (strlen(target) >= (size_t)n) {
             *buf = 0;

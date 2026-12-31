@@ -24,8 +24,14 @@ static void release_thread_tstate(struct b_coexpr *cp);
 #define THREAD_RETURNS(ccp, typ)                                        \
    (IS_TS_THREAD((ccp)->status) && ((typ) == A_Coret || (typ) == A_Cofail))
 
+#ifdef MultiProgram
+#define SAME_PROGRAM(ncp, ccp) ((ncp)->program == (ccp)->program)
+#else                                   /* MultiProgram */
+#define SAME_PROGRAM(ncp, ccp) 1
+#endif                                  /* MultiProgram */
+
 #define TRANSFER_KLEVEL(ncp, ccp) do {                                  \
-    if (IS_TS_SYNC(ncp->status) && ncp->program == ccp->program) {      \
+    if (IS_TS_SYNC(ncp->status) && SAME_PROGRAM(ncp, ccp)) {            \
        if (ncp->tstate)                                                 \
           ncp->tstate->K_level = ccp->tstate->K_level;                  \
        else                                                             \
@@ -253,6 +259,8 @@ int co_chng(struct b_coexpr *ncp,
        * a 32-bit address space.
        */
       want = ((size_t)stksize + 0xFFFF) & ~(size_t)0xFFFF;
+      /* nctramp() sets &level too, maybe after the switch below does */
+      TRANSFER_KLEVEL(ncp, ccp);
       CREATE_CE_THREAD(ncp, want, "co_chng()");
       for (spin = 0; ncp->tstate == NULL; spin++) {
          if (spin > 60000000UL)
@@ -302,6 +310,9 @@ int co_chng(struct b_coexpr *ncp,
          break;
       }
 #endif                                  /* MultiProgram */
+#elif defined(Concurrent) && !defined(NativeCoswitch)
+   if (!YIELDS_TO_MAIN(ccp, ncp, swtch_typ) && !THREAD_RETURNS(ccp, swtch_typ))
+      TRANSFER_KLEVEL(ncp, ccp);
 #endif                                  /* COMPILER */
 
    /*
@@ -555,13 +566,8 @@ int co_chng(struct b_coexpr *ncp,
        * With pthreadcoswitch each co-expression has its own tstate,
        * so &subject/&pos/&random must be transferred explicitly.  With native
        * coswitch the tstate is shared and this is unnecessary.
-       * Maintenance: K_level (&level) is assigned by TRANSFER_KLEVEL earlier when
-       * Concurrent is defined — only from the MultiProgram switch (VM, not iconc),
-       * only for A_Coact/A_Coret/A_Cofail, and only if IS_TS_SYNC(ncp->status) &&
-       * ncp->program == ccp->program (see macro); it is not duplicated here.
-       * With NoMultiProgram, TRANSFER_KLEVEL is never called — native coswitch still
-       * shares a single tstate; pthread coswitch may leave K_level out of sync on
-       * switch unless that combination is tightened elsewhere.
+       * K_level (&level) is not among them: TRANSFER_KLEVEL assigned it
+       * above, or not, depending on the kind of switch.
        * Kywd_err (&error) and Kywd_trc (&trace) live in progstate.  Mirror the rest
        * of the keyword/scanner TLS that native coswitch shares through one tstate.
        * Only within a program: native coswitch gives each program its own

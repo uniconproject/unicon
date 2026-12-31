@@ -14,7 +14,7 @@ include $(srcdir)/../Makedefs
 #TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 #IGNORE=$(COTST)
 # ^ skipped.
-TARGETS= moveco co cobench stressCo stressCollectCo
+TARGETS= moveco co colevel cobench stressCo stressCollectCo
 
 # Do the tests
 Test: DoTest

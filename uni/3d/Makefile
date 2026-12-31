@@ -22,7 +22,7 @@ SRC= modelobject3d.icn basicanimationobject3d.icn basicobject3d.icn \
 
 GUI= menu3d.u
 
-GAME= gameloop.u objectpool.u obstacles.u actor.u story.u world.u
+GAME= gameloop.u touch.u objectpool.u obstacles.u actor.u story.u world.u
 
 all: $(UFILES) $(GUI) $(GAME)
 

@@ -819,6 +819,13 @@ Deliberate Syntax Error
    #define Arrays 1
 #endif                                  /* Arrays */
 
+/*
+ * Adaptive operations in the interpreter; see interp.r.
+ */
+#ifndef NoAdaptiveOps
+   #define AdaptiveOps 1
+#endif                                  /* NoAdaptiveOps */
+
 #if !defined(NoDescriptorDouble) && (WordBits==64)
    #define DescriptorDouble 1
 #endif                                  /* DescriptorDouble */

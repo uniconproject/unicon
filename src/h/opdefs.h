@@ -164,3 +164,87 @@
  *  value, with no object planted for a call (Op_Field).
  */
 #define Op_Vfield       121
+
+/*
+ * Adaptive operations.  The interpreter writes one of these over an
+ *  operation, at run time, when it has seen what the operation works on.
+ *  Each operation in adaptive_ops[] (interp.r) has four opcodes: _G, for
+ *  any operands, and up to three for operands of one kind (Op_Pnull has two
+ *  entries).  They are never in an icode file, and OrdinaryOp() gives the
+ *  operation one stands for.
+ *
+ *  _I  two integers               _V  a simple variable := a value
+ *  _R  two reals                  _E  an element or a field := a value
+ *  _D  operands to dereference    _F  a function with a fixed number of
+ *  _S  two strings                    parameters
+ *                                 _P  a procedure with a fixed number
+ *
+ *  Op_Asgn_VU and the forms of Op_Pnull but _G are joined instructions: each
+ *  does the work of its own operation and of the one after it in the icode,
+ *  which it steps over.  Op_Asgn_VU is Op_Asgn_V and Op_Unmark, and
+ *  Op_Pnull_Local pushes the null and then what Op_Local pushes.
+ */
+#define Op_Adaptive     124             /* the first; a multiple of 4 */
+#define Op_Plus_G        124
+#define Op_Plus_I        125
+#define Op_Plus_R        126
+#define Op_Plus_D        127
+#define Op_Minus_G       128
+#define Op_Minus_I       129
+#define Op_Minus_R       130
+#define Op_Minus_D       131
+#define Op_Mult_G        132
+#define Op_Mult_I        133
+#define Op_Mult_R        134
+#define Op_Mult_D        135
+#define Op_Div_G         136
+#define Op_Div_I         137
+#define Op_Div_R         138
+#define Op_Div_D         139
+#define Op_Mod_G         140
+#define Op_Mod_I         141
+#define Op_Mod_R         Op_Mod_G       /* no form for two reals */
+#define Op_Mod_D         143
+#define Op_Numeq_G       144
+#define Op_Numeq_I       145
+#define Op_Numeq_R       146
+#define Op_Numeq_D       147
+#define Op_Numne_G       148
+#define Op_Numne_I       149
+#define Op_Numne_R       150
+#define Op_Numne_D       151
+#define Op_Numlt_G       152
+#define Op_Numlt_I       153
+#define Op_Numlt_R       154
+#define Op_Numlt_D       155
+#define Op_Numle_G       156
+#define Op_Numle_I       157
+#define Op_Numle_R       158
+#define Op_Numle_D       159
+#define Op_Numgt_G       160
+#define Op_Numgt_I       161
+#define Op_Numgt_R       162
+#define Op_Numgt_D       163
+#define Op_Numge_G       164
+#define Op_Numge_I       165
+#define Op_Numge_R       166
+#define Op_Numge_D       167
+#define Op_Asgn_G        168
+#define Op_Asgn_V        169
+#define Op_Asgn_E        170
+#define Op_Asgn_VU       171
+#define Op_Lexeq_G       172
+#define Op_Lexeq_S       173
+#define Op_Invoke_G      176
+#define Op_Invoke_F      177
+#define Op_Invoke_P      178
+#define Op_Pnull_G       180             /* two entries in adaptive_ops[] */
+#define Op_Pnull_Local   181
+#define Op_Pnull_Arg     182
+#define Op_Pnull_Aglobal 183
+#define Op_Pnull_Pnull   184
+
+#define Op_LastAdaptive Op_Pnull_Pnull
+#define OrdinaryOp(op) ((op) < Op_Adaptive || (op) > Op_LastAdaptive ? (op) : \
+                        adaptive_ops[((op) - Op_Adaptive) >> 2])
+extern int adaptive_ops[];

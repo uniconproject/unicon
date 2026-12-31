@@ -4,10 +4,12 @@
 # so new keys and table growth meet under the table's lock.  Table
 # elements also go to a procedure with a variable argument list, whose
 # list must come out whole when a collection runs during the wait for
-# the lock.
+# the lock.  Augmented assignments, T[k] +:= 1, count in a table that is
+# shared: each thread in elements of its own, and all of them in one
+# element in a critical region.
 #
 
-global T, nkeys, nthreads
+global T, C, nkeys, nthreads
 
 procedure check(label, cond)
    write(left(label, 50), if \cond then "ok" else "FAIL")
@@ -27,6 +29,8 @@ procedure adder(id)
       # Read back an own key and a key another thread may be adding.
       if T[k] ~= -k then bad := 1
       T[(id % nthreads + 1) * 100000 + i]
+      C[id * 100 + i % 50] +:= 1
+      critical C: C["all"] +:= 1
       a := args(T[k], [i], T[k], "x" || i)
       if not (a[1] = a[3] = -k & a[2][1] = i & a[4] == "x" || i) then
          bad := 1
@@ -40,6 +44,7 @@ procedure main()
    nkeys := 5000
    nthreads := 8
    T := mutex(table())
+   C := mutex(table(0))
 
    L := []
    every i := 1 to nthreads do
@@ -58,4 +63,9 @@ procedure main()
       every k := i * 100000 + (1 to nkeys) do
          if T[k] ~=== -k then vals := &null
    check("every key has its value", vals)
+   vals := 1
+   every i := 1 to nthreads do
+      if C[i * 100 + (0 to 49)] ~= nkeys / 50 then vals := &null
+   check("every thread's own counts are complete", vals)
+   check("so is the count of all", if C["all"] = nkeys * nthreads then 1)
 end

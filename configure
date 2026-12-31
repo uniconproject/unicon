@@ -8084,9 +8084,10 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 # interp_0's speed depends on where its opcode cases land: the CPU fetches
 # code and predicts branches by address, so an unrelated change elsewhere
 # in iconx can shift the interpreter and cost or win several percent.
-# Starting every case on a 32-byte boundary keeps the interpreter's timing
-# steady across builds.  Only interp.r gets it; clang ignores the flag
-# with a warning, so -Werror leaves it out there.
+# Starting every case on a 64-byte boundary, the size of a cache line on
+# most CPUs, keeps the interpreter's timing steady across builds.  Only
+# interp.r gets it.  clang has no -falign-labels and warns about it, which
+# -Werror turns into a failed test; it aligns the targets of loops instead.
 INTERP_CFLAGS=
 {
 	ac_ext=c
@@ -8096,9 +8097,9 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	ac_c_flag_save="$CFLAGS"
-	CFLAGS="$CFLAGS -Werror -falign-labels=32"
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CC supports -Werror -falign-labels=32" >&5
-printf %s "checking whether $CC supports -Werror -falign-labels=32... " >&6; }
+	CFLAGS="$CFLAGS -Werror -falign-labels=64"
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CC supports -Werror -falign-labels=64" >&5
+printf %s "checking whether $CC supports -Werror -falign-labels=64... " >&6; }
 	cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 
@@ -8117,7 +8118,44 @@ then :
 printf "%s\n" "yes" >&6; }
 
 				CFLAGS="$ac_c_flag_save"
-				INTERP_CFLAGS="-falign-labels=32"
+				INTERP_CFLAGS="-falign-labels=64"
+
+
+else $as_nop
+
+			CFLAGS="$ac_c_flag_save"
+			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+			{
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	ac_c_flag_save="$CFLAGS"
+	CFLAGS="$CFLAGS -Werror -falign-loops=64"
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CC supports -Werror -falign-loops=64" >&5
+printf %s "checking whether $CC supports -Werror -falign-loops=64... " >&6; }
+	cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+
+			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				INTERP_CFLAGS="-falign-loops=64"
 
 
 else $as_nop
@@ -8126,6 +8164,16 @@ else $as_nop
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; }
 
+
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	}
 
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext

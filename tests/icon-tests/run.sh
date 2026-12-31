@@ -60,25 +60,49 @@ END
 *) usage;;
 esac
 
+# Icon starts every program with &random at 0, Unicon with a random seed.
+# The outputs of the correctness programs that use random numbers are
+# Icon's from that start, so each program is built to set &random to 0
+# first, which selects the same sequence.  The assignment goes in front
+# of the first statement of main(), on its line, so that line numbers do
+# not change.  The source is put back for the programs that read it.
+cat > "$work/seed.awk" <<'END'
+/^procedure[ \t]+main[ \t]*\(/ { decl = 1; print; next }
+decl && (more || /^[ \t]*(local|static|initial)[ \t]/) {
+    more = /,[ \t]*$/
+    print
+    next
+    }
+decl && !/^[ \t]*(#|$)/ { decl = 0; print "&random := 0; " $0; next }
+{ print }
+END
+{
+    sed 's/^build()/compile()/' "$work/adapter"
+    cat <<END
+build() {
+    mv "\$1" "\$1.orig" || return 1
+    awk -f "$work/seed.awk" "\$1.orig" > "\$1" && compile "\$1" "\$2"
+    status=\$?
+    mv "\$1.orig" "\$1"
+    return \$status
+}
+END
+} > "$work/adapter-seeded"
+
 start=$(date +%s)
 "$suite/conformance/run" -o "$work/conformance.jsonl" "$work/adapter"
-"$suite/correctness/run" "$work/adapter" > "$work/correctness.txt"
+"$suite/correctness/run" "$work/adapter-seeded" > "$work/correctness.txt"
 
 # Each result that is not a pass, one a line: "conformance ID STATUS"
 # for a check, "correctness GROUP/NAME: REASON" for a program.  The
 # reason says how many lines of the output differ, so a known difference
 # that grows or shrinks is a change.  It leaves out the first error of a
-# program that is not built, and the number of lines where the expected
-# result has none: some programs use random numbers, and the number
-# changes from run to run.
+# program that is not built.
 {
     sed -n 's/.*"id":"\([^"]*\)".*"status":"\([^"]*\)".*/conformance \1 \2/p' \
         "$work/conformance.jsonl" | grep -v ' pass$' | grep -v ' info$'
     grep '^FAIL ' "$work/correctness.txt" |
-        sed -e 's/^FAIL /correctness /' -e 's/: not built.*/: not built/' |
-        awk 'known { if (/: output differs$/) varies[$2] = 1; next }
-             $2 in varies { sub(/: output differs in .*/, ": output differs") }
-             { print }' known=1 "$here/$mode.expected" known= -
+        sed -e 's/^FAIL /correctness /' -e 's/: not built.*/: not built/'
 } | LC_ALL=C sort > "$out/$mode.actual"
 
 checks=$(grep -c '"status":' "$work/conformance.jsonl")

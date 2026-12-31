@@ -1,0 +1,85 @@
+-- arithmetic, on an element and on a new key
+default 7              9: "add"=10 "div"=2 "mul"=21 "neg"=-7 "old"=10 "pow"=49 "rdiv"=14.0 "real"=7.5 "sub"=4
+then                   -4
+default -7             9: "add"=-4 "div"=-2 "mul"=-21 "neg"=7 "old"=-4 "pow"=49 "rdiv"=-14.0 "real"=-6.5 "sub"=-10
+then                   2
+default 2.5            9: "add"=5.5 "div"=0.8333333333333334 "mul"=7.5 "neg"=-2.5 "old"=5.5 "pow"=6.25 "rdiv"=5.0 "real"=3.0 "sub"=-0.5
+then                   -2.25
+remainder              2: "m"=1 "n"=0
+overflow +             9223372036854775808
+back                   9223372036854775807
+overflow *             18446744073709551614
+overflow -             -9223372036854775809
+overflow /             9223372036854775808
+remainder of -1        0
+-- operands of other types, other operators
+converted              2: "a"=13 "b"=20.5
+strings, sets          3: "a"="xy1" "c"='cd' "l"=3
+a <:= 9                9
+a <:= 1                "fails"
+b <:= 9                9
+b <:= 1                "fails"
+new key >:= 9          "fails"
+new key =:= 6          "fails"
+new key ==:= 5         "5"
+compared               3: "a"=9 "b"=9 "e"="5"
+-- keys of every type
+number of keys         9
+ 3 3 3 3 3 3 3 3 3
+a list of its own      0
+-- the result is the variable
+assigned to            3: "a"=16 "b"=2 "c"=1
+sum of 1 to 4          10
+generated              6: "a"=16 "b"=2 "c"=1 "d"=10 "e"=11 "f"=11
+both operands          36
+not augmented          57
+elements               7: "a"=56 "b"=38 "c"=1 "d"=10 "e"=11 "f"=11 "z"=0
+reversed               1: "r"=1
+-- the right operand changes the table
+element delete         9
+  9 1 "k" 9 1
+element assign         102
+  102 1 "k" 102 1
+element augment        103
+  103 1 "k" 103 1
+element insert         102
+  102 1 "k" 102 1
+element clear          9
+  9 1 "k" 9 1
+element grow           3
+  3 501 "k" 3 501
+element replace        3
+  3 1 "k" 50 0
+new key delete         9
+  9 1 "k" 9 1
+new key assign         102
+  102 1 "k" 102 1
+new key augment        109
+  109 1 "k" 109 1
+new key insert         102
+  102 1 "k" 102 1
+new key clear          9
+  9 1 "k" 9 1
+new key grow           9
+  9 501 "k" 9 501
+new key replace        9
+  9 1 "k" 50 0
+-- a table that grows
+elements               5003
+sum                    450015000
+sum                    0
+-- collections
+counted                8: "k0"=286 "k1"="286x" "k2"=286 "k3"=286 "k4"=286 "k5"=286 "k6"=285 "new"=1
+-- errors leave the element as it was
+s +:= abc              102
+s /:= 0                102
+s %:= 0                102
+n +:= abc              102
+n /:= 0                201
+n %:= 0                202
+new +:= abc            102
+new /:= 0              201
+new %:= 0              202
+/:= 0.0                204
+*:= 1e300              204
+after                  2: "n"=1e+300 "s"="abc"

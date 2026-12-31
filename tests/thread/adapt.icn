@@ -1,0 +1,56 @@
+#
+#  adapt.icn - threads that run the same operations at the same time with
+#  operands of different types.  The interpreter rewrites an operation the
+#  first time it runs, for the types it sees, so here several threads rewrite
+#  each one at once.
+#
+record point(x, y)
+class box(v)
+   method get(k); return v || k; end
+end
+global one, L, r, o, m, ready
+
+#  Each use of OPS is a new place in the program for every operation in it.
+#  The operands of a thread are its own, and so are the results.
+$define ARITH s ||:= a + b || a * b || a / b || (b < a) || (a == a) || (a = a)
+$define STORE L[k] := a; r[k].x := L[k]; w := r[k].x; n +:= 1
+$define CALLS s ||:= w || f(a, 2) || same(a, b) || one || o[k].get(n)
+$define OPS ARITH; STORE; CALLS
+$define OPS8 OPS; OPS; OPS; OPS; OPS; OPS; OPS; OPS
+$define OPS64 OPS8; OPS8; OPS8; OPS8; OPS8; OPS8; OPS8; OPS8
+
+procedure work(a, b, f, k)
+   local s, w, n
+   s := ""; n := 0
+   OPS64; OPS64; OPS64; OPS64
+   return s
+end
+
+procedure same(a, b); return if a === b then "same" else "not"; end
+
+procedure tostr(a, b); return string(a) || b; end
+
+#  The threads start their work together.
+procedure run(i, k, res)
+   critical m: ready +:= 1
+   while (critical m: .ready) < 6 do delay(1)
+   res[k] := work(i[1], i[2], i[3], k)
+end
+
+procedure main()
+   local T, args, i, k, res
+   one := 1; m := mutex(); ready := 0
+   args := [[7, 2, repl], [7.5, 2.5, left], ["9", "4", right], [2 ^ 80, 3, repl],
+            [9, 1.5, tostr], ["12", 5, left]]
+   L := []; r := []; o := []; res := list(6)
+   every k := 1 to 6 do { put(L, &null); put(r, point(0, 0)); put(o, box(k)) }
+   T := []; k := 0
+   every i := !args do { k +:= 1; put(T, thread run(i, k, res)) }
+   every wait(!T)
+   # the operations give the same again, now that every one has its form
+   k := 0
+   every i := !args do {
+      k +:= 1
+      write(k, " ", if res[k] == work(i[1], i[2], i[3], k) then "same" else "different", " ", res[k][-60:0])
+      }
+end

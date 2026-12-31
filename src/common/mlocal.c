@@ -15,6 +15,7 @@
 #if UNIX
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #endif                                  /* UNIX */
 #if NT
 #include <shellapi.h>
@@ -994,21 +995,27 @@ char **address_argv(const char *s)
  */
 void run_opener(char **argv, int wait)
 {
-   int i, status;
+   int status;
    pid_t pid, r;
+   struct timespec start, now;          /* naps can take longer than asked */
 
    signal(SIGCHLD, SIG_DFL);
    setsid();
+   clock_gettime(CLOCK_MONOTONIC, &start);
    pid = fork();
    if (pid == 0) {
       execvp(argv[0], argv);
       _exit(127);
       }
-   for (i = 0; pid != -1 && wait && i < 500; i++) {
+   while (pid != -1 && wait) {
       r = waitpid(pid, &status, WNOHANG);
       if (r == pid)
          _exit(WIFEXITED(status) ? WEXITSTATUS(status) :
                                    128 + WTERMSIG(status));
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      if ((now.tv_sec - start.tv_sec) * 1000 +
+          (now.tv_nsec - start.tv_nsec) / 1000000 >= 5000)
+         break;
       usleep(10000);
       }
    _exit(pid == -1 ? 127 : 0);

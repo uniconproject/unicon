@@ -33,6 +33,11 @@ procedure main()
    s.amount := &null
    s.size := 4
    result("size", create darkest(w) < lit / 2)
+
+   # a map so wide that its texels show: the edge has more shades than the
+   # number of texels around a point would give
+   s.size := 400
+   result("smooth edge", create shades(w) > 12)
    s.size := &null
    s.light := 1
    result("light off", create darkest(w) = lit)
@@ -70,6 +75,79 @@ procedure main()
    every bad(w, s, "size", "x" | 0)
    every bad(w, s, "light", "x" | 8)
    EraseArea(w)
+
+   # an edge of a shadow lies still while the eye slides and turns above it,
+   # with texels of the map so wide that they show
+   result("still, sun", create wander(w, "from 1,1.2,0.4", 400) < 5)
+   result("still, sun, no size", create wander(w, "from 1,1.2,0.4") < 5)
+   result("still, spot", create
+      wander(w, "point 160,180,60; spot -1,-1.2,-0.4; cutoff 50", 200) < 5)
+
+   # shadows of a scene that has no extent
+   w := open("point", "gl", "size=60,40", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse white; from 0,0,1", "linewidth=5")
+   Eye(w, 0, 0, 3, 0, 0, 0)
+   Fg(w, "diffuse white")
+   DrawPoint(w, 0, 0, 0)
+   Shadows(w)
+   Refresh(w)
+   result("a point alone", create Pixel(w) ~== "0,0,0")
+end
+
+#
+# The most that the light at some points of a ground changes, in hundredths of
+# all of it, while the eye looks straight down at the edge of a shadow.
+#
+procedure wander(w, light, size)
+   local px, first, now, lit, most, i, p, k, a, x, z, u, v, f, g
+
+   EraseArea(w)
+   WAttrib(w, "fovangle=40", "light0=on, diffuse white; ambient black; " ||
+              light)
+   Shadows(w, , size)
+   Fg(w, "diffuse white; ambient black")
+   FillPolygon(w, -200, 0, 200, 200, 0, 200, 200, 0, -200, -200, 0, -200)
+   PushMatrix(w)
+   Translate(w, 17.6, 12, 4)
+   Rotate(w, 17, 0, 1, 0)
+   DrawCube(w, 0, 0, 0, 8)
+   PopMatrix(w)
+
+   k := 60.0 / tan(dtor(20)) / 8.0     # pixels for one of the ground, from 8
+   most := 0
+   every i := 0 to 6 do {
+      x := 0.13 * i
+      z := 0.09 * i
+      a := dtor(23.0 * i)
+      Eye(w, x, 8, z, x, 0, z, -sin(a), 0, -cos(a))
+      Refresh(w)
+      px := []
+      every p := Pixel(w, 0, 0, 160, 120) do
+         put(px, integer(p[1:find(",", p)]))
+      now := []
+      every (f := -1.2 to 1.2 by 0.2) & (g := -1.2 to 1.2 by 0.2) do {
+         u := 79.5 + k * ((f - x) * cos(a) - (g - z) * sin(a))
+         v := 59.5 + k * ((f - x) * sin(a) + (g - z) * cos(a))
+         put(now, between(px, u, v))
+         }
+      /lit := max ! now
+      /first := now
+      if lit = 0 | min ! first > lit / 2 then return "no edge"
+      every p := 1 to *now do
+         most <:= abs(now[p] - first[p]) * 100 / lit
+      }
+   return integer(most)
+end
+
+# what the 160 by 120 pixels px have at u, v, which lies between four
+procedure between(px, u, v)
+   local i, j
+   i := integer(u); u -:= i
+   j := integer(v); v -:= j
+   i +:= 160 * j + 1
+   return (1 - v) * ((1 - u) * px[i] + u * px[i + 1]) +
+          v * ((1 - u) * px[i + 160] + u * px[i + 161])
 end
 
 # the darkest gray pixel in the window, from 1 to 255; black is the
@@ -84,6 +162,19 @@ procedure darkest(w)
       if 0 < l[1] = l[2] = l[3] then m >:= l[1]
       }
    return m
+end
+
+# how many different grays there are in the window
+procedure shades(w)
+   local p, l, seen
+   Refresh(w)
+   seen := set()
+   every p := Pixel(w, 0, 0, 160, 120) do {
+      l := []
+      p ? while put(l, tab(many(&digits)) / 257) do move(1)
+      if 0 < l[1] = l[2] = l[3] then insert(seen, l[1])
+      }
+   return *seen
 end
 
 procedure result(what, c)

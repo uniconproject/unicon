@@ -82,11 +82,18 @@ word lastop;                    /* Last operator evaluated */
 
 #ifdef ThreadSanitizer
 #define GetOp (word)__atomic_load_n(ripc.op++, __ATOMIC_ACQUIRE)
+#define PeekOp (word)__atomic_load_n(ripc.op, __ATOMIC_ACQUIRE)
 #define PublishOp(p, x) __atomic_store_n((p), (x), __ATOMIC_RELEASE)
 #else                                   /* ThreadSanitizer */
 #define GetOp (word)(*ripc.op++)
+#define PeekOp (word)(*ripc.op)
 #define PublishOp(p, x) do { ATOMIC_FENCE_RELEASE(); *(p) = (x); } while (0)
 #endif                                  /* ThreadSanitizer */
+
+/*
+ * Is op an assignment, or one of its adaptive forms?
+ */
+#define IsAsgn(op) ((op) == Op_Asgn || ((op) >= Op_Asgn_G && (op) <= Op_Asgn_VU))
 
 /*
  * Istate variables.
@@ -521,6 +528,8 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                   }
                }
             FastRealArith(c_op)
+            if (lx.dword == D_Tvtbl)
+               goto aug_table_op;
             }
 #endif                                  /* !e_ocall */
             SlowBinOp();
@@ -570,6 +579,8 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                   }
                }
             FastRealDiv()
+            if (lx.dword == D_Tvtbl)
+               goto aug_table_op;
             }
 #endif                                  /* !e_ocall */
             SlowBinOp();
@@ -589,11 +600,596 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                rsp = (word *)ap + 1;
                break;
                }
+            if (lx.dword == D_Tvtbl) {
+               /*
+                * t[k] op:= y, for a table t, from every arithmetic
+                *  operator: aug_table() looks the element up once, to read
+                *  and assign it.  The operator is followed by Op_Asgn, whose
+                *  first operand is the variable that Op_Dup copied to
+                *  ap[1]; nothing runs between the two.  For a key that t
+                *  does not have, Op_Asgn adds it.
+                */
+aug_table_op:
+               if (IsAsgn(PeekOp)) {
+                  dptr ap = (dptr)(rsp - 1) - 2;
+                  int done = aug_table(ap, (int)lastop);
+                  if (done == AugStored) {
+                     ripc.op++;
+                     ap[-2] = ap[-1];
+                     rsp = (word *)(ap - 2) + 1;
+                     break;
+                     }
+                  if (done == AugComputed) {
+                     rsp = (word *)ap + 1;
+                     break;
+                     }
+                  }
+               }
             }
 #endif                                  /* !e_ocall */
             SlowBinOp();
 #enddef
 
+
+/*
+ * Adaptive operations: the forms of an operation for one kind of operands.
+ *
+ * The first time an operation runs, the uninstrumented interpreter looks
+ *  at its operands and writes the opcode of the matching form over the
+ *  operation's opcode in the icode.  A form tests that its operands are
+ *  still of its kind.  When they are not, or the result is one the form
+ *  does not make (an overflow, an error), the operation becomes its _G
+ *  form, which takes any operands and is not rewritten again, and goes the
+ *  general way.
+ *
+ * A rewrite is one aligned store of an int, and every form of an operation
+ *  gives the same result for the same operands, so threads that run the
+ *  same icode need no lock: whichever form a thread fetches is right.  The
+ *  operands of the operation are not rewritten.
+ *
+ * lastop names the operation for tracebacks and events, so a form puts the
+ *  ordinary opcode there before anything that can fail with an error.  A
+ *  form that succeeds leaves its own opcode in lastop; whatever reads
+ *  lastop outside the loop takes OrdinaryOp() of it.  The instrumented
+ *  interpreter runs, and reports, the ordinary operation.
+ *
+ * A joined form does the next instruction too and steps over it.  That one
+ *  stays in the icode as it was, for a jump to it and for the instrumented
+ *  interpreter, which runs the two one by one.
+ */
+int adaptive_ops[] = {
+   Op_Plus, Op_Minus, Op_Mult, Op_Div, Op_Mod,
+   Op_Numeq, Op_Numne, Op_Numlt, Op_Numle, Op_Numgt, Op_Numge,
+   Op_Asgn, Op_Lexeq, Op_Invoke, Op_Pnull, Op_Pnull
+   };
+
+#ifdef AdaptiveOps
+/*
+ * Write form over the opcode just fetched.  No operand has been fetched yet.
+ */
+#define Adapt(form) PublishOp(ripc.op - 1, (form))
+
+/*
+ * As the other fast paths, the forms do not take the place of an operation
+ *  while an event mask is installed.  _D only calls deref() first, as the
+ *  operation itself does, and needs no test.
+ */
+#ifdef MultiProgram
+#define NoEvents (curpstate->eventmask.dword == D_Null)
+#else                                   /* MultiProgram */
+#define NoEvents 1
+#endif                                  /* MultiProgram */
+
+/*
+ * x := the value of operand n, a value of type d_type or a simple variable
+ *  that has one; otherwise go to other.
+ */
+#begdef OperandOfType(x, n, d_type, val, other)
+            if (ap[n].dword == d_type)
+               x = val(ap[n]);
+            else if (ap[n].dword == D_Var && VarLoc(ap[n])->dword == d_type)
+               x = val(*VarLoc(ap[n]));
+            else
+               goto other;
+#enddef
+
+/*
+ * The result of a form for numbers: r, of type d_type.
+ */
+#begdef FormResult(d_type, val, r)
+               {
+               ap[0].dword = d_type;
+               val(ap[0]) = r;
+               rsp = (word *)ap + 1;
+               break;
+               }
+#enddef
+
+/*
+ * What each form does with its operands x and y.  Falling out of one leaves
+ *  the operation to the general code: a result that overflows, an error.
+ */
+#ifdef HAVE_BUILTIN_OVERFLOW
+#begdef IntArith(op)
+            if (!__builtin_ ## op ## _overflow(x, y, &x))
+               FormResult(D_Integer, IntVal, x)
+#enddef
+#else                                   /* HAVE_BUILTIN_OVERFLOW */
+#begdef IntArith(op)
+            {
+            int over_flow;
+            x = op(x, y, &over_flow);
+            if (!over_flow)
+               FormResult(D_Integer, IntVal, x)
+            }
+#enddef
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+#begdef IntDiv()
+            if (y != 0 && !(y == -1 && x == MinLong))
+               FormResult(D_Integer, IntVal, x / y)
+#enddef
+#begdef IntMod()
+            if (y != 0 && y != -1)
+               FormResult(D_Integer, IntVal, x % y)
+#enddef
+#begdef IntComp(c_op)
+            if (x c_op y)
+               FormResult(D_Integer, IntVal, y)
+            goto efail_noev;
+#enddef
+#begdef RealArith(c_op)
+            x = x c_op y;
+            if (!isinf(x))
+               FormResult(D_Real, RealVal, x)
+#enddef
+#begdef RealDiv()
+            if (y != 0.0) {
+               x = x / y;
+               if (!isinf(x))
+                  FormResult(D_Real, RealVal, x)
+               }
+#enddef
+#begdef RealComp(c_op)
+            if (x c_op y)
+               FormResult(D_Real, RealVal, y)
+            goto efail_noev;
+#enddef
+
+/*
+ * Operands that are elements, fields or trapped variables: dereference
+ *  them in place as the operator does, and go on as with values.
+ */
+#begdef FormDeref(op)
+            lastop = op;
+            rargp = (dptr)(rsp - 1) - 2;
+            xargp = rargp;
+            ExInterp_sp;
+            DerefArg(1);
+            DerefArg(2);
+#enddef
+
+/*
+ * The forms of a numeric operator, before its general code.  This and the
+ *  other ...Forms macros are used where e_ocall is not set, only in the
+ *  uninstrumented interpreter; an #if in one of them would not see e_ocall.
+ */
+#begdef NumericForms(op, int_form, real_form, aug)
+            {
+            FastOperands();
+            if (lx.dword == D_Integer && ly.dword == D_Integer)
+               Adapt(Op_ ## op ## _I);
+#ifdef DescriptorDouble
+            else if (lx.dword == D_Real && ly.dword == D_Real)
+               Adapt(Op_ ## op ## _R);
+#endif                                  /* DescriptorDouble */
+            else if (aug && lx.dword == D_Tvtbl && IsAsgn(PeekOp))
+               Adapt(Op_ ## op ## _G);  /* for aug_table() */
+            else if (Var(lx) || Var(ly))
+               Adapt(Op_ ## op ## _D);
+            else
+               Adapt(Op_ ## op ## _G);
+            }
+            goto L_ ## op;
+
+         case Op_ ## op ## _I:
+            if (NoEvents) {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            word x, y;
+            OperandOfType(x, 1, D_Integer, IntVal, L_other_ ## op)
+            OperandOfType(y, 2, D_Integer, IntVal, L_other_ ## op)
+            int_form
+            }
+            goto L_other_ ## op;
+
+         real_form
+
+L_other_ ## op:
+            Adapt(Op_ ## op ## _G);
+            lastop = Op_ ## op;
+            goto L_ ## op;
+
+         case Op_ ## op ## _D:
+            FormDeref(Op_ ## op)
+            goto L_ ## op;
+
+         case Op_ ## op ## _G:
+            lastop = Op_ ## op;
+L_ ## op:
+#enddef
+
+#ifdef DescriptorDouble
+#begdef RealForm(op, form)
+         case Op_ ## op ## _R:
+            if (NoEvents) {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            double x, y;
+            OperandOfType(x, 1, D_Real, RealVal, L_other_ ## op)
+            OperandOfType(y, 2, D_Real, RealVal, L_other_ ## op)
+            form
+            }
+            goto L_other_ ## op;
+#enddef
+#else                                   /* DescriptorDouble */
+#define RealForm(op, form)
+#endif                                  /* DescriptorDouble */
+
+/*
+ * The forms of assignment: of a value to a simple variable, alone or as the
+ *  end of a bounded expression (Op_Asgn_VU), and of anything
+ *  to a list element or a record field.  The elements of arrays are left to
+ *  the operator, which may have to convert the value or the array.
+ */
+#define IsElement(d) (Var(d) && !((d).dword & F_Typecode) && Offset(d) != 0 && \
+                      (BlkType(BlkLoc(d)) == T_Lelem || \
+                       BlkType(BlkLoc(d)) == T_Record))
+#begdef AsgnForms()
+            {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (ap[1].dword == D_Var && !Var(ap[2])) {
+               if (PeekOp == Op_Unmark)
+                  Adapt(Op_Asgn_VU);
+               else
+                  Adapt(Op_Asgn_V);
+               }
+            else if (IsElement(ap[1]))
+               Adapt(Op_Asgn_E);
+            else
+               Adapt(Op_Asgn_G);
+            }
+            goto L_Asgn;
+
+         case Op_Asgn_V: {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (ap[1].dword == D_Var && !Var(ap[2]) && NoEvents) {
+               *VarLoc(ap[1]) = ap[2];
+               ap[0] = ap[1];
+               rsp = (word *)ap + 1;
+               break;
+               }
+            }
+            goto L_other_Asgn;
+
+         case Op_Asgn_VU: {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (ap[1].dword == D_Var && !Var(ap[2]) && NoEvents) {
+               *VarLoc(ap[1]) = ap[2];
+               ripc.op++;               /* the Op_Unmark, */
+               goto L_Unmark;           /*  which drops the result */
+               }
+            }
+            goto L_other_Asgn;
+
+         case Op_Asgn_E: {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (IsElement(ap[1]) && NoEvents) {
+               if (Var(ap[2])) {
+                  lastop = Op_Asgn;
+                  xargp = ap;
+                  ExInterp_sp;
+                  deref(&ap[2], &ap[2]);
+                  }
+               *(dptr)((word *)VarLoc(ap[1]) + Offset(ap[1])) = ap[2];
+               ap[0] = ap[1];
+               rsp = (word *)ap + 1;
+               break;
+               }
+            }
+
+L_other_Asgn:
+            Adapt(Op_Asgn_G);
+         case Op_Asgn_G:
+            lastop = Op_Asgn;
+L_Asgn:
+#enddef
+
+/*
+ * The forms of Op_Pnull, which makes room for the result of an operator:
+ *  most often the next instruction pushes the first operand, a variable, or
+ *  the null of another operator.  A global that is still an index (Op_Global)
+ *  is waited for: its first execution makes it an Op_Aglobal.  The operand of
+ *  Op_Aglobal has to be visible to whoever sees the form written here, hence
+ *  the fence before it is written.
+ */
+#begdef PnullForms()
+            {
+            word next = PeekOp;
+            if (next == Op_Local)
+               Adapt(Op_Pnull_Local);
+            else if (next == Op_Arg)
+               Adapt(Op_Pnull_Arg);
+            else if (next == Op_Aglobal) {
+               AbsOperandFence();
+               Adapt(Op_Pnull_Aglobal);
+               }
+            else if (OrdinaryOp(next) == Op_Pnull)
+               Adapt(Op_Pnull_Pnull);
+            else if (next != Op_Global)
+               Adapt(Op_Pnull_G);
+            }
+            PushNull;
+            break;
+
+         case Op_Pnull_Local:
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(&pfp->pf_locals[GetWord]);
+            break;
+
+         case Op_Pnull_Arg:
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(&glbl_argp[GetWord + 1]);
+            break;
+
+         case Op_Pnull_Aglobal:
+            AbsOperandFence();
+            PushNull;
+            ripc.op++;
+            PushVal(D_Var);
+            PushAVal(GetWord);
+            break;
+
+         case Op_Pnull_Pnull:
+            PushNull;
+            ripc.op++;
+            PushNull;
+            break;
+
+         case Op_Pnull_G:
+#enddef
+
+/*
+ * The form of == for two strings.  It is tried where an operand has to be
+ *  dereferenced to see what it is.
+ */
+#begdef LexeqForms()
+            {
+            FastOperands();
+            if ((Qual(lx) || Var(lx)) && (Qual(ly) || Var(ly)))
+               Adapt(Op_Lexeq_S);
+            else
+               Adapt(Op_Lexeq_G);
+            }
+            goto L_Lexeq;
+
+         case Op_Lexeq_S:
+            if (NoEvents) {
+            dptr ap = (dptr)(rsp - 1) - 2;
+            if (Var(ap[1]) || Var(ap[2])) {
+               FormDeref(Op_Lexeq)
+               }
+            if (Qual(ap[1]) && Qual(ap[2])) {
+               if (StrLen(ap[1]) == StrLen(ap[2]) &&
+                   memcmp(StrLoc(ap[1]), StrLoc(ap[2]), StrLen(ap[2])) == 0) {
+                  ap[0] = ap[2];
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               goto efail_noev;
+               }
+            }
+            Adapt(Op_Lexeq_G);
+         case Op_Lexeq_G:
+            lastop = Op_Lexeq;
+L_Lexeq:
+#enddef
+
+/*
+ * A call with n arguments of what is at ap[0], from a form of Op_Invoke:
+ *  make ap[0] the procedure bp, dereference the arguments and give it as
+ *  many as it has parameters, as invoke() does.
+ */
+#begdef FormArgs(bp, ap, n)
+            {
+            word i;
+
+            lastop = Op_Invoke;
+            ap[0].dword = D_Proc;
+            BlkLoc(ap[0]) = bp;
+            xargp = ap;
+            xnargs = n;
+            for (i = 1; i <= n; i++)
+               if (Var(ap[i])) {
+                  if (ap[i].dword == D_Var)
+                     ap[i] = *VarLoc(ap[i]);
+                  else {
+                     ExInterp_sp;
+                     deref(&ap[i], &ap[i]);
+                     }
+                  }
+            bp = BlkLoc(ap[0]);
+            i = bp->Proc.nparam;
+            if (n > i)
+               rsp -= (n - i) * 2;
+            else if (n < i) {
+               if (EvalStackOverflow(rsp, (i - n) * sizeof(struct descrip))) {
+                  ExInterp_sp;
+                  fatalerr(301, NULL);
+                  }
+               for (; n < i; n++)
+                  PushNull;
+               }
+            xnargs = i;
+            }
+#enddef
+
+/*
+ * bp := the procedure that operand d of Op_Invoke has, or NULL.  A variable
+ *  is copied before it is tested, since another thread may assign it.
+ */
+#begdef CalleeOf(bp, d)
+            {
+            struct descrip callee;
+            callee = d;
+            if (callee.dword == D_Var)
+               callee = *VarLoc(callee);
+            bp = (callee.dword == D_Proc) ? BlkLoc(callee) : NULL;
+            }
+#enddef
+#define FixedFunction(bp) ((bp)->Proc.ndynam == -1 && \
+                           (bp)->Proc.nparam >= 0 && (bp)->Proc.nstatic >= 0)
+#define FixedProcedure(bp) ((bp)->Proc.ndynam >= 0 && \
+                            (bp)->Proc.nparam >= 0 && (bp)->Proc.nstatic >= 0)
+
+/*
+ * In o.m(args), Op_Field leaves the method, marked, below the object that
+ *  Op_Invoke has as its operand 0.  Make the method the callee, with the
+ *  object as its first argument, as invoke() does.
+ */
+#begdef MethodCallee(bp, ap, n)
+            if (bp == NULL && ap[0].dword == D_Record &&
+                ap[-1].dword == (D_Proc | F_Method)) {
+               ap--;
+               n++;
+               bp = BlkLoc(ap[0]);
+               }
+#enddef
+
+/*
+ * The forms of a call: of a function and of a procedure, each with a fixed
+ *  number of parameters.  A method is a procedure here.  Variable
+ *  argument lists, constructors, strings, integers and co-expressions are
+ *  left to invoke().
+ */
+#begdef InvokeForms()
+            {
+            inst at = ripc;             /* the operand may be padded */
+            word n = GetWord;
+            dptr ap = (dptr)(rsp - 1) - n;
+            union block *bp;
+
+            CalleeOf(bp, ap[0])
+            ripc = at;
+#ifndef FncTrace
+            if (bp != NULL && FixedFunction(bp))
+               Adapt(Op_Invoke_F);
+            else
+#endif                                  /* FncTrace */
+               {
+               MethodCallee(bp, ap, n)
+               if (bp != NULL && FixedProcedure(bp))
+                  Adapt(Op_Invoke_P);
+               else
+                  Adapt(Op_Invoke_G);
+               }
+            }
+            goto L_Invoke;
+
+#ifndef FncTrace
+         case Op_Invoke_F: {
+            inst at = ripc;
+            word n = GetWord;
+            dptr ap = (dptr)(rsp - 1) - n;
+            union block *bp;
+
+            CalleeOf(bp, ap[0])
+            if (bp == NULL || !FixedFunction(bp) || !NoEvents) {
+               ripc = at;
+               goto L_other_Invoke;
+               }
+            FormArgs(bp, ap, n)
+            rargp = ap;
+            ExInterp_sp;
+#ifdef Polling
+            pollctr >>= 1;
+            if (!pollctr) {
+               pollctr = pollevent();
+               if (pollctr == -1) fatalerr(141, NULL);
+               }
+#endif                                  /* Polling */
+            signal = (*(bp->Proc.entryp.ccode.p1d))(rargp);
+            goto C_rtn_term;
+            }
+#endif                                  /* FncTrace */
+
+         case Op_Invoke_P: {
+            inst at = ripc;
+            word n = GetWord;
+            dptr ap = (dptr)(rsp - 1) - n;
+            union block *bp;
+            struct pf_marker *newpfp;
+
+            CalleeOf(bp, ap[0])
+            MethodCallee(bp, ap, n)
+            if (bp == NULL || !FixedProcedure(bp) || !NoEvents) {
+               ripc = at;
+               goto L_other_Invoke;
+               }
+            FormArgs(bp, ap, n)
+
+            /*
+             * The procedure frame, as invoke() makes it.
+             */
+            if (EvalStackOverflow(rsp, Vwsizeof(struct pf_marker) *
+                     sizeof(word) + bp->Proc.ndynam * sizeof(struct descrip))) {
+               ExInterp_sp;
+               fatalerr(301, NULL);
+               }
+            newpfp = (struct pf_marker *)(rsp + 1);
+            newpfp->pf_nargs = bp->Proc.nparam;
+            newpfp->pf_argp = glbl_argp;
+            newpfp->pf_pfp = pfp;
+            newpfp->pf_ilevel = ilevel;
+            newpfp->pf_scan = NULL;
+#ifdef PatternType
+            newpfp->pattern_cache = NULL;
+#endif                                  /* PatternType */
+            newpfp->pf_ipc = ripc;
+            newpfp->pf_gfp = gfp;
+            newpfp->pf_efp = efp;
+            glbl_argp = ap;
+            if (k_trace) {
+               ExInterp_sp;
+               pfp = newpfp;
+               k_trace--;
+               ctrace(&(bp->Proc.pname), (int)bp->Proc.nparam, &ap[1]);
+               }
+            pfp = newpfp;
+            rsp += Vwsizeof(*newpfp);
+            ripc.opnd = (word *)bp->Proc.entryp.icode;
+            efp = 0;
+            gfp = 0;
+            for (n = bp->Proc.ndynam; n > 0; n--)
+               PushNull;
+            k_level++;
+            continue;                   /* poll */
+            }
+
+L_other_Invoke:
+            Adapt(Op_Invoke_G);
+         case Op_Invoke_G:
+            lastop = Op_Invoke;
+L_Invoke:
+#enddef
+#else                                   /* AdaptiveOps */
+#define NumericForms(op, int_form, real_form, aug)
+#define AsgnForms()
+#define LexeqForms()
+#define InvokeForms()
+#define PnullForms()
+#endif                                  /* AdaptiveOps */
 
 /*
  * x.y, for a record x of the current program whose type was declared:
@@ -785,24 +1381,175 @@ deliberate syntax error
 #passthru #else
 #passthru #define ColdCode
 #passthru #endif
-#passthru static void cstack_check(char *mark) ColdCode;
-#passthru static void bad_opcode(word op) ColdCode;
-#ifdef UniconUnicode
-/*
- * The work on tagged strings is kept out too, but it is not rare in a
- *  program that uses them, so it is not compiled as cold code.
- */
 #passthru #if defined(__GNUC__)
 #passthru #define OutOfLine __attribute__((noinline))
 #passthru #else
 #passthru #define OutOfLine
 #passthru #endif
+#passthru static void cstack_check(char *mark) ColdCode;
+#passthru static void bad_opcode(word op) ColdCode;
+/*
+ * What is not rare is kept out without being compiled as cold code.
+ */
+
+#ifdef MultiProgram
+/*
+ * ordinary_op - OrdinaryOp() for the instrumented interpreter.  In line,
+ *  it makes gcc repeat much of the loop.
+ */
+#passthru static word ordinary_op(word op) OutOfLine;
+static word ordinary_op(word op)
+   {
+   return OrdinaryOp(op);
+   }
+#endif                                  /* MultiProgram */
+
+#ifdef UniconUnicode
+/*
+ * The work on tagged strings is kept out of line too.
+ */
 #passthru static void uq_lit_count(word *lenp, unsigned char *s) ColdCode;
 #ifdef InlineGenerators
 #passthru static void uq_step_str(dptr ap) OutOfLine;
 #passthru static int uq_step_subs(dptr ap, char *s, word len) OutOfLine;
 #endif                                  /* InlineGenerators */
 #endif                                  /* UniconUnicode */
+
+#passthru static int aug_table(dptr ap, int op) OutOfLine;
+
+/*
+ * The results of aug_table().
+ */
+#define AugSlow     0           /* the operator and Op_Asgn do the work */
+#define AugComputed 1           /* ap[0] is the result, for Op_Asgn */
+#define AugStored   2           /* the element has its new value */
+
+/*
+ * aug_table - do t[k] op:= y with one lookup of k.  ap[1] is the trapped
+ *  variable t[k] and ap[2] is y; ap[-1] is the variable that Op_Asgn will
+ *  assign to, and differs from ap[1] if the assignment is not part of an
+ *  augmented one.  Only arithmetic that the interpreter's fast paths do
+ *  is done here: it does not allocate or fail, so the element found
+ *  stays where it is.  Otherwise the value that was looked up replaces
+ *  ap[1], for the operator.  A shared table is left to deref() and
+ *  Oasgn(), which lock it, and so are DBM files.
+ */
+static int aug_table(dptr ap, int op)
+   {
+   struct b_tvtbl *tv = BlkD(ap[1], Tvtbl);
+   union block *tp = tv->clink;
+   union block **slot;
+   struct descrip x, y, r;
+   int found;
+
+   if (!EqlDesc(ap[-1], ap[1]))
+      return AugSlow;
+   y = ap[2];
+   if (Var(y) && !(y.dword & F_Typecode) && Offset(y) == 0)
+      y = *VarLoc(y);
+   if (y.dword != D_Integer
+#ifdef DescriptorDouble
+       && y.dword != D_Real
+#endif                                  /* DescriptorDouble */
+       )
+      return AugSlow;
+   if (BlkType(tp) != T_Table)
+      return AugSlow;
+#ifdef Concurrent
+   if (tp->Table.shared)
+      return AugSlow;
+#endif                                  /* Concurrent */
+
+   slot = memb(tp, &tv->tref, tv->hashnum, &found);
+   x = found ? (*slot)->Telem.tval : tp->Table.defvalue;
+
+   if (x.dword == D_Integer && y.dword == D_Integer) {
+      word i = IntVal(x), j = IntVal(y), n;
+#ifndef HAVE_BUILTIN_OVERFLOW
+      int over_flow;
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+      switch (op) {
+#ifdef HAVE_BUILTIN_OVERFLOW
+         case Op_Plus:
+            if (__builtin_add_overflow(i, j, &n))
+               goto slow;
+            break;
+         case Op_Minus:
+            if (__builtin_sub_overflow(i, j, &n))
+               goto slow;
+            break;
+         case Op_Mult:
+            if (__builtin_mul_overflow(i, j, &n))
+               goto slow;
+            break;
+#else                                   /* HAVE_BUILTIN_OVERFLOW */
+         case Op_Plus:
+            n = add(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+         case Op_Minus:
+            n = sub(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+         case Op_Mult:
+            n = mul(i, j, &over_flow);
+            if (over_flow)
+               goto slow;
+            break;
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+         case Op_Div:
+            if (j == 0 || (j == -1 && i == MinLong))
+               goto slow;
+            n = i / j;
+            break;
+         case Op_Mod:
+            if (j == 0 || j == -1)
+               goto slow;
+            n = i % j;
+            break;
+         default:
+            goto slow;
+         }
+      r.dword = D_Integer;
+      IntVal(r) = n;
+      }
+#ifdef DescriptorDouble
+   else if ((x.dword == D_Real || x.dword == D_Integer) && op != Op_Mod) {
+      double a = FastDbl(x), b = FastDbl(y), d;
+      switch (op) {
+         case Op_Plus:  d = a + b; break;
+         case Op_Minus: d = a - b; break;
+         case Op_Mult:  d = a * b; break;
+         case Op_Div:
+            if (b == 0.0)
+               goto slow;
+            d = a / b;
+            break;
+         default:
+            goto slow;
+         }
+      if (isinf(d))
+         goto slow;
+      r.dword = D_Real;
+      RealVal(r) = d;
+      }
+#endif                                  /* DescriptorDouble */
+   else
+      goto slow;
+
+   if (found) {
+      (*slot)->Telem.tval = r;
+      return AugStored;
+      }
+   ap[0] = r;
+   return AugComputed;
+
+slow:
+   ap[1] = x;
+   return AugSlow;
+   }
 
 #ifdef UniconUnicode
 /*
@@ -1811,6 +2558,9 @@ dispatch_nopoll:
 #endif                                  /* E_Line || E_Loc */
 
       rop = GetOp;              /* Instruction fetch */
+#if e_ocall
+      rop = ordinary_op(rop);
+#endif                                  /* e_ocall */
       lastop = rop;
 
 #ifdef StackPic
@@ -2172,7 +2922,6 @@ L_astatic:
          case Op_Power:         /* e1 ^ e2 */
          case Op_Unions:        /* e1 ++ e2 */
          case Op_Eqv:           /* e1 === e2 */
-         case Op_Lexeq:         /* e1 == e2 */
          case Op_Lexge:         /* e1 >>= e2 */
          case Op_Lexgt:         /* e1 >> e2 */
          case Op_Lexle:         /* e1 <<= e2 */
@@ -2185,27 +2934,70 @@ L_astatic:
             DerefArg(2);
             Call_Cond(e_ofail);
 
+         case Op_Lexeq:         /* e1 == e2 */
+#if !e_ocall
+            LexeqForms()
+#endif                                  /* !e_ocall */
+            Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
+            HandleOVLD(2);
+            DerefArg(1);
+            DerefArg(2);
+            Call_Cond(e_ofail);
+
          case Op_Plus:          /* e1 + e2 */
+#if !e_ocall
+            NumericForms(Plus, IntArith(add), RealForm(Plus, RealArith(+)), 1)
+#endif                                  /* !e_ocall */
             FastArith(add, +)
          case Op_Minus:         /* e1 - e2 */
+#if !e_ocall
+            NumericForms(Minus, IntArith(sub), RealForm(Minus, RealArith(-)), 1)
+#endif                                  /* !e_ocall */
             FastArith(sub, -)
          case Op_Mult:          /* e1 * e2 */
+#if !e_ocall
+            NumericForms(Mult, IntArith(mul), RealForm(Mult, RealArith(*)), 1)
+#endif                                  /* !e_ocall */
             FastArith(mul, *)
          case Op_Div:           /* e1 / e2 */
+#if !e_ocall
+            NumericForms(Div, IntDiv(), RealForm(Div, RealDiv()), 1)
+#endif                                  /* !e_ocall */
             FastDiv()
          case Op_Mod:           /* e1 % e2 */
+#if !e_ocall
+            NumericForms(Mod, IntMod(), , 1)
+#endif                                  /* !e_ocall */
             FastMod()
          case Op_Numeq:         /* e1 = e2 */
+#if !e_ocall
+            NumericForms(Numeq, IntComp(==), RealForm(Numeq, RealComp(==)), 0)
+#endif                                  /* !e_ocall */
             FastComp(==)
          case Op_Numne:         /* e1 ~= e2 */
+#if !e_ocall
+            NumericForms(Numne, IntComp(!=), RealForm(Numne, RealComp(!=)), 0)
+#endif                                  /* !e_ocall */
             FastComp(!=)
          case Op_Numlt:         /* e1 < e2 */
+#if !e_ocall
+            NumericForms(Numlt, IntComp(<), RealForm(Numlt, RealComp(<)), 0)
+#endif                                  /* !e_ocall */
             FastComp(<)
          case Op_Numle:         /* e1 <= e2 */
+#if !e_ocall
+            NumericForms(Numle, IntComp(<=), RealForm(Numle, RealComp(<=)), 0)
+#endif                                  /* !e_ocall */
             FastComp(<=)
          case Op_Numgt:         /* e1 > e2 */
+#if !e_ocall
+            NumericForms(Numgt, IntComp(>), RealForm(Numgt, RealComp(>)), 0)
+#endif                                  /* !e_ocall */
             FastComp(>)
          case Op_Numge:         /* e1 >= e2 */
+#if !e_ocall
+            NumericForms(Numge, IntComp(>=), RealForm(Numge, RealComp(>=)), 0)
+#endif                                  /* !e_ocall */
             FastComp(>=)
 
          case Op_Rcv:           /* e1 <@ e2 */
@@ -2218,6 +3010,9 @@ L_astatic:
             Call_Cond(e_ofail);
 
          case Op_Asgn:          /* e1 := e2 */
+#if !e_ocall
+            AsgnForms()
+#endif                                  /* !e_ocall */
 #if !e_ocall
             {
             /* PROTO: plain variable := value, without calling Oasgn */
@@ -2509,7 +3304,11 @@ L_astatic:
                }
             }
 
-         case Op_Invoke: {      /* invoke */
+         case Op_Invoke:        /* invoke */
+#if !e_ocall
+            InvokeForms()
+#endif                                  /* !e_ocall */
+            {
             args = (int)GetWord;
 invokej:
             {
@@ -2685,6 +3484,11 @@ mark0:
             break;
 
          case Op_Unmark:        /* remove expression frame */
+#ifdef AdaptiveOps
+#if !e_ocall
+L_Unmark:
+#endif                                  /* !e_ocall */
+#endif                                  /* AdaptiveOps */
 
 #if e_prem || e_erem
             ExInterp_sp;
@@ -3437,6 +4241,9 @@ L_agoto:
 #endif                                  /* TallyOpt */
 
          case Op_Pnull:         /* push null descriptor */
+#if !e_ocall
+            PnullForms()
+#endif                                  /* !e_ocall */
             PushNull;
             break;
 

@@ -92,6 +92,13 @@
 #ifndef GL_DEPTH_COMPONENT24
 #define GL_DEPTH_COMPONENT24 0x81A6
 #endif                                  /* GL_DEPTH_COMPONENT24 */
+#ifndef GL_COMPARE_REF_TO_TEXTURE
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#endif                                  /* GL_COMPARE_REF_TO_TEXTURE */
+#ifndef GL_TEXTURE_COMPARE_MODE
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#endif                                  /* GL_TEXTURE_COMPARE_MODE */
 #ifndef GL_FRAMEBUFFER
 #define GL_FRAMEBUFFER 0x8D40
 #endif                                  /* GL_FRAMEBUFFER */
@@ -346,6 +353,7 @@ struct u3db_program {                   /* that lights and colors a draw */
    };
 
 #define U3DB_NSTREAMS 64                /* buffers for one draw each */
+#define U3DB_NHELD 3                    /* and for those of a frame */
 
 struct u3db_context {
    struct u3db_program main;            /* the runtime's own */
@@ -385,7 +393,10 @@ struct u3db_context {
    GLuint stream[U3DB_NSTREAMS];        /* in place of it, */
    int apart, nstream;                  /* if set, and the last one used */
    GLuint streamed;                     /* what u3db_stream() wrote to */
+   GLuint held[U3DB_NHELD];             /* what u3db_hold() writes to, */
+   int nheld;                           /*    and the last one used */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
+   GLuint blankmap;                     /* and u3db_blankmap() */
    };
 
 #define U3DB_STREAMSIZE (4L << 20)
@@ -434,7 +445,8 @@ static char u3db_glsles[] =
    "#version 300 es\n"
    "precision highp float;\n"
    "precision highp int;\n"
-   "precision highp sampler2D;\n";
+   "precision highp sampler2D;\n"
+   "precision highp sampler2DShadow;\n";
 
 static char *u3db_first(char *line)
 {
@@ -639,10 +651,10 @@ static char *u3db_fragmentshader[] = {
    "uniform int u_shadowlight[4];\n",  /* the light of each */
    "uniform mat4 u_shadowmat[4];\n",
    "uniform float u_shadowamount;\n",
-   "uniform sampler2D u_shadowmap0;\n",
-   "uniform sampler2D u_shadowmap1;\n",
-   "uniform sampler2D u_shadowmap2;\n",
-   "uniform sampler2D u_shadowmap3;\n",
+   "uniform sampler2DShadow u_shadowmap0;\n",
+   "uniform sampler2DShadow u_shadowmap1;\n",
+   "uniform sampler2DShadow u_shadowmap2;\n",
+   "uniform sampler2DShadow u_shadowmap3;\n",
    "out vec4 fragcolor;\n",
    "#ifdef U_SURFACE\n",               /* the program colors the points */
    "in vec3 v_point;\n",
@@ -655,22 +667,32 @@ static char *u3db_fragmentshader[] = {
    "vec2 texcoord;\n",
    "vec4 surface(vec4 color);\n",
    "#endif\n",
-   /* how much the light of shadow map m, by matrix sm, reaches; the size of
-      m is an argument as some drivers get that of a sampler argument wrong */
-   "float u_lit(sampler2D m, ivec2 size, mat4 sm, float nl)\n",
+   /*
+    * How much the light of shadow map m, by matrix sm, reaches.  The size of
+    * m is an argument as some drivers get that of a sampler argument wrong.
+    * What counts is how much of a square of 3 by 3 texels around the point is
+    * lit, so an edge fades evenly.  A lookup compares the point's depth with
+    * 2 by 2 texels and blends the results.  The four lookups are placed and
+    * weighted so that the outer ones of 4 by 4 texels count for the part of
+    * them, f or 1 - f, that is in the square.
+    */
+   "float u_lit(sampler2DShadow m, ivec2 size, mat4 sm, float nl)\n",
    "{\n",
    "   vec4 s = sm * vec4(v_eye, 1.0);\n",
    "   if (s.w <= 0.0) return 1.0;\n",    /* behind a spot */
    "   vec3 p = s.xyz / s.w;\n",
    "   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 ||\n",
    "       p.z >= 1.0) return 1.0;\n",
-   "   vec2 t = 1.0 / vec2(size);\n",
-   "   float bias = 0.0005 + 0.0015 * (1.0 - nl);\n",
-   "   float sum = 0.0;\n",
-   "   for (int x = -1; x <= 1; x++)\n",
-   "      for (int y = -1; y <= 1; y++)\n",
-   "         sum += p.z - bias > texture(m,\n",
-   "                   p.xy + vec2(x, y) * t).r ? 0.0 : 1.0;\n",
+   "   p.z -= 0.0005 + 0.0015 * (1.0 - nl);\n",
+   "   vec2 at = p.xy * vec2(size) - 0.5;\n",
+   "   vec2 f = fract(at);\n",
+   "   vec4 w = vec4(2.0 - f, 1.0 + f);\n",
+   "   vec4 a = ((at - f).xyxy + vec4(-0.5, -0.5, 1.5, 1.5) +\n",
+   "             vec4(1.0, 1.0, f) / w) / vec2(size).xyxy;\n",
+   "   float sum = w.x * w.y * texture(m, vec3(a.xy, p.z)) +\n",
+   "               w.z * w.y * texture(m, vec3(a.zy, p.z)) +\n",
+   "               w.x * w.w * texture(m, vec3(a.xw, p.z)) +\n",
+   "               w.z * w.w * texture(m, vec3(a.zw, p.z));\n",
    "   return 1.0 - u_shadowamount * (1.0 - sum / 9.0);\n",
    "}\n",
    /* the same for light i, which casts shadows if it has a map */
@@ -1263,6 +1285,7 @@ static void u3db_noarray(int i, float x)
 
 /* a complete texture for a sampler that this draw does not use */
 static unsigned int u3db_blank(struct u3db_context *b);
+static unsigned int u3db_blankmap(struct u3db_context *b);
 
 /* draw with program u from here on */
 static void u3db_useprogram(struct u3db_context *b, struct u3db_program *u);
@@ -1345,7 +1368,7 @@ void u3db_makecurrent(void *bp)
       glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
       for (i = 0; i < U3D_MAXSHADOWS; i++) {
          gl_ActiveTexture(GL_TEXTURE0 + u3db_mapunit[i]);
-         glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+         glBindTexture(GL_TEXTURE_2D, u3db_blankmap(b));
          }
       gl_ActiveTexture(GL_TEXTURE0);
       u3db_smooth(b);
@@ -1612,8 +1635,11 @@ void u3db_freecontext(void *bp)
          glDeleteTextures(1, &b->bonetex);
       gl_DeleteBuffers(1, &b->vbo);
       gl_DeleteBuffers(U3DB_NSTREAMS, b->stream);
+      gl_DeleteBuffers(U3DB_NHELD, b->held);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
+      if (b->blankmap != 0)
+         glDeleteTextures(1, &b->blankmap);
       }
    if (u3db_cur == b)
       u3db_cur = NULL;
@@ -2172,7 +2198,7 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     * Each draw binds its own texture, since the one before it may have
     * bound another.  A sampler left on the default texture is unloadable
     * on macOS, so a draw without a texture binds a blank one.  The units
-    * of the shadow maps always hold a map or a blank texture.
+    * of the shadow maps always hold a map or a blank one.
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
    u3db_seetexture(b, d->tex != 0 && d->smooth && !d->text);
@@ -2331,9 +2357,6 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
    return pos;
 }
 
-static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
-                           int n, struct u3d_draw *d);
-
 /*
  * u3db_apart() - whether each draw has a buffer of its own: with OpenGL ES,
  * unless UNICON_3DSTREAM in the environment is "one" or "apart".
@@ -2347,6 +2370,46 @@ static void u3db_apart(struct u3db_context *b)
 }
 
 /*
+ * u3db_hold() - copy the n vertices v into a buffer at once, for the calls
+ * of u3db_drawheld() that follow, each of some of them.  Each copy takes
+ * some drivers for phones as long as a draw does or longer, and an overlay
+ * may have hundreds of small draws in a frame.
+ */
+void u3db_hold(void *bp, struct u3d_vertex *v, long n)
+{
+   struct u3db_context *b = bp;
+
+   if (n < 1)
+      return;
+   b->nheld = (b->nheld + 1) % U3DB_NHELD;
+   if (b->held[b->nheld] == 0)
+      gl_GenBuffers(1, &b->held[b->nheld]);
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->held[b->nheld]);
+   gl_BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)n * sizeof(struct u3d_vertex),
+                 v, GL_STREAM_DRAW);
+}
+
+static void u3db_widelines(struct u3db_context *b, GLuint vbo, long first,
+                           int n, struct u3d_draw *d);
+
+/*
+ * u3db_drawn() - draw the n vertices in the buffer vbo from the one at
+ * first, with the state that u3db_state() has given.
+ */
+static void u3db_drawn(struct u3db_context *b, GLuint vbo, long first,
+                       int n, int prim, struct u3d_draw *d)
+{
+   if (prim == U3D_WIDELINES) {
+      u3db_widelines(b, vbo, first, n, d);
+      return;
+      }
+   u3db_vertices(vbo, d->vcolors);
+   glDrawArrays(prim, (GLint)first, n);
+   if (d->vcolors)
+      u3db_noarray(5, 1.0);
+}
+
+/*
  * u3db_draw() - draw n vertices that are not kept.  They are appended to
  * one buffer, which is started afresh whenever it is full.
  */
@@ -2354,31 +2417,37 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
                struct u3d_draw *d)
 {
    struct u3db_context *b = bp;
-   long bytes = (long)n * sizeof(struct u3d_vertex);
-   GLint first;
+   long pos;
 
    if (n < 1)
       return;
-   if (prim == U3D_WIDELINES) {
-      u3db_widelines(b, v, n, d);
-      return;
-      }
    u3db_state(b, d);
-   first = (GLint)(u3db_stream(b, v, bytes) / sizeof(struct u3d_vertex));
-   u3db_vertices(b->streamed, d->vcolors);
-   glDrawArrays(prim, first, n);
-   if (d->vcolors)
-      u3db_noarray(5, 1.0);
+   pos = u3db_stream(b, v, (long)n * sizeof(struct u3d_vertex));
+   u3db_drawn(b, b->streamed, pos / sizeof(struct u3d_vertex), n, prim, d);
 }
 
 /*
- * u3db_widelines() - draw the n / 2 lines between the vertices of v, two
+ * u3db_drawheld() - draw n of the vertices that u3db_hold() copied last,
+ * from the one at first.
+ */
+void u3db_drawheld(void *bp, long first, int n, int prim, struct u3d_draw *d)
+{
+   struct u3db_context *b = bp;
+
+   if (n < 1)
+      return;
+   u3db_state(b, d);
+   u3db_drawn(b, b->held[b->nheld], first, n, prim, d);
+}
+
+/*
+ * u3db_widelines() - draw the n / 2 lines between those vertices, two
  * for each, as wide as d->wide says, with a shader that has shape().
  * Each is one instance of a strip of four corners, which has the vertices
  * of both ends: the shader finds where they are before it can tell which
  * way the width goes.
  */
-static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
+static void u3db_widelines(struct u3db_context *b, GLuint vbo, long first,
                            int n, struct u3d_draw *d)
 {
    static struct {
@@ -2391,17 +2460,16 @@ static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
       { 2, 6, 2, GL_FLOAT, 6 * sizeof(float) },
       { 5, 7, 4, GL_UNSIGNED_SHORT, 8 * sizeof(float) },
       };
-   long bytes = (long)n * sizeof(struct u3d_vertex), pos;
+   ptrdiff_t pos = (ptrdiff_t)first * sizeof(struct u3d_vertex);
    GLsizei stride = 2 * sizeof(struct u3d_vertex);
    int i, na = d->vcolors ? 4 : 3;
 
-   u3db_state(b, d);
-   pos = u3db_stream(b, v, bytes);
+   gl_BindBuffer(GL_ARRAY_BUFFER, vbo);
    for (i = 0; i < na; i++) {
       gl_VertexAttribPointer(a[i].at, a[i].size, a[i].type, GL_TRUE, stride,
-                             (void *)(ptrdiff_t)(pos + a[i].from));
+                             (void *)(pos + a[i].from));
       gl_VertexAttribPointer(a[i].second, a[i].size, a[i].type, GL_TRUE,
-                             stride, (void *)(ptrdiff_t)(pos + a[i].from +
+                             stride, (void *)(pos + a[i].from +
                                               sizeof(struct u3d_vertex)));
       if (a[i].at == 5)
          gl_EnableVertexAttribArray(5);
@@ -2420,6 +2488,40 @@ static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
 }
 
 /*
+ * u3db_mapsampling() - a lookup in the shadow map that is bound compares a
+ * depth with the four texels around a point, and blends the results.
+ */
+static void u3db_mapsampling(void)
+{
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE,
+                   GL_COMPARE_REF_TO_TEXTURE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+}
+
+/*
+ * u3db_blankmap() - a shadow map of one texel that shades nothing, for a
+ * sampler of shadow maps with no map to look up.  A texture of colors is of
+ * the wrong kind there, and some OpenGL ES drivers may refuse to draw.
+ */
+static unsigned int u3db_blankmap(struct u3db_context *b)
+{
+   GLuint deepest = 0xFFFFFFFF;
+
+   if (b->blankmap == 0) {
+      glGenTextures(1, &b->blankmap);
+      glBindTexture(GL_TEXTURE_2D, b->blankmap);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 1, 1, 0,
+                   GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, &deepest);
+      u3db_mapsampling();
+      }
+   return b->blankmap;
+}
+
+/*
  * u3db_shadowbegin() - draw from now on only depths, into shadow map
  * number map, a texture of size by size kept with the context, as is
  * the framebuffer that draws into each map in turn; u3db_freecontext()
@@ -2433,18 +2535,15 @@ int u3db_shadowbegin(void *bp, int map, int size)
 
    /* not to be looked up while it is drawn */
    gl_ActiveTexture(GL_TEXTURE0 + u3db_mapunit[map]);
-   glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+   glBindTexture(GL_TEXTURE_2D, u3db_blankmap(b));
    if (b->shadowsize[map] != size) {
       if (b->shadowtex[map] == 0)
          glGenTextures(1, &b->shadowtex[map]);
       glBindTexture(GL_TEXTURE_2D, b->shadowtex[map]);
       glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0,
                    GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+      u3db_mapsampling();
+      glBindTexture(GL_TEXTURE_2D, u3db_blankmap(b));
       b->shadowsize[map] = size;
       }
    gl_ActiveTexture(GL_TEXTURE0);

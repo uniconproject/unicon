@@ -47,12 +47,16 @@ procedure main()
    every i := 1 to 2000 by 2 do
       delete(d, "key" || i)
    d["key2"] := "replaced"
+   d["key4"] := 10
+   d["key4"] +:= 5
+   d["key4"] *:= 2
    close(d)
 
    d := open(name, "dr") | stop("can't reopen ", name, " read-only")
    write("size after deletes: ", *d)
    write("deleted key1: ", image(d["key1"]))
    write("replaced key2: ", d["key2"])
+   write("augmented key4: ", d["key4"])
    ks := []
    every put(ks, key(d) ? (="key" & integer(tab(0))))
    ks := sort(ks)

@@ -1,0 +1,21 @@
+#
+# rusagegc.icn -- the record of getrusage() and the two records in it come
+#   out whole when a garbage collection runs while they are being made.
+#   The test runs with a small block region.
+#
+record junk(a, b, c, d, e, f, g, h, i, j)
+
+procedure main()
+   local i, k, L, r
+   L := list(20)
+   every i := 1 to 100000 do {
+      # pointers all over the region, which fills up at every point
+      k := list(i % 7, L)
+      L[i % 20 + 1] := junk(k, L, k, "abc", k, L, k, L, k, L)
+      r := getrusage("self")
+      if type(r.utime.sec | r.utime.usec | r.stime.sec | r.stime.usec |
+              r.maxrss | r.nivcsw) ~== "integer" then
+         stop("a wrong field")
+      }
+   write("done")
+end

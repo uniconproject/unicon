@@ -2173,7 +2173,7 @@ struct b_list *findactivecrt(struct b_list *lcs)
 {
    word i, j;
    tended union block *ep;
-   tended struct descrip d;
+   tended struct descrip d, f;
 
    if (lcs == NULL || lcs->size == 0)
       return NULL;
@@ -2197,7 +2197,8 @@ struct b_list *findactivecrt(struct b_list *lcs)
                BlkLoc(d) = (union block *)alclist(0, MinListSlots);
                d.dword = D_List;
                }
-            c_put(&d, &(ep->Lelem.lslots[j]));
+            f = ep->Lelem.lslots[j];
+            c_put(&d, &f);
             }
          }
       }

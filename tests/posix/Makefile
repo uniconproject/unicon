@@ -40,6 +40,10 @@ ssh: TEST_ENV := STRSIZE=100000
 # system() converts more arguments than this has room for.
 sysargs: TEST_ENV := STRSIZE=30000
 
+# The string region of recgc fills up every few hundred records.
+recgc: TEST_ENV := BLKSIZE=4000000 STRSIZE=100000
+rusagegc: TEST_ENV := BLKSIZE=333333
+
 # startpath is about running icode, and a compiled program has none.
 CSKIP=startpath
 
@@ -75,7 +79,7 @@ IGNORE=
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge selectsig sockreuse crypt sysshell sysargs modestr
+WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage rusagegc pktinfo sockline sockreads iconxbeside trapsig trapedge selectsig sockreuse crypt sysshell sysargs modestr
 
 BSDSKIP=pty_uni
 

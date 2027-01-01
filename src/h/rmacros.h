@@ -751,16 +751,19 @@ static inline word uq_char_key(const unsigned char *p, int w)
    } while(0)
 #else                                   /* !DescriptorDouble */
 #define MakeRealAlc(r,dp) do { \
-   BlkLoc(*dp) = (union block *)alcreal(r); \
+   union block *mkr_b_ = (union block *)alcreal(r); \
+   BlkLoc(*dp) = mkr_b_; \
    (dp)->dword = D_Real; \
    } while(0)
 #endif                                  /* DescriptorDouble */
 
 /*
- * Construct a string descriptor.
+ * Construct a string descriptor.  *dp is looked up after s is evaluated,
+ * because s can be an allocation that moves the block that holds *dp.
  */
 #define MakeStr(s,len,dp)      do { \
-                         StrLoc(*dp) = (s); \
+                         char *mks_s_ = (char *)(s); \
+                         StrLoc(*dp) = mks_s_; \
                          SetStrLen(*dp, (len)); \
                          } while (0)
 

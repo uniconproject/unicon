@@ -825,7 +825,7 @@ function{0,1} fcntl(f, action, options)
       return string ++ record ++ integer
       }
    body {
-      int fd, cmd, nfields, buflen;
+      int fd, cmd, nfields;
       tended char *c;
       dptr constr;
 
@@ -943,10 +943,9 @@ function{0,1} fcntl(f, action, options)
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
          result.dword = D_Record;
          result.vword.bptr = (union block*)rp;
-         IntVal(rp->fields[1]) = fl.l_pid;
-         buflen = strlen(buf);
-         Protect(StrLoc(rp->fields[0]) = alcstr(buf, buflen), runerr(0));
-         SetStrLen(rp->fields[0], buflen);
+         MakeInt(fl.l_pid, &(rp->fields[1]));
+         rp->fields[0] = nulldesc;
+         String(rp->fields[0], buf);
 
          return result;
       } else {
@@ -2125,6 +2124,9 @@ function{0,1} stat(f, path)
                   syserr("failed to create posix record constructor");
                nfields = (int) BlkD(*constr, Proc)->nfields;
                Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+               /* a collection can run before the server has answered */
+               for (fd = 0; fd < nfields; fd++)
+                  rp->fields[fd] = nulldesc;
                if (!is:null(path)) {
                   if (!cnv:C_string(path, rpath))
                      runerr(103, path);
@@ -2445,14 +2447,14 @@ function{0,1} receive(f, timeout)
             }
          MakeStr(tag, strlen(tag), &rp->fields[PMSG_TYPE]);
          len = ck->len - ck->off;
-         Protect(StrLoc(rp->fields[PMSG_MSG]) =
-                    alcstr(ck->data + ck->off, len),
+         Protect(tag = alcstr(ck->data + ck->off, len),
                  {
 #ifdef Concurrent
                   MUTEX_UNLOCKID(ssh_mtx);
 #endif                                  /* Concurrent */
                   free(ck); runerr(0);
                   });
+         StrLoc(rp->fields[PMSG_MSG]) = tag;
          SetStrLen(rp->fields[PMSG_MSG], len);
          free(ck);
 #ifdef Concurrent

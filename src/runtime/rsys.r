@@ -2229,7 +2229,7 @@ struct b_list *findactivecrt(struct b_list *lcs)
 {
    word i, j;
    tended union block *ep;
-   tended struct descrip d;
+   tended struct descrip d, f;
 
    if (lcs == NULL || lcs->size == 0)
       return NULL;
@@ -2253,7 +2253,8 @@ struct b_list *findactivecrt(struct b_list *lcs)
                BlkLoc(d) = (union block *)alclist(0, MinListSlots);
                d.dword = D_List;
                }
-            c_put(&d, &(ep->Lelem.lslots[j]));
+            f = ep->Lelem.lslots[j];
+            c_put(&d, &f);
             }
          }
       }
@@ -2261,6 +2262,50 @@ struct b_list *findactivecrt(struct b_list *lcs)
       return NULL;
    return (struct b_list *)BlkLoc(d);
 }
+
+#ifdef PseudoPty
+/*
+ * Return a list of the ptys from lps that have input waiting, or NULL.
+ */
+struct b_list *findactivepty(struct b_list *lps)
+{
+   word i, j;
+   tended union block *ep;
+   tended struct descrip d, f;
+
+   if (lps == NULL || lps->size == 0)
+      return NULL;
+   d = nulldesc;
+   ep = (union block *)(lps->listhead);
+   for ( ; BlkType(ep) == T_Lelem; ep = ep->Lelem.listnext) {
+      for (i = 0; i < ep->Lelem.nused; i++) {
+         struct b_file *fp;
+         DWORD n;
+         j = ep->Lelem.first + i;
+         if (j >= ep->Lelem.nslots)
+            j -= ep->Lelem.nslots;
+         if (!is:file(ep->Lelem.lslots[j]))
+            continue;
+         fp = BlkD(ep->Lelem.lslots[j], File);
+         /* a pty that is closed has neither of these */
+         if ((fp->status & (Fs_Pty | Fs_Read)) != (Fs_Pty | Fs_Read))
+            continue;
+         if (PeekNamedPipe(fp->fd.pt->master_read, NULL, 0, NULL, &n, NULL) &&
+             n > 0) {
+            if (is:null(d)) {
+               BlkLoc(d) = (union block *)alclist(0, MinListSlots);
+               d.dword = D_List;
+               }
+            f = ep->Lelem.lslots[j];
+            c_put(&d, &f);
+            }
+         }
+      }
+   if (is:null(d))
+      return NULL;
+   return (struct b_list *)BlkLoc(d);
+}
+#endif                                  /* PseudoPty */
 
 /* the console modes from before the last "tty=raw", see tty_restore() */
 static DWORD saved_in = 0, saved_out = 0;

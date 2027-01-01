@@ -2655,7 +2655,7 @@ int set_if_selectable(struct descrip *f, fd_set *fdsp, int *n)
          }
       else
 #endif                                  /* Graphics */
-#if defined(PseudoPty) && defined(MSWindows)
+#if defined(PseudoPty) && NT
       /*
        * windows pty's are handled separately from sockets in select()
        */
@@ -2663,7 +2663,7 @@ int set_if_selectable(struct descrip *f, fd_set *fdsp, int *n)
          return 0;
          }
       else
-#endif                                  /* PseudoPty && MSWindows */
+#endif                                  /* PseudoPty && NT */
 #if NT
       /*
        * CRT-backed files (&input, pipes, regular files) cannot go through
@@ -2782,6 +2782,33 @@ void post_if_ready(dptr ldp, dptr f, fd_set *fdsp)
 }
 
 
+/*
+ * Return a list of the files that select() has to poll and that are
+ * ready: windows in lws, or else ptys in lps or C files in lcs.  The last
+ * two are MS Windows only.  NULL if none is ready.
+ */
+struct b_list *findactive(struct b_list *lws, struct b_list *lps,
+                          struct b_list *lcs)
+{
+   tended struct b_list *ptys = lps, *cfiles = lcs;
+   struct b_list *lp = NULL;
+
+#ifdef Graphics
+   if ((lws != NULL) && (lws->size > 0))
+      lp = findactivewindow(lws);
+#endif                                  /* Graphics */
+#if NT
+#ifdef PseudoPty
+   if (lp == NULL)
+      lp = findactivepty(ptys);
+#endif                                  /* PseudoPty */
+   if (lp == NULL)
+      lp = findactivecrt(cfiles);
+#endif                                  /* NT */
+   return lp;
+}
+
+
 "select() - wait for i/o to be available on files."
 
 function{0,1} select(files[nargs])
@@ -2798,23 +2825,23 @@ function{0,1} select(files[nargs])
        * on Haiku a select() with a timeout and nothing to read never
        * returned.
        */
-      long long base_time = sock_now_ms(), waited = 0;
+      long long base_time = sock_now_ms(), waited = 0, left;
       fd_set fds;
-      struct timeval tv, *ptv = &tv;
+      struct timeval tv, *ptv;
+      int polled = 0;                   /* some files have to be polled */
+      int look = 1;                     /* look at them again after this */
       tended struct b_list *lp = NULL;
       tended union block *ep;
       tended struct descrip d = nulldesc;
       tended struct descrip d2 = nulldesc;
-      tended struct descrip d3 = nulldesc;
 #if NT
+      tended struct descrip d3 = nulldesc;
       tended struct descrip d4 = nulldesc;
 #endif                                  /* NT */
       tended struct descrip f;
       tended struct b_list *lws = NULL;
       tended struct b_list *lps = NULL;
-#if NT
       tended struct b_list *lcs = NULL;
-#endif                                  /* NT */
       struct hgstate state;
 
 #ifdef Graphics
@@ -2824,18 +2851,9 @@ function{0,1} select(files[nargs])
       if ((lws = alclist(0, MinListSlots)) == NULL) runerr(307);
       d2.dword = D_List;
       BlkLoc(d2) = (union block *)lws;
-#if defined(PseudoPty) && defined(MSWindows)
-      if ((lps = alclist(0, MinListSlots)) == NULL) runerr(307);
-      d3.dword = D_List;
-      BlkLoc(d3) = (union block *)lps;
-#endif                                  /* PseudoPty */
       for (k=0; k<nargs; k++) {
          if (is:file(files[k]) && (BlkD(files[k],File)->status & Fs_Window))
             c_put(&d2, files+k);
-#if defined(PseudoPty) && defined(MSWindows)
-         else if (is:file(files[k]) && (BlkD(files[k],File)->status & Fs_Pty))
-            c_put(&d3, files+k);
-#endif                                  /* PseudoPty */
          else if (is:list(files[k])) {
             for (ep = BlkD(files[k],List)->listhead;
                  BlkType(ep) == T_Lelem; ep = Blk(ep,Lelem)->listnext) {
@@ -2846,10 +2864,6 @@ function{0,1} select(files[nargs])
                   f = ep->Lelem.lslots[j];
                   if (is:file(f) && BlkD(f,File)->status & Fs_Window)
                      c_put(&d2, &f);
-#if defined(PseudoPty) && defined(MSWindows)
-                  else if (is:file(f) && BlkD(f,File)->status & Fs_Pty)
-                     c_put(&d3, &f);
-#endif                                  /* PseudoPty */
                   }
                }
             }
@@ -2859,28 +2873,36 @@ function{0,1} select(files[nargs])
              f = ep->Selem.setmem;
              if (is:file(f) && BlkD(f,File)->status & Fs_Window)
                c_put(&d2, &f);
-#if defined(PseudoPty) && defined(MSWindows)
-             else if (is:file(f) && BlkD(f,File)->status & Fs_Pty)
-               c_put(&d3, &f);
-#endif                                  /* PseudoPty */
              }
            }
          }
+      if (lws->size > 0)
+         polled = 1;
 #endif                                  /* Graphics */
 
 #if NT
       /*
-       * prepass: CRT-backed files for Win32 readiness polling
+       * prepass: CRT-backed files and ptys for Win32 readiness polling
        */
       if ((lcs = alclist(0, MinListSlots)) == NULL) runerr(307);
       d4.dword = D_List;
       BlkLoc(d4) = (union block *)lcs;
+#ifdef PseudoPty
+      if ((lps = alclist(0, MinListSlots)) == NULL) runerr(307);
+      d3.dword = D_List;
+      BlkLoc(d3) = (union block *)lps;
+#endif                                  /* PseudoPty */
       for (k = 0; k < nargs; k++) {
          if ((k + 1 == nargs) && is:integer(files[k]))
             continue;
          if (is:file(files[k]) &&
              win_crt_selectable(BlkD(files[k], File)->status))
             c_put(&d4, files+k);
+#ifdef PseudoPty
+         else if (is:file(files[k]) &&
+                  (BlkD(files[k], File)->status & Fs_Pty))
+            c_put(&d3, files+k);
+#endif                                  /* PseudoPty */
          else if (is:list(files[k])) {
             for (ep = BlkD(files[k], List)->listhead;
                  BlkType(ep) == T_Lelem; ep = Blk(ep, Lelem)->listnext) {
@@ -2891,6 +2913,10 @@ function{0,1} select(files[nargs])
                   f = ep->Lelem.lslots[j];
                   if (is:file(f) && win_crt_selectable(BlkD(f, File)->status))
                      c_put(&d4, &f);
+#ifdef PseudoPty
+                  else if (is:file(f) && (BlkD(f, File)->status & Fs_Pty))
+                     c_put(&d3, &f);
+#endif                                  /* PseudoPty */
                   }
                }
             }
@@ -2900,9 +2926,19 @@ function{0,1} select(files[nargs])
                f = ep->Selem.setmem;
                if (is:file(f) && win_crt_selectable(BlkD(f, File)->status))
                   c_put(&d4, &f);
+#ifdef PseudoPty
+               else if (is:file(f) && (BlkD(f, File)->status & Fs_Pty))
+                  c_put(&d3, &f);
+#endif                                  /* PseudoPty */
                }
             }
          }
+      if (lcs->size > 0)
+         polled = 1;
+#ifdef PseudoPty
+      if (lps->size > 0)
+         polled = 1;
+#endif                                  /* PseudoPty */
 #endif                                  /* NT */
 
       /*
@@ -2992,76 +3028,29 @@ function{0,1} select(files[nargs])
             timeout = 0;
          }
 
-      /* Set the tv struct */
-      if (timeout < 0) {
-#ifdef Graphics
-         /*
-          * if there are any windows, then even if we said to go forever
-          * timeout periodically to check for window events.
-          */
-         if (lws->size > 0) {
-            tv.tv_sec = 0;
-            tv.tv_usec = 50000;
-            }
-         else
-#endif                                  /* Graphics */
-#if defined(PseudoPty) && defined(MSWindows)
-         /*
-          * if there are any ptys, then even if we said to go forever
-          * timeout periodically to check for pty readiness.
-          */
-         if (lps->size > 0) {
-            tv.tv_sec = 0;
-            tv.tv_usec = 50000;
-            }
-         else
-#endif                                  /* PseudoPty && MSWindows */
-#if NT
-         /*
-          * CRT files (&input, etc.): poll periodically; Winsock cannot
-          * wait on them.
-          */
-         if (lcs->size > 0) {
-            tv.tv_sec = 0;
-            tv.tv_usec = 50000;
-            }
-         else
-#endif                                  /* NT */
-            ptv = 0;
+      /*
+       * Set the tv struct: wait for what is left of the timeout, or
+       * forever.  Files that are polled are looked at after 1 ms, and
+       * then after twice as long each time, up to 50 ms.
+       */
+      ptv = ((timeout < 0) && !polled) ? NULL : &tv;
+      left = (timeout < 0) ? look : timeout - waited;
+      if (left < 0)
+         left = 0;
+      if (polled) {
+         if (left > look)
+            left = look;
+         look = (look < 25) ? 2 * look : 50;
          }
-      else {
-         /* wait only for what is left of the timeout */
-         long long left = timeout - waited;
-         if (left < 0) left = 0;
-         tv.tv_sec = left/1000;
-         tv.tv_usec = (left%1000)*1000;
-         }
+      tv.tv_sec = left / 1000;
+      tv.tv_usec = (left % 1000) * 1000;
 
       errno = 0;
       IntVal(amperErrno) = 0;
 
-#ifdef Graphics
-      if ((lws->size > 0) && ((lp = findactivewindow(lws)) != NULL)) {
-         d.dword = D_List;
-         BlkLoc(d) = (union block *) lp;
+      lp = polled ? findactive(lws, lps, lcs) : NULL;
+      if (lp != NULL)
          tv.tv_sec = tv.tv_usec = 0;
-         }
-#if defined(PseudoPty) && defined(MSWindows)
-      else if ((lps->size > 0) && ((lp = findactivepty(lps)) != NULL)) {
-         d.dword = D_List;
-         BlkLoc(d) = (union block *) lp;
-         tv.tv_sec = tv.tv_usec = 0;
-         }
-#endif                                  /* PseudoPty && MSWindows */
-#endif                                  /* Graphics */
-#if NT
-      if ((lp == NULL) && (lcs->size > 0) &&
-          ((lp = findactivecrt(lcs)) != NULL)) {
-         d.dword = D_List;
-         BlkLoc(d) = (union block *) lp;
-         tv.tv_sec = tv.tv_usec = 0;
-         }
-#endif                                  /* NT */
 
       if (n) {
         DEC_NARTHREADS;
@@ -3088,45 +3077,16 @@ function{0,1} select(files[nargs])
         } else {
           INC_NARTHREADS_CONTROLLED;
         }
-
 #ifdef Graphics
-         pollevent();
-
-         /*
-          * if our select() could have taken any time, try windows again
-          */
-         if ((lp == NULL) && ((lp = findactivewindow(lws)) != NULL)) {
-            d.dword = D_List;
-            BlkLoc(d) = (union block *) lp;
-            }
-#if defined(PseudoPty) && defined(MSWindows)
-         /*
-          * if our select() could have taken any time, try ptys again
-          */
-         if ((lp == NULL) && ((lp = findactivepty(lps)) != NULL)) {
-            d.dword = D_List;
-            BlkLoc(d) = (union block *) lp;
-            }
-#endif                                  /* PseudoPty */
+        pollevent();
 #endif                                  /* Graphics */
-#if NT
-         if ((lp == NULL) && (lcs->size > 0) &&
-             ((lp = findactivecrt(lcs)) != NULL)) {
-            d.dword = D_List;
-            BlkLoc(d) = (union block *) lp;
-            }
-#endif                                  /* NT */
-         }
-      else if (ptv && (ptv->tv_sec || ptv->tv_usec)) {
+        }
+      else if (ptv && (ptv->tv_sec || ptv->tv_usec))
          idelay(ptv->tv_sec * 1000 + ptv->tv_usec / 1000);
-#if NT
-         if ((lp == NULL) && (lcs->size > 0) &&
-             ((lp = findactivecrt(lcs)) != NULL)) {
-            d.dword = D_List;
-            BlkLoc(d) = (union block *) lp;
-            }
-#endif                                  /* NT */
-         }
+
+      /* look at the polled files again, since the wait took time */
+      if (polled && (lp == NULL))
+         lp = findactive(lws, lps, lcs);
 
       if (lp == NULL) {
          if ((lp = alclist(0, MinListSlots)) == NULL) runerr(307);

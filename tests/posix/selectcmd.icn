@@ -1,0 +1,25 @@
+#
+# selectcmd.icn: select() waits for what a command writes, on a pipe and on
+# a pty, with and without a timeout, and returns as soon as it is there.
+#
+procedure main()
+   local cmd, mode
+   cmd := if &features == "MS Windows NT" then "cmd.exe /c echo hello"
+          else "echo hello"
+   every mode := "pr" | "prw" do {
+      try(cmd, mode, "no timeout")
+      try(cmd, mode, "a timeout", 20000)
+      }
+   write("nothing to wait for: ", *select([], 50))
+end
+
+procedure try(cmd, mode, what, timeout)
+   local p, L, t
+   p := open(cmd, mode) | stop("can't open ", image(cmd), " with ", mode)
+   t := gettimeofday().sec
+   L := if \timeout then select([p], timeout) else select(p)
+   write(mode, ", ", what, ": ", *L, " ready",
+         if gettimeofday().sec - t > 15 then ", late" else "")
+   write(image(trim(read(p), '\r\n')) | "nothing to read")
+   close(p)
+end

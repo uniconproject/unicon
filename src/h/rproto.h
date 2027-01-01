@@ -413,9 +413,9 @@ int ptlongread(char *buffer, const int nelem, struct ptstruct *ptStruct);
 int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize);
 int pt_write(struct ptstruct *ptStruct, char *buffer, word n);
 int ptflush(struct ptstruct *ptStruct);
-#ifdef MSWindows
+#if NT
 struct b_list *findactivepty(struct b_list *lps);
-#endif                                  /* MSWindows */
+#endif                                  /* NT */
 
 /*
  * System pty prototypes missing from standard includes due to XOPEN_SOURCE
@@ -1424,6 +1424,8 @@ void free_margv                 (char **v);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
 int set_if_selectable           (struct descrip *f, fd_set *fdsp, int *n);
 void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);
+struct b_list *findactive       (struct b_list *lws, struct b_list *lps,
+                                 struct b_list *lcs);
 #if NT
 int win_crt_selectable          (unsigned int status);
 int win_crt_pending             (struct b_file *fp);

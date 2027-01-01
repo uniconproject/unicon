@@ -9,7 +9,7 @@ SKIP=
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 ifneq ($(UCFEAT),)
 ifeq ($(findstring pseudo terminals,$(UCFEAT)),)
-SKIP += pty_uni ptyend ttyraw
+SKIP += pty_uni ptyend ttyraw selectcmd
 else
 ifeq ($(findstring multiple programs,$(UCFEAT)),)
 SKIP += pty_uni

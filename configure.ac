@@ -734,6 +734,36 @@ case $unicon_host in
         ;;
 esac
 
+dnl
+dnl With a dlltool that makes delay-import libraries, iconx loads
+dnl opengl32.dll at the first call of an OpenGL function: loading it takes
+dnl most of the time a program needs to start.  The makefile of the runtime
+dnl library keeps to -lopengl32 when DLLTOOL is empty.
+dnl
+if test "x$NT" = "xNT" && test "x$ARCHBITS" = "x64"; then
+  AC_CHECK_TOOL([DLLTOOL], [dlltool])
+  AC_CHECK_TOOL([NM], [nm], [nm])
+  AC_CACHE_CHECK([for delay-loaded DLLs], [ac_cv_delayload], [
+    ac_cv_delayload=no
+    printf 'EXPORTS\nglFinish\n' > conftest.def
+    if test -n "$DLLTOOL" &&
+       $DLLTOOL -d conftest.def -D opengl32.dll -y libconftest.a 2>/dev/null; then
+      ac_save_LIBS=$LIBS
+      LIBS="libconftest.a $LIBS"
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include <windows.h>
+#include <GL/gl.h>
+]], [[glFinish();]])], [ac_cv_delayload=yes])
+      LIBS=$ac_save_LIBS
+    fi
+    rm -f conftest.def libconftest.a])
+  if test "x$ac_cv_delayload" != "xyes"; then
+    DLLTOOL=
+  fi
+else
+  DLLTOOL=
+fi
+
 if test x"$asan" = x"yes" ; then
   CFDYN="$CFDYN -fsanitize=address"
   LDDYN="$LDDYN -fsanitize=address"
@@ -912,6 +942,7 @@ AC_SUBST(UNICONC)
 AC_SUBST(EXE)
 AC_SUBST(WSTKLDFLAG)
 AC_SUBST(WGLIBS)
+AC_SUBST(DLLTOOL)
 AC_SUBST(WSUBSYS)
 AC_SUBST(NT)
 AC_SUBST(DNT)

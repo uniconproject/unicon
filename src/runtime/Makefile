@@ -73,6 +73,24 @@ OBJS=	$(XOBJS) $(EXEICONTARGET)
 PGO_CFLAGS=
 PGO_LDFLAGS=
 
+# On Windows the OpenGL functions that the objects use come from a
+# delay-import library, when configure finds that the tools can make one:
+# opengl32.dll is loaded at the first call, as in a program's first 3D
+# window.  Loading it takes longer than the rest of a program's start-up.
+ifneq ($(DLLTOOL),)
+DELAYGL = libopengl32d.a
+IXWGLIBS = $(DELAYGL) $(filter-out -lopengl32,$(WGLIBS))
+
+$(DELAYGL): $(OBJS) ../../rt/lib/libucommon.a
+	(echo EXPORTS; $(NM) -u $(OBJS) ../../rt/lib/libucommon.a | \
+	   sed -n 's/^ *U \(__imp_\)\{0,1\}\(w\{0,1\}gl[A-Z][A-Za-z0-9]*\).*/\2/p' | \
+	   sort -u) > opengl32.def
+	$(DLLTOOL) -d opengl32.def -D opengl32.dll -y $@
+else
+DELAYGL =
+IXWGLIBS = $(WGLIBS)
+endif
+
 interp_all: update_rev 
 	$(MAKE) $(UNICONX)
 
@@ -93,8 +111,8 @@ $(UNICONX) $(ICONXEXE): ../../rt/lib/libucommon.a ../../rt/lib/libuconsole.a ../
 	$(MAKE) NTCONSOLE="-DNTConsole -DMSWindows" $(UNICONX)-relink
 
 .PHONY: $(UNICONX)-relink
-$(UNICONX)-relink: $(OBJS)
-	$(CC) $(LDFLAGS) $(PGO_LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -luconsole
+$(UNICONX)-relink: $(OBJS) $(DELAYGL)
+	$(CC) $(LDFLAGS) $(PGO_LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(IXWGLIBS) -luconsole
 	$(CP) $(UNICONX)$(EXE) ../../bin
 	$(STRIP) ../../bin/$(UNICONX)$(EXE);
 
@@ -103,20 +121,20 @@ $(UNICONWX) $(WICONEXE): $(UNICONX) ../../rt/lib/libucommon.a ../../rt/lib/libwu
 	$(MAKE) NTCONSOLE="-DMSWindows" $(UNICONWX)-relink
 
 .PHONY: $(UNICONWX)-relink
-$(UNICONWX)-relink: $(OBJS)
-	$(CC) $(LDFLAGS) -Wl,--subsystem,windows $(WSTKLDFLAG) $(RLINK) -o $(UNICONWX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -lwuconsole
+$(UNICONWX)-relink: $(OBJS) $(DELAYGL)
+	$(CC) $(LDFLAGS) -Wl,--subsystem,windows $(WSTKLDFLAG) $(RLINK) -o $(UNICONWX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(IXWGLIBS) -lwuconsole
 	$(CP) $(UNICONWX)$(EXE) ../../bin
 	$(STRIP) ../../bin/$(UNICONWX)$(EXE);
 
 else
 # NTCONDEP is set to NTCON on windows only to add a dependency that sets NTCONSOLE
 $(UNICONX) $(ICONXEXE): $(OBJS) ../../rt/lib/libucommon.a ../../rt/lib/libuconsole.a ../../rt/lib/libgdbm.a ../../rt/lib/libtp.a
-	$(CC) $(LDFLAGS) $(PGO_LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -luconsole
+	$(CC) $(LDFLAGS) $(PGO_LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(IXWGLIBS) -luconsole
 	$(CP) $(UNICONX)$(EXE) ../../bin
 	$(STRIP) ../../bin/$(UNICONX)$(EXE);
 
 $(UNICONWX) $(WICONEXE): $(OBJS) ../../rt/lib/libucommon.a ../../rt/lib/libwuconsole.a ../../rt/lib/libgdbm.a ../../rt/lib/libtp.a
-	$(CC) $(LDFLAGS) -Wl,--subsystem,windows $(WSTKLDFLAG) $(RLINK) -o $(UNICONWX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -lwuconsole
+	$(CC) $(LDFLAGS) -Wl,--subsystem,windows $(WSTKLDFLAG) $(RLINK) -o $(UNICONWX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(IXWGLIBS) -lwuconsole
 	$(CP) $(UNICONWX)$(EXE) ../../bin
 	$(STRIP) ../../bin/$(UNICONWX)$(EXE);
 endif
@@ -188,4 +206,4 @@ pgo-clean:
 	$(RM) $(XOBJS) $(UNICONX)$(EXE)
 
 Pure Clean clean:
-	$(RM) *.$(O) compiler-rtl-stamp rtt_pch.h rtt_pch.h.gch rtt_pch.log
+	$(RM) *.$(O) $(DELAYGL) opengl32.def compiler-rtl-stamp rtt_pch.h rtt_pch.h.gch rtt_pch.log

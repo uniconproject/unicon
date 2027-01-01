@@ -781,9 +781,6 @@ if test x"$pgo" = x"yes" ; then
   if test x"$cross_compiling" = x"yes" ; then
     AC_MSG_ERROR([--enable-pgo runs the test suite with the iconx it builds, so it cannot be used when cross-compiling])
   fi
-  if test x"$unicon_os" = x"windows" ; then
-    AC_MSG_ERROR([--enable-pgo is not supported on Windows yet])
-  fi
   AC_MSG_CHECKING([[whether $CC is gcc and not clang]])
   AC_COMPILE_IFELSE(
 	[AC_LANG_PROGRAM([[

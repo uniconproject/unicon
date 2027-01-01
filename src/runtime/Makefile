@@ -94,7 +94,7 @@ $(UNICONX) $(ICONXEXE): ../../rt/lib/libucommon.a ../../rt/lib/libuconsole.a ../
 
 .PHONY: $(UNICONX)-relink
 $(UNICONX)-relink: $(OBJS)
-	$(CC) $(LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -luconsole
+	$(CC) $(LDFLAGS) $(PGO_LDFLAGS) $(WSUBSYS) $(WSTKLDFLAG) $(RLINK) -o $(UNICONX)  $(OBJS) $(XLIBS) $(RLIBS) $(XL) $(LIBSTDCPP) $(WGLIBS) -luconsole
 	$(CP) $(UNICONX)$(EXE) ../../bin
 	$(STRIP) ../../bin/$(UNICONX)$(EXE);
 
@@ -181,10 +181,11 @@ compiler-rtl-stamp: $(RTL_BATCH_DEPS)
 # also remove compiler-rtl-stamp (or run clean) so urtt runs again.
 $(RTL_COBJS): compiler-rtl-stamp ;
 
-# Remove the iconx objects so that the pgo target of the top-level Makefile
-# can rebuild them with other flags.
+# Remove iconx and its objects so that the pgo target of the top-level
+# Makefile can rebuild them with other flags.  On Windows iconx does not
+# depend on the objects, and would be up to date without them.
 pgo-clean:
-	$(RM) $(XOBJS)
+	$(RM) $(XOBJS) $(UNICONX)$(EXE)
 
 Pure Clean clean:
 	$(RM) *.$(O) compiler-rtl-stamp rtt_pch.h rtt_pch.h.gch rtt_pch.log

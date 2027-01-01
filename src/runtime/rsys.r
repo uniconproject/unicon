@@ -754,6 +754,34 @@ int iselect(int fd, int t)
 
    }
 
+#if NT
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif                                  /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */
+
+/*
+ * nt_sleep(n) - wait for n milliseconds.  Sleep() wakes up at a tick of
+ * the system's clock, which is up to 16 ms late.  A high-resolution timer
+ * (Windows 10 version 1803 and later) is at most about half a millisecond
+ * late.
+ */
+static void nt_sleep(int n)
+   {
+   HANDLE t;
+   LARGE_INTEGER due;
+
+   t = CreateWaitableTimerExW(NULL, NULL,
+                              CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                              TIMER_ALL_ACCESS);
+   due.QuadPart = -(long long)n * 10000;  /* from now, in 100 ns */
+   if (t == NULL || !SetWaitableTimer(t, &due, 0, NULL, NULL, FALSE) ||
+       WaitForSingleObject(t, INFINITE) != WAIT_OBJECT_0)
+      Sleep(n);
+   if (t != NULL)
+      CloseHandle(t);
+   }
+#endif                                  /* NT */
+
 /*
  * idelay(n) - delay for n milliseconds
  */
@@ -800,7 +828,7 @@ int idelay(int n)
 #if MSDOS
 #if NT
    DEC_NARTHREADS;
-   Sleep(n);
+   nt_sleep(n);
    INC_NARTHREADS_CONTROLLED;
    return Succeeded;
 #else                                   /* NT */

@@ -1,0 +1,38 @@
+#
+# loadthr.icn - loaded programs that run at the same time, each in a thread
+#   of its own.  Every one must go on with its own fields, globals, constants
+#   and keywords.
+#
+record other(x, zed, y)
+global name
+
+procedure main()
+   local p
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+
+   &error := 0
+   name := "main"
+
+   p := []
+   every 1 to 4 do put(p, thread worker())
+   every wait(!p)
+   write("spawned: ", image(name))
+end
+
+procedure worker()
+   local i, c, r
+
+   every i := 1 to 20 do {
+      c := load("loadthr_tp", ["check", i]) | stop("cannot load")
+      wait(spawn(c))
+      r := other(1, 2, 3)
+      if r.x + r.zed * 10 + r.y * 100 ~= 321 then
+         stop("wrong field of other")
+      if &error ~= 0 then
+         stop("wrong &error: ", &error)
+      }
+end

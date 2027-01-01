@@ -476,39 +476,43 @@ int co_chng(struct b_coexpr *ncp,
 
 #if !COMPILER
    /*
-    * Enter the program state of the co-expression being activated
+    * Enter the program of the co-expression being activated, and the
+    * thread state that the program has, if this posix thread goes on as
+    * that co-expression.  One with a posix thread of its own is in its
+    * program already.
     */
+#ifdef Concurrent
+#ifdef NativeCoswitch
+   if (ccp->program != ncp->program && !IS_TS_ATTACHED(ncp->status)) {
+      curtstate = ncp->tstate;
+      TSTATE_SET(curtstate);
+      if (!is_concurrent)
+         global_curtstate = curtstate;
+      ENTERPSTATE(ncp->program);
+      }
+#endif                                  /* NativeCoswitch */
+#else                                   /* Concurrent */
    ENTERPSTATE(ncp->program);
+#endif                                  /* Concurrent */
 #endif                                  /* !COMPILER */
 
-#if defined(PthreadCoswitch) && (!COMPILER || ConcurrentCOMPILER)
+#if defined(PthreadCoswitch) && !defined(NativeCoswitch) && \
+    (!COMPILER || ConcurrentCOMPILER)
    /*
-    * Enter the threadstate of the co-expression being activated.
-    * With native coswitch, the same posix thread is used for both
-    * old and new co-expressions, we only need to switch state if
-    * we are switching programs.
-    * With Non native coswitch, we fallback to Pthread coswitch.
-    * Each co-expression has its own posix thread. So always switch
-    * to the new thread state when changing co-expressions.
+    * Each co-expression has its own posix thread, and with it its own
+    * thread state.
     */
-#ifdef NativeCoswitch
-#if !COMPILER
-   if (ccp->program != ncp->program) {
-      curtstate = ncp->tstate;
-      global_curtstate = ncp->tstate;
-      }
-#endif                                  /* !COMPILER */
-#else                                   /* NativeCoswitch */
+#ifdef MultiProgram
+   (curtstate->Threadblk ? curtstate->Threadblk->tstate :
+                           &roottstate)->Running = ncp->program;
+#endif                                  /* MultiProgram */
    curtstate = ncp->tstate;
 #ifdef Concurrent
    /* once threads run, each one finds its state in thread-local storage */
    if (!is_concurrent)
 #endif                                  /* Concurrent */
       global_curtstate = ncp->tstate;
-#endif                                  /* NativeCoswitch */
 #endif                                  /* PthreadCoswitch && ... */
-
-
 
 #ifdef Concurrent
 #ifdef NativeCoswitch
@@ -966,6 +970,9 @@ void *nctramp(void *arg)
 
     struct threadstate *curtstate;
     curtstate = (ce->tstate ? ce->tstate : alloc_tstate());
+#ifdef MultiProgram
+    curtstate->pstate = ce->program;
+#endif                                  /* MultiProgram */
     TSTATE_SET(curtstate);
 
   /*

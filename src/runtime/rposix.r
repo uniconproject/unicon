@@ -8096,18 +8096,41 @@ static void call_trap(struct descrip proc, int sig)
    (void) calliconproc_into(proc, &val, 1, &result);
 }
 
+#ifdef MultiProgram
+/*
+ * The program that a signal to this posix thread is for: the one it runs
+ * or, where co-expressions have posix threads of their own, the one that
+ * the co-expression it waits for runs.
+ */
+static struct progstate *signalled_program(void)
+{
+#if defined(Concurrent) && !defined(NativeCoswitch)
+   struct threadstate *ts = TSTATE_GET();
+
+   if (ts != NULL) {
+      ts = ts->Threadblk ? ts->Threadblk->tstate : &roottstate;
+      if (ts != NULL && ts->Running != NULL)
+         return ts->Running;
+      }
+#endif                                  /* Concurrent && !NativeCoswitch */
+   return curpstate;
+}
+#endif                                  /* MultiProgram */
+
 void signal_dispatcher(int sig)
 {
    struct descrip proc;
    int saved_errno = errno;
 #ifdef MultiProgram
-   struct progstate *ps = curpstate;
+   struct progstate *ps = signalled_program();
 #endif                                  /* MultiProgram */
 
-   proc = handlers[sig];
 #ifdef MultiProgram
-   ATOMIC_STORE(curpstate->signal, 0);
-   ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
+   proc = ps->Handlers[sig];
+   ATOMIC_STORE(ps->signal, 0);
+   ATOMIC_AND(ps->attention, ~ATTN_SIGNAL);
+#else                                   /* MultiProgram */
+   proc = handlers[sig];
 #endif                                  /* MultiProgram */
 
    /*
@@ -8117,14 +8140,14 @@ void signal_dispatcher(int sig)
     */
    if (is:null(proc)) {
 #ifdef MultiProgram
-      if ((!is:null(curpstate->eventmask)) &&
-          Testb((word)ToAscii(E_Signal), curpstate->eventmask)) {
+      if ((!is:null(ps->eventmask)) &&
+          Testb((word)ToAscii(E_Signal), ps->eventmask)) {
          /* if we are in the TP and it has no signal handling
           * report the signal back to its parent.  The signal number is
           * stored first; the bit publishes it to the interpreter loop.
           */
-         ATOMIC_STORE(curpstate->signal, sig);
-         ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
+         ATOMIC_STORE(ps->signal, sig);
+         ATOMIC_OR(ps->attention, ATTN_SIGNAL);
          errno = saved_errno;
          return;
          }

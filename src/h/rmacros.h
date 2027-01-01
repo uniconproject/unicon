@@ -1375,13 +1375,35 @@ static inline word uq_char_key(const unsigned char *p, int w)
  */
 #ifdef HAVE_TLS
 #define TSTATE_GET()  tls_curtstate
+#ifdef MultiProgram
+#define TSTATE_SET(ts) do { struct threadstate *ts__ = (ts); \
+      pthread_setspecific(tstate_key, (void *) ts__); \
+      tls_curpstate = ts__ != NULL ? ts__->pstate : &rootpstate; \
+      tls_curtstate = ts__; } while (0)
+#else                                   /* MultiProgram */
 #define TSTATE_SET(ts) do { struct threadstate *ts__ = (ts); \
       pthread_setspecific(tstate_key, (void *) ts__); \
       tls_curtstate = ts__; } while (0)
+#endif                                  /* MultiProgram */
 #else                                   /* HAVE_TLS */
 #define TSTATE_GET()  ((struct threadstate *) pthread_getspecific(tstate_key))
 #define TSTATE_SET(ts) pthread_setspecific(tstate_key, (void *) (ts))
 #endif                                  /* HAVE_TLS */
+
+/*
+ * curpstate is the program that the calling thread runs, which load() and
+ * the activation of a loaded program change for that thread alone.  A
+ * thread that the run-time system did not start is in the root program.
+ */
+#ifdef MultiProgram
+#ifdef HAVE_TLS
+#define curpstate  tls_curpstate
+#else                                   /* HAVE_TLS */
+#define CURPSTATE_LOOKUP  (*(global_curtstate ? &global_curtstate->pstate \
+                                              : curpstate_at()))
+#define curpstate  CURPSTATE_LOOKUP
+#endif                                  /* HAVE_TLS */
+#endif                                  /* MultiProgram */
 
 #define SYNC_GLOBAL_CURTSTATE()  do if (!is_concurrent) global_curtstate = \
       TSTATE_GET(); while (0)
@@ -1960,6 +1982,21 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #if COMPILER || !defined(MultiProgram)
    #define EVStrAlc(n)
 #endif
+
+#ifdef MultiProgram
+/*
+ * findicode() goes through the programs while load() adds another at the
+ * head.  The release store makes all of that program visible with it.
+ */
+#if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
+#define PROGRAM_NEXT(ps) __atomic_load_n(&(ps)->next, __ATOMIC_ACQUIRE)
+#define PROGRAM_PUBLISH(ps) \
+      __atomic_store_n(&rootpstate.next, (ps), __ATOMIC_RELEASE)
+#else                                   /* Concurrent && HAVE_ATOMIC_... */
+#define PROGRAM_NEXT(ps)  ((ps)->next)
+#define PROGRAM_PUBLISH(ps)  (rootpstate.next = (ps))
+#endif                                  /* Concurrent && HAVE_ATOMIC_... */
+#endif                                  /* MultiProgram */
 
 /*
  * Constants controlling expression evaluation.
@@ -2680,12 +2717,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
 #ifdef Concurrent
 #if ConcurrentCOMPILER
-      #define public_stringregion  (Public_stringregion)
-      #define public_blockregion  (Public_blockregion)
       #define coexpr_fnc (curtstate->Coexpr_fnc)
-#else
-      #define public_stringregion (curpstate->Public_stringregion)
-      #define public_blockregion (curpstate->Public_blockregion)
 #endif                                  /* ConcurrentCOMPILER */
       #define strtotal          (curtstate->stringtotal)
       #define blktotal          (curtstate->blocktotal)

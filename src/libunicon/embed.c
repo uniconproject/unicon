@@ -359,13 +359,13 @@ static struct threadstate *embed_attach(struct embed_thread *et)
       return NULL;
       }
 
+#ifdef MultiProgram
+   ts->pstate = curpstate;              /* the root program */
+#endif                                  /* MultiProgram */
    TSTATE_SET(ts);
    init_threadstate(ts);
    ts->c = ce;
    ts->Threadblk = ce;                  /* its co-expressions can activate it */
-#ifdef MultiProgram
-   ts->pstate = curpstate;
-#endif                                  /* MultiProgram */
 
    ce->title = T_Coexpr;
    SERIAL_LOCK(MTX_COEXP_SER);

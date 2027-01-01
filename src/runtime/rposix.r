@@ -8688,6 +8688,10 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
            tally = read(fd, buf, n);
            err = errno;
            } while (tally < 0 && err == EINTR);
+#if NT
+        if (tally > 0 && !(fstatus & Fs_Untrans))
+           tally = nt_fd_drop_cr(buf, tally, fd);
+#endif                                  /* NT */
         INC_NARTHREADS_CONTROLLED;
         errno = err;
         }

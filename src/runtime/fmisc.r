@@ -4319,6 +4319,10 @@ function{*} Attrib(argv[argc])
                         set_syserrortext(errno);
                         fail;
                         }
+                     if (!(BlkD(argv[0], File)->status &
+                           (Fs_Write | Fs_Pipe)))
+                        nt_read_binary(fp);
+                     BlkD(argv[0], File)->status &= ~Fs_Reading;
 #endif                                  /* NT */
                      if (bin)
                         BlkD(argv[0], File)->status |= Fs_Untrans;

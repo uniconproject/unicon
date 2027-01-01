@@ -283,6 +283,9 @@ operator{*} ! bang(underef x -> dx)
                fseek(fd, 0L, SEEK_CUR);
                UNSET_FLAG_ATOMIC(BlkLoc(dx)->File.status, Fs_Writing);
                }
+#if NT
+            nt_file_mode(BlkD(dx,File), 1);
+#endif                                  /* NT */
             SET_FLAG_ATOMIC(BlkLoc(dx)->File.status, Fs_Reading);
             status = LOAD_FLAGS(BlkLoc(dx)->File.status);
 

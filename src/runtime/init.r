@@ -2540,6 +2540,9 @@ void datainit()
 #endif                                  /* MSWindows */
    if (k_input.fd.fp == NULL)
       k_input.fd.fp = stdin;
+#if NT
+   nt_read_binary(k_input.fd.fp);
+#endif                                  /* NT */
    MakeStr("&input", 6, &k_input.fname);
 #ifdef ConsoleWindow
    if (!(ConsoleFlags & StdInRedirect))

@@ -2862,6 +2862,11 @@ Deliberate Syntax Error
       MakeStr(fnamestr, strlen(fnamestr), &filename);
 
       Protect(fl = alcfile(f, status, &filename), runerr(0));
+#if NT
+      if ((status & (Fs_Read|Fs_Write|Fs_Pipe|Fs_Unbuf)) == Fs_Read &&
+          file_is_stdio(fl))
+         nt_read_binary(f);
+#endif                                  /* NT */
 
 #ifdef Graphics
       /*
@@ -3097,6 +3102,9 @@ function{0,1} read(f)
             }
          UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
+#if NT
+      nt_file_mode(BlkD(f,File), 1);
+#endif                                  /* NT */
       SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
@@ -3666,6 +3674,9 @@ function{0,1} reads(f,i)
          fseek(fp, 0L, SEEK_CUR);
          UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
+#if NT
+      nt_file_mode(BlkD(f,File), 1);
+#endif                                  /* NT */
       SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
@@ -3763,7 +3774,8 @@ function{0,1} reads(f,i)
                runerr(0);
             for (;;) {
                DEC_NARTHREADS;
-               got = longread(rbuf + rlen, sizeof(char), rcap - rlen, fp);
+               got = longread(rbuf + rlen, sizeof(char), rcap - rlen, fp,
+                              !(status & Fs_Untrans));
                INC_NARTHREADS_CONTROLLED;
                if (got == 0)
                   break;
@@ -3933,7 +3945,7 @@ function{0,1} reads(f,i)
       else {
 #endif                                  /* Graphics */
       DEC_NARTHREADS;
-      tally = longread(StrLoc(s),sizeof(char),i,fp);
+      tally = longread(StrLoc(s),sizeof(char),i,fp, !(status & Fs_Untrans));
       INC_NARTHREADS_CONTROLLED;
 #ifdef Graphics
       }
@@ -4288,6 +4300,9 @@ function{0,1} seek(f,o)
 #endif                                  /* CSET2 */
 
          }
+#if NT
+      nt_file_mode(BlkD(f,File), 0);
+#endif                                  /* NT */
       BlkLoc(f)->File.status &= ~(Fs_Reading | Fs_Writing);
       return f;
       }
@@ -4603,7 +4618,9 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             garbage[0] = "cmd";
             garbage[1] = "/C";
             }
+         nt_child_stdin(1);
          h = (C_integer)_spawnvp(_P_NOWAITO, garbage[0], (const char* const*) garbage);
+         nt_child_stdin(0);
          free(garbage);
          if (h == -1) {
             set_syserrortext(errno);
@@ -4635,7 +4652,9 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
 #if defined(MSWindows) || defined(SDLWindows)
          i = (C_integer)mswinsystem(g2);
 #else                                   /* MSWindows || SDLWindows */
+         nt_child_stdin(1);
          i = (C_integer)system(g2);
+         nt_child_stdin(0);
 #endif                                  /* MSWindows */
          free(garbage);
          free(g2);
@@ -5317,6 +5336,9 @@ function {1} name(x[nargs])
                   fblk = BlkD(x[n], File);
                   MUTEX_LOCKID_CONTROLLED(fblk->mutexid);
 #endif                                  /* Concurrent */
+#if NT
+                  nt_file_mode(BlkD(x[n],File), 0);
+#endif                                  /* NT */
 
 #ifdef ConsoleWindow
                   if ((f.fp == stdout && !(ConsoleFlags & StdOutRedirect)) ||

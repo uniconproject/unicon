@@ -361,7 +361,14 @@ int             Klcase          (dptr cargp);
 int             Kletters        (dptr cargp);
 int             Kucase          (dptr cargp);
 int             lexcmp          (dptr dp1,dptr dp2);
-word            longread        (char *s,int width, word len,FILE *fname);
+word            longread        (char *s,int width, word len,FILE *fname,
+                                 int trans);
+#if NT
+void            nt_read_binary  (FILE *fd);
+word            nt_fd_drop_cr   (char *s, word n, int fd);
+void            nt_file_mode    (struct b_file *f, int reading);
+void            nt_child_stdin  (int start);
+#endif                                  /* NT */
 #if HAVE_LIBZ
 word            gzlongread      (char *s,int width, word len,FILE *fd);
 #endif                                  /* HAVE_LIBZ */

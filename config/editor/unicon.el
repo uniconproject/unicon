@@ -838,12 +838,12 @@ Returns nil if line starts inside a string, t if in a comment."
 		  "&control" "&cset" "&current" "&date" "&dateline" "&digits" "&dump"
 		  "&e" "&errno" "&error" "&errornumber" "&errortext" "&errorvalue" "&errout"
 		  "&eventcode" "&eventsource" "&eventvalue" "&fail" "&features" 
-		  "&file" "&host" "&input" "&interval" "&lcase" "&ldrag" "&letters" 
+		  "&file" "&hold" "&host" "&input" "&interval" "&lcase" "&ldrag" "&letters" 
 		  "&level" "&line" "&lpress" "&lrelease" "&main" "&mdrag" "&meta" 
-		  "&mpress" "&mrelease" "&now" "&null" "&output" "&phi" "&pi" "&pos" 
+		  "&mpress" "&mrelease" "&now" "&null" "&output" "&phi" "&pi" "&pinch" "&pos" 
 		  "&progname" "&random" "&rdrag" "&regions" "&resize" "&row" 
-		  "&rpress" "&rrelease" "&shift" "&source" "&storage" "&subject" 
-		  "&time" "&trace" "&ucase" "&version" "&window" "&x" "&y" "&pick") t)
+		  "&rpress" "&rrelease" "&shift" "&source" "&storage" "&subject" "&swipe" "&tap" 
+		  "&time" "&touch" "&trace" "&ucase" "&version" "&window" "&x" "&y" "&pick") t)
        'font-lock-constant-face)
       ;; Fontify all type specifiers.
       (cons

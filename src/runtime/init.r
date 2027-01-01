@@ -2673,6 +2673,8 @@ void init_progstate(struct progstate *pstate){
    pstate->AmperRow = zerodesc;
    pstate->AmperCol = zerodesc;
    pstate->AmperInterval = zerodesc;
+   memset(&pstate->AmperTinfo, 0, sizeof(pstate->AmperTinfo));
+   pstate->AmperTouch = nulldesc;
    pstate->LastEventWin = nulldesc;
    pstate->Kywd_xwin[XKey_Window] = nulldesc;
 #endif                                  /* Graphics */

@@ -17,8 +17,8 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d subsize backspace \
-	clipboard
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d screenattr subsize \
+	backspace clipboard
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -45,8 +45,21 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
-# Event(w, t) timing out
-EVTESTS = evtimeout
+# Event(w, t) timing out, &touch with events put on the queue, and the
+# names of keys
+EVTESTS = evtimeout touchq keypressed
+
+# finger events put on SDL's queue through the foreign function interface
+ifneq ($(findstring ;foreign function interface;,$(UCFEAT)),)
+SDLTESTS = touchsdl touchpad
+# SDL reports the gestures of a touchpad from version 3.4 on
+ifeq ($(shell pkg-config --exists 'sdl3 < 3.4' 2>/dev/null && echo old),old)
+SKIP += touchpad
+endif
+endif
+# On MS Windows SDL is a part of the program, and the functions that they
+# load are those of another copy, in the DLL
+WINSKIP=touchsdl touchpad
 
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
@@ -56,7 +69,7 @@ TIMEOUT := $(shell command -v gtimeout >/dev/null 2>&1 && echo gtimeout 120)
 endif
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(SDLTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # On macOS the offscreen driver cannot make a window that is not hidden:
 # SDL wants OpenGL for it there, and that driver's OpenGL is EGL, which
@@ -74,9 +87,9 @@ ifneq ($(XVFB),)
 # closewin asks every window on the screen to close, so not on a desktop,
 # where clippeer could meet a clipboard manager
 GFXTESTS += closewin clippeer
-# keyfocus types and moves the focus with xdotool, where there is one
+# these type and move the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)
-KEYTESTS = keyfocus
+KEYTESTS = keyfocus keysdown
 # keylayout changes the keyboard layout too
 ifneq ($(shell command -v setxkbmap 2>/dev/null),)
 KEYTESTS += keylayout

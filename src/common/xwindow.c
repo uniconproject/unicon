@@ -30,6 +30,7 @@ typedef struct {
    #include <X11/Xatom.h>
    #include <X11/cursorfont.h>
    #include <X11/keysym.h>
+   #include <X11/XKBlib.h>
 #endif                  /* VMS */
 
 int GraphicsHome  = XK_Home;
@@ -88,6 +89,47 @@ int keysym_char(KeySym k)
          return keyruns[mid].ch + (int)(k - keyruns[mid].sym);
       }
    return 0;
+}
+
+
+/*
+ * The keys that are held down now while window w has the keyboard focus: a
+ * character without modifiers, or the key symbol if the key types none.
+ */
+int xkeys_down(Display *d, Window w, int *codes, int max)
+{
+   Window focus, root, child;
+   XWindowAttributes wa;
+   char down[32];
+   KeySym k;
+   unsigned int mask;
+   int kc, rx, ry, x, y, revert, c, n = 0;
+
+   XGetInputFocus(d, &focus, &revert);
+   if (!XQueryPointer(d, w, &root, &child, &rx, &ry, &x, &y, &mask))
+      return 0;
+   if (focus != w) {
+      /* without a window manager the focus is where the mouse is */
+      if (focus != PointerRoot || !XGetWindowAttributes(d, w, &wa) ||
+          x < 0 || y < 0 || x >= wa.width || y >= wa.height)
+         return 0;
+      }
+   XQueryKeymap(d, down);
+   for (kc = 8; kc < 256 && n < max; kc++) {
+      if (!(down[kc >> 3] & (1 << (kc & 7)))) continue;
+      k = XkbKeycodeToKeysym(d, kc, XkbGroupForCoreState(mask), 0);
+      if (IsKeypadKey(k) && (mask & Mod2Mask))
+         k = XkbKeycodeToKeysym(d, kc, XkbGroupForCoreState(mask), 1);
+      if (k == NoSymbol) continue;
+      if (k >= XK_KP_Multiply && k <= XK_KP_9)
+         c = (int)(k - XK_KP_Multiply) + '*';
+      else if (k < 0x100 || (k >= 0xFE00 && k <= 0xFFFF))
+         c = (int)k;
+      else if ((c = keysym_char(k)) == 0)
+         continue;                      /* such as a key for the volume */
+      codes[n++] = c;
+      }
+   return n;
 }
 
 

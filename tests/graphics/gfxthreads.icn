@@ -4,8 +4,9 @@
 # allocating colors on their own windows and on one they share, and
 # opening, cloning, coupling and closing windows, hidden or on the
 # screen, that other threads share or wait for events in, resizing
-# one that others draw on, and taking the events that others put.  Each part used to crash, or give back
-# garbage, on some runs.
+# one that others draw on, taking the events that others put, and reading
+# &touch meanwhile.  Each part can crash, or give back garbage, on some
+# runs if something that the threads share is not guarded.
 #
 
 global W, problems, seen, erasing, stopping
@@ -23,6 +24,7 @@ procedure main()
    waiting()
    resizing()
    queue()
+   touching()
    reading()
    every write(!problems)
 end
@@ -384,6 +386,38 @@ end
 
 procedure takes()
    while Event(W, 500)
+end
+
+#
+# Two threads read &touch while the main thread takes events of the mouse:
+# it is the record of one of them, whole.
+#
+procedure touching()
+   local T, i, Q
+   stopping := &null
+   W := open("touching", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   Q := Pending(W)
+   put(Q, &ldrag, 0, 0)
+   Event(W)
+   T := [thread toucher(), thread toucher()]
+   every i := 1 to 50000 do {
+      put(Q, &ldrag, i % 100, i % 100)
+      Event(W)
+      }
+   stopping := 1
+   every wait(!T)
+   report("touching", [])
+   close(W)
+end
+
+procedure toucher()
+   local t
+   while /stopping do {
+      t := &touch | return put(problems, "touching: &touch failed")
+      if type(t) ~== "touch" | t.x ~= t.y then
+         return put(problems, "touching: &touch is " || image(t))
+      }
 end
 
 #

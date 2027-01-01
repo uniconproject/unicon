@@ -608,7 +608,22 @@ int checkOpenConsole( FILE *w, char *s );
    int  parsegeometry   (char *buf, SHORT *x, SHORT *y, SHORT *w, SHORT *h);
    int  parsepattern    (char *s, int len, int *w, int *nbits, C_integer *bits);
    void qevent          (wsp ws, dptr e, int x, int y, uword t, long f);
-   int  evq_get         (wsp ws, dptr d);
+   void qtouch          (wsp ws, dptr e, struct touchinfo *ti, uword t,
+                         long f);
+   int  touch_event     (wsp ws, struct touchinfo *ti, int what, uword t,
+                         long f, unsigned long now);
+   int  touch_due       (wsp ws, unsigned long now);
+   void touch_act       (wsp ws, unsigned long now);
+   void touch_lost      (wsp ws, int finger);
+   void touch_pinch     (wsp ws, struct touchinfo *ti, uword t, long f);
+   void touch_free      (wsp ws);
+   int  touch_list      (wbp w, dptr d);
+   int  key_canonical   (dptr k);
+   void key_name        (int c, dptr d);
+   int  keys_down       (wbp w, int *codes, int max);
+   int  touch_last      (struct touchinfo *ti, dptr made, dptr d);
+   double touch_ppmm    (wsp ws);
+   int  evq_get         (wsp ws, dptr d, struct touchinfo *ti);
    void evq_put         (wsp ws, dptr d, int n);
 #ifdef Graphics3D
    void evq_picking     (wsp ws, int on);
@@ -715,6 +730,7 @@ int checkOpenConsole( FILE *w, char *s );
       void wflush       (wbp w);
 #endif
 
+   int  query_keys      (wbp w, int *codes, int max);
    int  query_pointer   (wbp w, XPoint *pp);
    int  query_rootpointer (XPoint *pp);
    int  raiseWindow     (wbp w);
@@ -755,7 +771,8 @@ int checkOpenConsole( FILE *w, char *s );
 #ifndef MSWindows
    void wflush          (wbp w);
 #endif
-   int  wgetq           (wbp w, dptr res, int t);
+   int  wgetq           (wbp w, dptr res, int t,
+                         struct touchinfo *ti);
    void charkey         (int c, dptr d);
    FILE *wopen          (char *nm, struct b_list *hp, dptr attr, int n, int *e, int is_3d);
 #ifdef Graphics3D
@@ -799,11 +816,13 @@ int checkOpenConsole( FILE *w, char *s );
       void      makeIcon                (wbp w, int x, int y);
       int       translate_key_event     (XKeyEvent *k1, char *s, KeySym *k2);
       int       keysym_char     (KeySym k);
+      int       xkeys_down      (Display *d, Window w, int *codes, int max);
       int       handle_misc             (wdp display, wbp w);
       int       wait_destroyed          (wsp ws);
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
       wdp       next_display            (wdp wd);
+      int       xdpi                    (wbp w);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
       int       alc_rgb                 (wbp w, char *s, unsigned int r,
@@ -859,6 +878,8 @@ int checkOpenConsole( FILE *w, char *s );
        */
       struct ucgc *sdl_gc       (wbp w);
       int       sdl_displaysize (int which);
+      int       sdl_dpi         (wbp w);
+      void      sdl_safearea    (wbp w, int *x, int *y, int *wd, int *ht);
       int       sdl_delay       (int n);
       wdp       alc_display     (char *s);
       void      free_display    (wdp wd);

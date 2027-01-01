@@ -1,0 +1,87 @@
+#
+# KeyPressed() with keys that xdotool holds down.
+#
+global a
+
+procedure main()
+   local b, s
+
+   a := open("keysdowna", "g", "size=80,60", "pos=0,0", "canvas=normal") |
+      stop("no window: ", &errortext)
+   b := open("keysdownb", "g", "size=80,60", "pos=200,0", "canvas=normal") |
+      stop("no window: ", &errortext)
+   focus("keysdowna")
+   write("none: ", held(a))
+
+   xdo("keydown a keydown Left")
+   write("a, Left: ", held(a))
+   write("either of d, left: ", KeyPressed(a, "d" | "left") | "neither")
+   write("both of A, Left: ", (KeyPressed(a, "A") & KeyPressed(a, "Left")) |
+      "not both")
+   write("d: ", KeyPressed(a, "d") | "up")
+   write("in the other window: ", held(b))
+
+   # the state does not depend on the events, read or not
+   Event(a, 1000)
+   write("after its event: ", held(a))
+   focus("keysdownb")
+   write("focus lost: ", held(a), "; in the other window: ", held(b))
+   focus("keysdowna")
+   write("focus back: ", held(a))
+   xdo("keyup a")
+   write("a up: ", held(a))
+   xdo("keyup Left")
+   write("Left up: ", held(a))
+
+   # modifiers are keys, and the left and the right one have one name
+   every s := "Shift_L" | "Shift_R" | "Control_L" | "Control_R" | "Alt_L" |
+      "space" | "Return" | "Tab" | "BackSpace" | "Escape" | "Delete" |
+      "Insert" | "Home" | "End" | "Prior" | "Next" | "Up" | "Down" |
+      "Right" | "1" | "comma" do {
+      xdo("keydown " || s)
+      write(s, ": ", held(a))
+      xdo("keyup " || s)
+      }
+   # by their keycodes, as xdotool may hold Alt for a function key's name
+   xdo("keydown 67")
+   write("F1: ", held(a))
+   xdo("keyup 67 keydown 96")
+   write("F12: ", held(a))
+   xdo("keyup 96")
+   xdo("keydown Shift_L keydown Shift_R")
+   write("both Shifts: ", held(a))
+   xdo("keydown b")
+   write("with b: ", held(a))
+   xdo("keyup b keyup Shift_R keyup Shift_L")
+   write("none: ", held(a))
+
+   # a key that has no name here is left out
+   xdo("keydown XF86AudioMute keydown c")
+   write("c and a key for the sound: ", held(a))
+   xdo("keyup c keyup XF86AudioMute")
+
+   # a subwindow has the keyboard of its window
+   s := Clone(a, "g", "size=40,40", "pos=20,10") |
+      stop("no subwindow: ", &errortext)
+   WFlush(s)
+   xdo("keydown a")
+   write("in a subwindow: ", held(s))
+   xdo("keyup a")
+end
+
+# the keys that are held in w, in the order of their names
+procedure held(w)
+   local s
+   s := ""
+   every s ||:= " " || !sort(set([: KeyPressed(w) :]))
+   return if s == "" then "none" else s[2:0]
+end
+
+procedure focus(name)
+   xdo("search --sync --onlyvisible --name '^" || name ||
+       "$' windowfocus --sync %1")
+end
+
+procedure xdo(s)
+   system("xdotool " || s) = 0 | stop("xdotool failed: ", s)
+end

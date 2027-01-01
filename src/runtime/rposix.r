@@ -829,6 +829,7 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp)
 
 struct descrip posix_lock = {D_Null};
 struct descrip posix_timeval = {D_Null};
+struct descrip touch_constr = {D_Null};
 struct descrip posix_rusage = {D_Null};
 struct descrip posix_stat = {D_Null};
 struct descrip posix_message = {D_Null};
@@ -878,6 +879,9 @@ static char *posix_message_fields[PMSG_NFIELDS] = {
 static char *posix_servent_fields[] = { "name", "aliases", "port", "proto" };
 static char *posix_hostent_fields[] = { "name", "aliases", "addresses" };
 static char *posix_timeval_fields[] = { "sec", "usec" };
+static char *touch_fields[] = { "finger", "x", "y", "pressure", "size",
+   "angle", "fingers", "dx", "dy", "scale", "turn", "speed",
+   "taps" };
 static char *posix_rusage_fields[] = { "utime", "stime", "maxrss", "minflt",
    "majflt", "inblock", "oublock", "nvcsw", "nivcsw" };
 static char *posix_group_fields[] = { "name", "passwd", "gid", "members" };
@@ -925,6 +929,9 @@ dptr rec_structor(char *name)
    else if (!strcmp(name, "posix_stat"))
       return posix_structor(&posix_stat, "posix_stat",
                             posix_stat_fields, ElemCount(posix_stat_fields));
+   else if (!strcmp(name, "touch"))     /* &touch and Touches() */
+      return posix_structor(&touch_constr, "touch",
+                            touch_fields, ElemCount(touch_fields));
 
    /*
     * called rec_structor on something else ?! try globals...

@@ -10,7 +10,8 @@
    Unicon, the package game provides what moves them, and the package
    gui3d provides menus over them. This report describes the parts that
    games and other moving scenes are made of: a game loop with the state of
-   the keys, objects that move and pools of them, a camera that
+   the keys and of the fingers on a touch screen, objects that move and
+   pools of them, a camera that
    follows an object and relates points of the scene to pixels, a
    landscape with a shape and colors of its own that tells how high
    it is, meshes built from many shapes, obstacles, characters
@@ -77,9 +78,10 @@ that turns while the left arrow key is held down:
 1.1 Summary of Changes
 ----------------------
 
-The language and its built-in functions are unchanged. The packages
-``game`` and ``gui3d`` are new. They and ``graphics3d`` have these new
-classes and procedures:
+The packages ``game`` and ``gui3d`` are new. They and ``graphics3d``
+have these new classes and procedures. The keywords, functions and window
+attributes for touch screens and sensors that the package ``game`` uses are
+described in UTR 37 :cite:`UTR37`.
 
 .. list-table:: New classes
    :header-rows: 1
@@ -97,6 +99,19 @@ classes and procedures:
      - ``game``
      - Which keys are held down, and which were just pressed
      - :ref:`2.1 <sec-keys>`
+   * - ``Touch(w, keys)``
+     - ``game``
+     - The fingers on a touch screen: controls that hold keys down,
+       taps, swipes and a pinch
+     - :ref:`2.2 <sec-touch>`
+   * - ``TouchStick``
+     - ``game``
+     - A stick under a thumb, made by ``Touch.stick()``
+     - :ref:`2.2 <sec-touch>`
+   * - ``TouchButton``
+     - ``game``
+     - A round button that holds a key, made by ``Touch.button()``
+     - :ref:`2.2 <sec-touch>`
    * - ``MovingObject3D(name, shape)``
      - ``graphics3d``
      - An object with a velocity, a spin and a lifetime
@@ -220,7 +235,9 @@ its own from it, which gives the methods it needs, and calls ``run()``:
      - With every event of the window, as ``Event()`` returns it.
    * - ``drag(dx, dy, e)``
      - When the mouse moves with a button held down, with the number
-       of pixels it moved.
+       of pixels it moved. A finger that is on no control of a
+       ``Touch`` is a mouse here, the one that has been down longest
+       if there are several.
    * - ``focus(here)``
      - When the window gets the keyboard, with ``here`` 1, or loses it
        to another window, with ``here`` null. A game can pause then.
@@ -254,6 +271,9 @@ such as a window that was dragged, ``dt`` is no more than ``maxdt``.
      - The longest step, 0.1 seconds by default.
    * - ``mousex``, ``mousey``
      - Where the mouse was at its last event.
+   * - ``touch``
+     - The ``Touch`` of the window, if the program made one
+       (:ref:`section 2.2 <sec-touch>`).
 
 ``run()`` returns when the user closes the window or the program calls
 ``quit()``. The window is still open then: it goes away when the program
@@ -309,6 +329,12 @@ sets it.
 ``cam``, and fails while none is down. It is made for ``drive()`` of an
 ``Actor`` (:ref:`section 8 <sec-actor>`).
 
+``hold(k)`` holds the key ``k`` down as the keyboard does, and
+``let_go(k)`` takes one ``hold(k)`` back. A key is up when the keyboard
+has let it go and every hold of it was taken back. A control on the
+screen holds its key this way (:ref:`section 2.2 <sec-touch>`), and so
+can a program that plays itself.
+
 The program below flies a ship. ``update()`` asks for the keys that are
 held down, ``event()`` handles those that count once, and ``drag()``
 turns the camera. The text is drawn in the overlay of the window, and
@@ -322,6 +348,215 @@ the flame of the engine is a particle emitter
    :alt: A ship with a burning engine over a grid
 
    The ship after a second and a half of up and left.
+
+.. _sec-touch:
+
+2.2 Touch
+---------
+
+On a touch screen a game is played with the thumbs. A window can report
+every finger, and gestures such as a tap or a pinch, as events
+:cite:`UTR37`. A game needs controls that stay under the thumbs, and the
+class ``Touch`` makes them.
+
+``Touch(w, keys)`` is to the fingers what ``Keys`` is to the keyboard.
+It sets the ``t``, takes every event, and gives the game controls on
+the screen that hold keys of ``keys`` down. The game then asks
+``keys.down("f")`` and does not care whether the key or the button is
+held. A ``GameLoop`` passes its events to the ``Touch`` in its field
+``touch``:
+
+::
+
+   class Game : GameLoop(stick, fire, rocket)
+      method update(dt)
+         local a
+         if keys.down("f") then shoot()            # the key or the button
+         if keys.pressed("d") then launch()
+         if a := stick.angle() then steer(a, stick.push())
+      end
+   initially(w)
+      self.GameLoop.initially(w)
+      touch := Touch(window, keys)
+      stick := touch.stick("left", 22, 9)          # ring and knob, in mm
+      fire := touch.button("f", 15)                # holds the key f
+      rocket := touch.button("d", 11, "tap")       # one press per arrival
+      fire.place(22, 20)                           # from the right and bottom
+      rocket.place_at(fire, 21, 180)               # 21 mm to its left
+      touch.slide(fire, rocket)
+   end
+
+Sizes and places are given in millimetres, so that a button is as large
+under the thumb on a phone as on a tablet; what the methods return is in
+pixels. How many pixels a millimetre has follows from the window's
+``dpi`` attribute, unless ``density(d)`` says it. Places are counted
+from the edges of the window's ``safearea``, so no control is under a
+notch. Both are read again when the window's size changes. Every rule
+holds for the mouse as well, which is how a game for fingers is tried
+out on a desktop.
+
+.. list-table:: Methods of ``Touch``
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``stick(side, ring, knob)``
+     - Makes a ``TouchStick`` on the ``"left"`` or the ``"right"``, with
+       a ring and a knob that many mm across.
+   * - ``button(key, size, mode)``
+     - Makes a ``TouchButton``, ``size`` mm across, that holds ``key``.
+       With the mode ``"hold"``, the default, the key is down while a
+       finger is on the button; with ``"tap"`` it is down for the frame
+       in which a finger arrives, so that a thumb that rests on the
+       button presses it once.
+   * - ``slide(from, onto, ...)``
+     - A finger that went down on ``from`` also sets off the ``onto``
+       buttons that it slides to, and holds ``from`` until it lifts.
+   * - ``tap()``
+     - ``[x, y]`` of a touch on no control that went down and up within
+       300 ms, less than 2 mm from where it went down, since the last
+       frame.
+   * - ``swipe()``
+     - ``[dx, dy]`` in mm of a touch on no control that moved more
+       than 8 mm and lifted within 500 ms, since the last frame.
+   * - ``pinch()``
+     - While two fingers on no control are down, how far apart they are
+       as a ratio of how far they were at first.
+   * - ``interrupted()``
+     - Succeeds once after the system took touches away. Their controls
+       are let go. A game pauses on it.
+   * - ``release_all()``
+     - Lets go of every control and forgets every finger. A
+       ``GameLoop`` calls it when ``paused`` changes, so that controls
+       answer only to touches that begin after a pause.
+   * - ``mirror(on)``
+     - The left-handed layout: every control is mirrored about the
+       vertical centre line of the window.
+   * - ``scale(f)``
+     - Makes every control ``f`` times its size. A button is never less
+       than 9 mm across.
+   * - ``mm(x)``, ``density(d)``
+     - The pixels in ``x`` mm; ``density(d)`` sets the pixels in a
+       millimetre, and with a null ``d`` goes back to those of the
+       window.
+   * - ``safe()``
+     - The part of the window that controls are placed in, its safe
+       area, as ``[x, y, width, height]``.
+   * - ``draw(w)``
+     - Draws the controls as outlines, dim when idle and bright while
+       touched, in ``w`` or in the window. Those of a 3D window are in
+       its overlay, where they stay and each call moves them; a 2D window
+       is drawn on anew.
+   * - ``event(e)``, ``frame(dt)``
+     - For a program with a loop of its own: it passes every event to
+       ``event(e)``, and calls ``frame(dt)`` at the end of each frame,
+       before ``clear_pressed()`` of the keys.
+
+A finger belongs to the control that it went down on until it lifts. A
+press is given to the button under it, to the nearest one if several
+are; else to a stick whose area it is in and that no finger has; else it
+is on no control and can be a tap, a swipe or one end of a pinch. Up to
+five fingers are followed. A key and a button that hold the same name
+do not let go of each other.
+
+A ``TouchStick`` is a floating stick. Its centre is where the finger
+lands, and a finger that goes further than the ring drags the ring
+along, so that a thumb never runs off it. Shortly after the finger has
+left, the stick is back at its resting place.
+
+.. list-table:: Methods of ``TouchStick``
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``angle()``
+     - Where the stick is pushed to, in degrees counter-clockwise from
+       the x axis of the window: 0 is right and 90 is up. It fails in
+       the dead zone and while no finger has the stick.
+   * - ``push()``
+     - How far it is pushed, from 0.0 to 1.0 at the ring.
+   * - ``active()``
+     - Succeeds while a finger has it.
+   * - ``shown()``
+     - Succeeds while a finger has it, and until 0.4 seconds after.
+   * - ``place(x, y)``
+     - Its resting place, in mm from its side of the safe area and from
+       the bottom: 26 and 24 by default.
+   * - ``area(x, y, w, h)``
+     - Where a finger takes the stick, as fractions of the window from
+       its top left corner. By default it is the 45 percent of the width
+       on its side, below the top 15 percent.
+   * - ``dead(d)``, ``far(d)``
+     - Nothing is pushed within ``d`` mm of the centre, 1.5 by default;
+       further than ``far``, 6 by default, the stick holds its key.
+   * - ``key(name)``
+     - The key that it holds while pushed far, such as the one of the
+       engine. It holds none by default.
+
+Its fields ``cx``, ``cy`` and ``r`` are the centre and the radius of the
+ring in pixels, and ``kx``, ``ky`` and ``kr`` those of the knob, for a
+game that draws the stick itself.
+
+.. list-table:: Methods of ``TouchButton``
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``place(x, y)``
+     - Its centre, in mm from the right edge of the safe area and from
+       the bottom.
+   * - ``place_at(b, d, a)``
+     - Its centre is ``d`` mm from that of the button ``b``, in the
+       direction ``a`` degrees counter-clockwise from the x axis.
+   * - ``pad(d)``
+     - It takes a touch up to ``d`` mm outside its circle, 1.5 by
+       default.
+   * - ``held()``
+     - Succeeds while a finger is on it.
+   * - ``arrived()``
+     - Succeeds if a finger went down on it or slid onto it in this
+       frame.
+   * - ``enable(flag)``
+     - With a null ``flag`` it is not pressed, as during a cool-down,
+       until it is enabled again. A touch on it does nothing, unless an
+       enabled button is there too.
+
+Its fields ``x``, ``y`` and ``r`` are its centre and radius in pixels.
+
+The program below is the ship of :ref:`section 2.1 <sec-keys>` for two
+thumbs. The stick turns it, and the button holds the ``up`` key, which
+is its engine on a keyboard too. A tap on the scene pauses it, and so
+does a touch that is taken away.
+
+.. literalinclude:: utr34/touch.icn
+   :language: unicon
+
+.. figure:: utr34/touch.png
+   :alt: A ship over a grid, a stick at the lower left and a button at the lower right
+
+   One finger pushes the stick up and to the right, another holds the
+   button.
+
+.. _sec-window:
+
+2.3 The Window and the Sensors
+------------------------------
+
+``Touch`` goes by two attributes of the window: ``dpi``, the pixels in an
+inch, and ``safearea``, the part that is clear of notches and system bars.
+Its buttons then have the size of a thumb on every screen, and stay where
+they can be reached.
+
+``getsensor("tilt")`` tells how a device is held, for steering:
+
+::
+
+   if t := getsensor("tilt") then
+      ship.turn(t[1] / 30)          # steer by turning the device
+
+Angles for steering forward and back are best taken from the way the user
+holds the device at the start. UTR 37 describes the attributes and the
+sensors.
 
 .. _sec-moving:
 
@@ -1862,7 +2097,7 @@ uses a ``GameLoop``, a ``Terrain`` shaped by ``noise()``, a wood in one
 14. Tests
 =========
 
-Six programs of the OpenGL test suite cover the packages. The first
+Seven programs of the OpenGL test suite cover the packages. The first
 needs no window: it checks vectors, noise, the state of the keys, the
 height and the normals of the land under a location and a scaling,
 obstacles, the geometry of the camera, the orientation of every
@@ -1878,6 +2113,14 @@ The fifth uses menus with keys, clicks and the wheel, and checks where
 they open, what they return and when they hide. The sixth steers an
 actor around boxes and up slopes, with strides and footfalls, and checks
 where a camera stands among obstacles.
+they open, what they return and when they hide.
+The seventh plays the controls of a touch screen with the mouse and with
+up to six fingers whose events it puts on the queue of the window: the
+layout at two densities, mirrored and scaled, buttons that hold and
+that tap, a finger that slides from one to another, the stick, taps,
+swipes, a pinch, a key and a button that hold the same name, touches
+that are taken away, a pause, and the outlines in a 2D window and in an
+overlay.
 
 References
 ==========

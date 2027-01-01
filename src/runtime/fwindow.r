@@ -2141,6 +2141,46 @@ function{1} GotoXY(argv[argc])
 end
 
 
+"KeyPressed(w, k) - succeed if the key k is held down; without k generate"
+" the names of the keys that are."
+
+function{*} KeyPressed(argv[argc])
+   abstract {
+      return string
+      }
+   body {
+      wbp w;
+      int warg = 0, i, n;
+      int keys[MAXKEYSDOWN];
+      tended char *s;
+      tended struct descrip k, d;
+      OptWindow(w);
+
+      if (argc > warg + 1)
+         runerr(146, argv[warg + 1]);
+      k = nulldesc;
+      if (argc > warg && !is:null(argv[warg])) {
+         if (!cnv:string(argv[warg], k))
+            runerr(103, argv[warg]);
+         if (!key_canonical(&k))
+            runerr(205, argv[warg]);
+         }
+      pollevent();
+      n = keys_down(w, keys, MAXKEYSDOWN);
+      for (i = 0; i < n; i++) {
+         key_name(keys[i], &d);
+         if (is:null(k)) {
+            suspend d;
+            }
+         else if (StrLen(d) == StrLen(k) &&
+                  !memcmp(StrLoc(d), StrLoc(k), StrLen(k)))
+            return d;
+         }
+      fail;
+      }
+end
+
+
 "Lower(w) - lower w to the bottom of the window stack"
 
 function{1} Lower(argv[argc])
@@ -2749,6 +2789,30 @@ function{0,1} TextWidth(argv[argc])
 #endif                                  /* Graphics3D */
       i = TEXTWIDTH(w, StrLoc(argv[warg]), StrLen(argv[warg]));
       return C_integer i;
+      }
+end
+
+
+"Touches(w) - generate the fingers that are down in window w, as records."
+
+function{*} Touches(argv[argc])
+   abstract {
+      return any_value
+      }
+   body {
+      wbp w;
+      int warg = 0;
+      tended struct descrip l, d;
+      OptWindow(w);
+
+      if (argc > warg)
+         runerr(146, argv[warg]);
+      pollevent();
+      if (touch_list(w, &l) != Succeeded)
+         runerr(0);
+      while (c_get(BlkD(l,List), &d))
+         suspend d;
+      fail;
       }
 end
 
@@ -3857,6 +3921,7 @@ MissingFuncV(Font)
 MissingFuncV(FreeColor)
 MissingFuncV(GotoRC)
 MissingFuncV(GotoXY)
+MissingFuncV(KeyPressed)
 MissingFuncV(Lower)
 MissingFuncV(NewColor)
 MissingFuncV(PaletteChars)
@@ -3869,6 +3934,7 @@ MissingFunc1(QueryPointer)
 MissingFuncV(Raise)
 MissingFuncV(ReadImage)
 MissingFuncV(TextWidth)
+MissingFuncV(Touches)
 MissingFunc1(Uncouple)
 MissingFuncV(WAttrib)
 MissingFuncV(WDefault)

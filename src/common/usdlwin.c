@@ -15,12 +15,16 @@
 
 #ifdef SDLGraphics
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#include <windows.h>                    /* for WM_TOUCH */
+#endif                                  /* _WIN32 */
 
 #include "../h/ucanvas.h"
 #include "../h/udraw.h"
@@ -119,6 +123,7 @@ struct deferred {
    };
 
 static void close_l(struct usdlwin *uw);
+static void forget_fingers(SDL_WindowID id);
 static void set_title_l(struct usdlwin *uw, char *title);
 static void frame_offset(struct usdlwin *uw, int *left, int *top);
 static void set_position_l(struct usdlwin *uw, int x, int y);
@@ -208,7 +213,7 @@ static int defer(int op, struct usdlwin *uw, int a, int b, char *s, int len)
  * Translated events waiting to be returned (one SDL event can produce
  * several, e.g. a multi-character text input event).
  */
-#define PENDMAX 64
+#define PENDMAX (64 + USDL_FINGERS)     /* all fingers may lift at once */
 static struct usdl_event pending[PENDMAX];
 static int pend_head, pend_count;
 
@@ -286,6 +291,10 @@ static int display_scale(void)
    return scale;
 }
 
+#ifdef _WIN32
+static bool SDLCALL windows_message(void *data, MSG *msg);
+#endif                                  /* _WIN32 */
+
 static int init_l(void)
 {
    if (sdl_ready) return 1;
@@ -317,6 +326,9 @@ static int init_l(void)
       return 0;
       }
    sdl_ready = 1;
+#ifdef _WIN32
+   SDL_SetWindowsMessageHook(windows_message, NULL);
+#endif                                  /* _WIN32 */
    uc_set_scale(display_scale());
    /*
     * Canvas drawing and the shared font cache take the same lock as
@@ -336,6 +348,28 @@ static void display_size_l(int *w, int *h)
       *w = r.w;
       *h = r.h;
       }
+}
+
+/*
+ * The pixels per inch of a window, or of the primary display if it is NULL.
+ * They are nominal: the display's scale says how much larger than 1/96 inch
+ * SDL's units are to look.
+ */
+static int dpi_l(struct usdlwin *uw)
+{
+   float scale = 0, density = 0;
+
+   if (!usdl_init()) return 96;
+   if (uw != NULL) {
+      scale = SDL_GetWindowDisplayScale(uw->win);
+      density = SDL_GetWindowPixelDensity(uw->win);
+      }
+   if (scale > 0 && density > 0)
+      scale /= density;
+   else
+      scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+   if (scale <= 0) scale = 1;
+   return (int)(96 * scale + 0.5);
 }
 
 static struct usdlwin *lookup(SDL_WindowID id)
@@ -504,6 +538,7 @@ static void close_l(struct usdlwin *uw)
       struct usdl_event *e = &pending[(pend_head + i) % PENDMAX];
       if (e->owner == uw->owner) e->type = USDL_EV_NONE;
       }
+   forget_fingers(SDL_GetWindowID(uw->win));
 #if defined(Graphics3D) && HAVE_LIBGL
    gl_unlink_l(uw);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
@@ -887,6 +922,238 @@ unsigned long usdl_ticks(void)
 }
 
 /*
+ * Sensors.  A sensor has values in a coordinate system of the device: x
+ * to its right side, y to its top and z out of its screen, for the way it
+ * is made to be held.  usdl_sensor() turns them with the display.
+ */
+#define S_TILT          0
+#define S_ACCELERATION  1
+#define S_ROTATION      2
+#define S_BATTERY       3
+#define NSENSORS        4
+
+static const char *sensornames[NSENSORS] = {
+   "tilt", "acceleration", "rotation", "battery"
+   };
+
+static SDL_Sensor *accelerometer, *gyroscope;
+
+/*
+ * SDL gives zeros until a sensor's first value, which can be zeros too.
+ * The event that comes with a value tells them apart; it is enabled only
+ * while a value is waited for, or each one would wake the program.
+ */
+static struct {
+   SDL_SensorID id;
+   SDL_AtomicInt seen;                  /* it has given a value */
+   } sensorstate[2];                    /* accelerometer, gyroscope */
+
+static bool SDLCALL sensor_seen(void *data, SDL_Event *e)
+{
+   int i;
+   if (e->type == SDL_EVENT_SENSOR_UPDATE)
+      for (i = 0; i < 2; i++)
+         if (sensorstate[i].id == e->sensor.which)
+            SDL_SetAtomicInt(&sensorstate[i].seen, 1);
+   return true;
+}
+
+static void sensors_init_l(void)
+{
+   static int asked;
+
+   if (asked) return;
+   asked = 1;
+   /* as init_l() says, which may not have run: Ctrl-C ends the program */
+   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+   if (SDL_InitSubSystem(SDL_INIT_SENSOR)) {
+      SDL_SensorID *ids = SDL_GetSensors(NULL);
+      int i;
+
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, false);
+      SDL_AddEventWatch(sensor_seen, NULL);
+      for (i = 0; ids != NULL && ids[i] != 0; i++)
+         switch (SDL_GetSensorTypeForID(ids[i])) {
+            case SDL_SENSOR_ACCEL:
+               if (accelerometer == NULL) {
+                  sensorstate[0].id = ids[i];
+                  accelerometer = SDL_OpenSensor(ids[i]);
+                  }
+               break;
+            case SDL_SENSOR_GYRO:
+               if (gyroscope == NULL) {
+                  sensorstate[1].id = ids[i];
+                  gyroscope = SDL_OpenSensor(ids[i]);
+                  }
+               break;
+            default:
+               break;
+            }
+      SDL_free(ids);
+      /* the values are for the way that the display is turned */
+      if (accelerometer != NULL || gyroscope != NULL)
+         usdl_init();
+      }
+}
+
+/*
+ * The last values of the accelerometer, in meters per second squared, or
+ * the gyroscope, in degrees per second.  Returns 0 if there are none.
+ */
+static int sensor_read_l(int rotation, double *v)
+{
+   SDL_Sensor *s = rotation ? gyroscope : accelerometer;
+   float f[3];
+   int i;
+
+   if (s == NULL) return 0;
+   SDL_UpdateSensors();
+   if (!SDL_GetSensorData(s, f, 3)) return 0;
+   for (i = 0; i < 3; i++)
+      v[i] = rotation ? f[i] * 180 / SDL_PI_D : f[i];
+   if (f[0] != 0 || f[1] != 0 || f[2] != 0)
+      SDL_SetAtomicInt(&sensorstate[rotation].seen, 1);
+   return SDL_GetAtomicInt(&sensorstate[rotation].seen);
+}
+
+/*
+ * How far the display is turned from the way the device is made to be
+ * held, in quarter turns of the device to the left.
+ */
+static int display_turns_l(void)
+{
+   SDL_DisplayID d = SDL_GetPrimaryDisplay();
+   int i, turns[2];
+   SDL_DisplayOrientation o[2];
+
+   o[0] = SDL_GetCurrentDisplayOrientation(d);
+#ifdef __APPLE__
+   o[1] = SDL_ORIENTATION_PORTRAIT;     /* of every iPhone and iPad */
+#else                                   /* __APPLE__ */
+   o[1] = SDL_GetNaturalDisplayOrientation(d);
+#endif                                  /* __APPLE__ */
+   for (i = 0; i < 2; i++)
+      switch (o[i]) {
+         case SDL_ORIENTATION_LANDSCAPE:         turns[i] = 1; break;
+         case SDL_ORIENTATION_PORTRAIT_FLIPPED:  turns[i] = 2; break;
+         case SDL_ORIENTATION_LANDSCAPE_FLIPPED: turns[i] = 3; break;
+         default:                                turns[i] = 0; break;
+         }
+   return (turns[0] - turns[1]) & 3;
+}
+
+/*
+ * battery_l(v) - the battery's charge in percent, and 1 if the device is
+ * plugged in; 0 values if there is none.  The system is asked at most
+ * once in a second, for a program may ask with each frame.
+ */
+static int battery_l(double *v)
+{
+   static double last[USDL_SENSORVALUES];
+   static int n;
+   static Uint64 next;
+   Uint64 now = SDL_GetTicks();
+   int i, percent = -1;
+
+   if (now >= next) {
+      next = now + 1000;
+      n = 0;
+      switch (SDL_GetPowerInfo(NULL, &percent)) {
+         case SDL_POWERSTATE_ON_BATTERY: last[1] = 0; break;
+         case SDL_POWERSTATE_CHARGING:
+         case SDL_POWERSTATE_CHARGED:    last[1] = 1; break;
+         default:                        percent = -1; break;
+         }
+      if (percent >= 0) {
+         last[0] = percent;
+         n = 2;
+         }
+      }
+   for (i = 0; i < n; i++)
+      v[i] = last[i];
+   return n;
+}
+
+/*
+ * usdl_sensor(name, v) - put the last values of a sensor in v, which has
+ * room for USDL_SENSORVALUES, and return how many there are; 0 if there is
+ * no such sensor, or it has not given a value yet.  Its first use starts
+ * it, and waits a moment for the first value.
+ */
+int usdl_sensor(const char *name, double *v)
+{
+   static int waited[NSENSORS];
+   int i, id, got, turns;
+
+   for (id = 0; id < NSENSORS && strcmp(name, sensornames[id]) != 0; id++)
+      ;
+   if (id == NSENSORS) return 0;
+   if (id == S_BATTERY) {
+      LOCK();
+      got = battery_l(v);
+      UNLOCK();
+      return got;
+      }
+   LOCK();
+   sensors_init_l();
+   got = sensor_read_l(id == S_ROTATION, v);
+   if (!got && !waited[id]) {
+      if ((id == S_ROTATION ? gyroscope : accelerometer) == NULL) {
+         UNLOCK();
+         return 0;
+         }
+      waited[id] = 1;
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, true);
+      for (i = 0; i < 25 && !got; i++) {
+         UNLOCK();
+         SDL_Delay(10);
+         LOCK();
+         got = sensor_read_l(id == S_ROTATION, v);
+         }
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, false);
+      }
+   turns = got ? display_turns_l() : 0;
+   for (i = 0; i < turns; i++) {
+      double x = v[0];
+      v[0] = -v[1];
+      v[1] = x;
+      }
+   if (got && id == S_TILT) {
+      /*
+       * What holds a device up points away from the ground.  A quick
+       * shake is not tilt: come near a new value over 50 milliseconds.
+       */
+      static double up[3];
+      static Uint64 last;
+      Uint64 now = SDL_GetTicksNS();
+      double part = (last == 0) ? 1.0
+                                : 1.0 - exp(-(double)(now - last) / 50e6);
+
+      last = now;
+      for (i = 0; i < 3; i++)
+         up[i] += part * (v[i] - up[i]);
+      v[0] = atan2(-up[0], sqrt(up[1] * up[1] + up[2] * up[2]))
+                * 180 / SDL_PI_D;
+      v[1] = atan2(up[1], up[2]) * 180 / SDL_PI_D;
+      }
+   UNLOCK();
+   return !got ? 0 : (id == S_TILT) ? 2 : 3;
+}
+
+/*
+ * usdl_sensor_name(i) - the name of sensor i, counted from 0; NULL after
+ * the last.  *there tells whether the device has it.
+ */
+const char *usdl_sensor_name(int i, int *there)
+{
+   double v[USDL_SENSORVALUES];
+
+   if (i < 0 || i >= NSENSORS) return NULL;
+   *there = usdl_sensor(sensornames[i], v) > 0;
+   return sensornames[i];
+}
+
+/*
  * ------------------------------------------------------------------
  * Event translation
  * ------------------------------------------------------------------
@@ -1185,6 +1452,220 @@ static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
 }
 
 /*
+ * Fingers.  SDL names a finger by its touch device and an id that mean
+ * nothing to a program.  Here each finger that is down has a number from
+ * 1, the lowest one free, and belongs to the window it went down in.
+ */
+static struct {
+   SDL_WindowID win;                    /* 0: the number is free */
+   SDL_TouchID touch;
+   SDL_FingerID id;
+   int x, y;                            /* where it was last */
+   } fingers[USDL_FINGERS];
+
+/*
+ * A finger's position, which SDL gives as 0..1 of the window, in the
+ * window's Unicon pixels.
+ */
+static void finger_pos(struct usdlwin *uw, float fx, float fy, int *x, int *y)
+{
+   int w = 1, h = 1;
+   SDL_GetWindowSize(uw->win, &w, &h);
+   *x = (int)(fx * (float)w);
+   *y = (int)(fy * (float)h);
+   get_size_l(uw, &w, &h);
+   if (*x > w - 1) *x = w - 1;
+   if (*y > h - 1) *y = h - 1;
+   if (*x < 0) *x = 0;
+   if (*y < 0) *y = 0;
+}
+
+#ifdef _WIN32
+/*
+ * How wide the fingers are, as far as the system tells: the longest
+ * diameter in pixels of the screen, noted before SDL queues the event of a
+ * finger.
+ */
+#define FINGERSIZES     32
+static struct {
+   SDL_TouchID touch;
+   SDL_FingerID id;
+   float size;
+   } fsizes[FINGERSIZES];
+static int nextfsize;
+static SDL_SpinLock fsize_lock;
+
+static void note_size(SDL_TouchID touch, SDL_FingerID id, float size)
+{
+   int i;
+   SDL_LockSpinlock(&fsize_lock);
+   for (i = 0; i < FINGERSIZES &&
+        (fsizes[i].touch != touch || fsizes[i].id != id); i++)
+      ;
+   if (i == FINGERSIZES) {              /* over the oldest one */
+      i = nextfsize;
+      nextfsize = (nextfsize + 1) % FINGERSIZES;
+      fsizes[i].touch = touch;
+      fsizes[i].id = id;
+      }
+   fsizes[i].size = size;
+   SDL_UnlockSpinlock(&fsize_lock);
+}
+
+static float noted_size(SDL_TouchID touch, SDL_FingerID id)
+{
+   float size = 0.0f;
+   int i;
+   SDL_LockSpinlock(&fsize_lock);
+   for (i = 0; i < FINGERSIZES; i++)
+      if (fsizes[i].touch == touch && fsizes[i].id == id)
+         size = fsizes[i].size;
+   SDL_UnlockSpinlock(&fsize_lock);
+   return size;
+}
+
+/* a message that SDL is about to handle; WM_TOUCH is of all fingers */
+static bool SDLCALL windows_message(void *data, MSG *msg)
+{
+   TOUCHINPUT in[FINGERSIZES];
+   UINT i, n;
+
+   (void)data;
+   if (msg->message != WM_TOUCH) return true;
+   n = LOWORD(msg->wParam);
+   if (n > FINGERSIZES) n = FINGERSIZES;
+   if (GetTouchInputInfo((HTOUCHINPUT)msg->lParam, n, in, sizeof(in[0])))
+      for (i = 0; i < n; i++) {
+         DWORD d = in[i].cxContact > in[i].cyContact ?
+            in[i].cxContact : in[i].cyContact;
+         if (!(in[i].dwMask & TOUCHINPUTMASKF_CONTACTAREA)) d = 0;
+         /* SDL's names for the screen and the finger */
+         note_size((SDL_TouchID)(uintptr_t)in[i].hSource, in[i].dwID + 1,
+                   (float)d / 100);
+         }
+   return true;
+}
+#endif                                  /* _WIN32 */
+
+/*
+ * What is known of finger f, in ev.  SDL's pressure is a device's own only
+ * for a pen; elsewhere it is 1 for every touch.
+ */
+#define FINGER_MM       2.0
+
+static void finger_values(struct usdlwin *uw, SDL_TouchFingerEvent *f,
+                          struct usdl_event *ev)
+{
+#ifdef _WIN32
+   int w = 1, pw = 1;
+   SDL_GetWindowSize(uw->win, &w, NULL);
+   SDL_GetWindowSizeInPixels(uw->win, &pw, NULL);
+   ev->size = noted_size(f->touchID, f->fingerID);
+   if (pw > 0) ev->size *= (double)w / pw;
+   ev->has |= USDL_SIZE;
+#endif                                  /* _WIN32 */
+   if (f->touchID == SDL_PEN_TOUCHID) { /* any pen that SDL knows has it */
+      ev->has |= USDL_PRESSURE;
+      ev->pressure = (f->pressure > 1.0f) ? 1.0 : f->pressure;
+      }
+   /* less than any fingertip: the screen has some other unit, or none */
+   if (ev->size < FINGER_MM * dpi_l(uw) / 25.4)
+      ev->has &= ~USDL_SIZE;
+}
+
+/*
+ * Queue the release of finger number n + 1 as taken away by the system.
+ */
+static void cancel_finger(int n, Uint64 ts)
+{
+   struct usdl_event ev;
+   struct usdlwin *uw = lookup(fingers[n].win);
+
+   fingers[n].win = 0;
+   if (uw == NULL) return;
+   base_event(&ev, USDL_EV_FUP, uw, ts);
+   ev.finger = n + 1;
+   ev.cancel = 1;
+   ev.x = fingers[n].x;
+   ev.y = fingers[n].y;
+   push_event(&ev);
+}
+
+/*
+ * The fingers that are down in a window, or in every window if id is 0,
+ * are taken away: the window lost the input focus or the application
+ * left the foreground.
+ */
+static void cancel_fingers(SDL_WindowID id, Uint64 ts)
+{
+   int n;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win != 0 && (id == 0 || fingers[n].win == id))
+         cancel_finger(n, ts);
+}
+
+/*
+ * The fingers that are down in a window which is being closed belong to no
+ * window until they go down again.
+ */
+static void forget_fingers(SDL_WindowID id)
+{
+   int n;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win == id)
+         fingers[n].win = 0;
+}
+
+static void finger_event(SDL_TouchFingerEvent *f)
+{
+   struct usdl_event ev;
+   struct usdlwin *uw;
+   int n, type;
+
+   /* a mouse that SDL also reports as a finger arrives as the mouse */
+   if (f->touchID == SDL_MOUSE_TOUCHID) return;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win != 0 && fingers[n].touch == f->touchID &&
+          fingers[n].id == f->fingerID)
+         break;
+   if (f->type == SDL_EVENT_FINGER_DOWN) {
+      if (n < USDL_FINGERS)               /* its release never came */
+         cancel_finger(n, f->timestamp);
+      if (lookup(f->windowID) == NULL) return;
+      for (n = 0; n < USDL_FINGERS && fingers[n].win != 0; n++)
+         ;
+      if (n == USDL_FINGERS) return;
+      fingers[n].win = f->windowID;
+      fingers[n].touch = f->touchID;
+      fingers[n].id = f->fingerID;
+      type = USDL_EV_FDOWN;
+      }
+   else if (n == USDL_FINGERS)
+      return;
+   else if (f->type == SDL_EVENT_FINGER_CANCELED) {
+      cancel_finger(n, f->timestamp);
+      return;
+      }
+   else
+      type = (f->type == SDL_EVENT_FINGER_UP) ? USDL_EV_FUP : USDL_EV_FMOTION;
+
+   if ((uw = lookup(fingers[n].win)) == NULL) {
+      fingers[n].win = 0;
+      return;
+      }
+   if (type == USDL_EV_FUP)
+      fingers[n].win = 0;
+   base_event(&ev, type, uw, f->timestamp);
+   ev.finger = n + 1;
+   finger_pos(uw, f->x, f->y, &ev.x, &ev.y);
+   fingers[n].x = ev.x;
+   fingers[n].y = ev.y;
+   finger_values(uw, f, &ev);
+   ev.mods = mods_of(SDL_GetModState());
+   push_event(&ev);
+}
+
+/*
  * Translate one SDL event, queueing zero or more Unicon-level events.
  */
 static void translate(SDL_Event *e)
@@ -1228,6 +1709,9 @@ static void translate(SDL_Event *e)
       ev.button = e->button.button;
       ev.x = (int)e->button.x;
       ev.y = (int)e->button.y;
+      /* a pen's tip is a finger too; the buttons on its side are not */
+      ev.touch = (e->button.which == SDL_TOUCH_MOUSEID ||
+                  (e->button.which == SDL_PEN_MOUSEID && ev.button == 1));
       ev.mods = mods_of(SDL_GetModState());
       push_event(&ev);
       return;
@@ -1237,6 +1721,8 @@ static void translate(SDL_Event *e)
       ev.x = (int)e->motion.x;
       ev.y = (int)e->motion.y;
       ev.buttons = (int)(e->motion.state & 7);
+      ev.touch = (e->motion.which == SDL_TOUCH_MOUSEID ||
+                  (e->motion.which == SDL_PEN_MOUSEID && (ev.buttons & 1)));
       ev.mods = mods_of(SDL_GetModState());
       push_event(&ev);
       return;
@@ -1300,6 +1786,8 @@ static void translate(SDL_Event *e)
       return;
    case SDL_EVENT_WINDOW_FOCUS_GAINED:
    case SDL_EVENT_WINDOW_FOCUS_LOST:
+      if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+         cancel_fingers(e->window.windowID, e->window.timestamp);
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       base_event(&ev, USDL_EV_FOCUS, uw, e->window.timestamp);
       ev.key = (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
@@ -1308,6 +1796,36 @@ static void translate(SDL_Event *e)
    case SDL_EVENT_WINDOW_MOUSE_ENTER:
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       install_cursor(uw->cursor);
+      return;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+   case SDL_EVENT_PINCH_UPDATE:
+   case SDL_EVENT_PINCH_END: {
+      float mx, my;
+      int n;
+      /* where the fingers are known the pinch comes from them */
+      for (n = 0; n < USDL_FINGERS; n++)
+         if (fingers[n].win != 0) return;
+      if ((uw = lookup(e->pinch.windowID)) == NULL) return;
+      SDL_GetMouseState(&mx, &my);
+      base_event(&ev, USDL_EV_PINCH, uw, e->pinch.timestamp);
+      ev.x = (int)mx;
+      ev.y = (int)my;
+      ev.scale = e->pinch.scale;
+      ev.cancel = (e->type == SDL_EVENT_PINCH_END);
+      ev.mods = mods_of(SDL_GetModState());
+      push_event(&ev);
+      return;
+      }
+#endif                                  /* SDL 3.4 */
+   case SDL_EVENT_FINGER_DOWN:
+   case SDL_EVENT_FINGER_MOTION:
+   case SDL_EVENT_FINGER_UP:
+   case SDL_EVENT_FINGER_CANCELED:
+      finger_event(&e->tfinger);
+      return;
+   case SDL_EVENT_WILL_ENTER_BACKGROUND:
+   case SDL_EVENT_DID_ENTER_BACKGROUND:
+      cancel_fingers(0, e->common.timestamp);
       return;
    default:
       return;
@@ -2527,6 +3045,36 @@ void usdl_display_size(int *w, int *h)
    UNLOCK();
 }
 
+int usdl_dpi(struct usdlwin *win)
+{
+   int r;
+   LOCK();
+   r = dpi_l(is_open(win) ? win : NULL);
+   UNLOCK();
+   return r;
+}
+
+/*
+ * The edges of the part of a window that is clear of notches and of the
+ * system's controls; 0 if the window is hidden or SDL can't tell.
+ */
+int usdl_safe_area(struct usdlwin *win, int *left, int *top, int *right,
+                   int *bottom)
+{
+   SDL_Rect a;
+   int r = 0;
+   LOCK();
+   if (is_open(win) && SDL_GetWindowSafeArea(win->win, &a)) {
+      *left = a.x;
+      *top = a.y;
+      *right = a.x + a.w;
+      *bottom = a.y + a.h;
+      r = 1;
+      }
+   UNLOCK();
+   return r;
+}
+
 struct usdlwin *usdl_open(char *title, int x, int y, int w, int h, int flags, void *owner)
 {
    struct usdlwin *r;
@@ -2732,6 +3280,56 @@ void usdl_global_pointer(int *x, int *y)
    LOCK();
    global_pointer_l(x, y);
    UNLOCK();
+}
+
+/*
+ * What is held down now while win has the keyboard focus: a character
+ * without modifiers, or an X11 keysym for a key that types none.
+ */
+static int keys_l(struct usdlwin *win, int *codes, int max)
+{
+   SDL_Window *f = SDL_GetKeyboardFocus();
+   const bool *st;
+   SDL_Keycode k;
+   int sc, count, n = 0, c, num = (SDL_GetModState() & SDL_KMOD_NUM) != 0;
+
+   if (f == NULL || lookup(SDL_GetWindowID(f)) != win) return 0;
+   st = SDL_GetKeyboardState(&count);
+   for (sc = 0; sc < count && n < max; sc++) {
+      if (!st[sc]) continue;
+      k = SDL_GetKeyFromScancode((SDL_Scancode)sc, SDL_KMOD_NONE, false);
+      switch (k) {
+         case SDLK_LSHIFT: case SDLK_RSHIFT: c = 0xFFE1; break;
+         case SDLK_LCTRL: case SDLK_RCTRL:   c = 0xFFE3; break;
+         case SDLK_LALT: case SDLK_RALT:
+         case SDLK_LGUI: case SDLK_RGUI:     c = 0xFFE9; break;
+         case SDLK_KP_ENTER:                 c = '\r'; break;
+         case SDLK_KP_PERIOD:                c = num ? '.' : 0xFF9F; break;
+         case SDLK_KP_DIVIDE:                c = '/'; break;
+         case SDLK_KP_MULTIPLY:              c = '*'; break;
+         case SDLK_KP_MINUS:                 c = '-'; break;
+         case SDLK_KP_PLUS:                  c = '+'; break;
+         default:
+            if ((c = keysym_of(k, 0, num)) != 0) break;
+            if (k >= SDLK_KP_1 && k <= SDLK_KP_9)
+               c = '1' + (int)(k - SDLK_KP_1);
+            else if (k == SDLK_KP_0)
+               c = '0';
+            else if (k > 0 && k <= 0x10FFFF)
+               c = (int)k;
+         }
+      if (c != 0) codes[n++] = c;
+      }
+   return n;
+}
+
+int usdl_keys(struct usdlwin *win, int *codes, int max)
+{
+   int r;
+   LOCK();
+   r = is_open(win) ? keys_l(win, codes, max) : 0;
+   UNLOCK();
+   return r;
 }
 
 char *usdl_get_clipboard(int utf8)

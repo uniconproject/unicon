@@ -2766,6 +2766,14 @@ static stringint siKeywords[] = {
          else
              fail;
          }
+      else if (strcmp(kname,"touch") == 0) {
+         tended struct descrip value;
+         switch (touch_last(&(p->AmperTinfo), &(p->AmperTouch), &value)) {
+            case RunError: runerr(0);
+            case Failed:   fail;
+            }
+         return value;
+         }
 #endif                                  /* Graphics */
       runerr(205, keyname);
       }

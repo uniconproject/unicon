@@ -33,6 +33,7 @@
 #define LINEWIDTH(w) ((w)->context->pen.lopnWidth.x)
 #define DISPLAYHEIGHT(w) devicecaps(w, VERTRES)
 #define DISPLAYWIDTH(w) devicecaps(w, HORZRES)
+#define WINDOWDPI(w) devicecaps(w, LOGPIXELSX)
 #define wflush(w) /* noop */
 #define SysColor unsigned long
 #define RED(x) GetRValue(x)
@@ -95,6 +96,7 @@
 #define KeyReleaseMask       4
 #define TouchInputMask       8
 #define WindowFocusMask      16
+#define GestureInputMask     32
 
 /*
  * something I think should be #defined
@@ -125,7 +127,7 @@
 /*
  * take an event into the four descriptors that begin with d, see evq_get()
  */
-#define EVQUEGET(ws,d) evq_get(ws, &(d))
+#define EVQUEGET(ws,d,ti) evq_get(ws, &(d), ti)
 #define EVQUEEMPTY(ws) (BlkD((ws)->listp,List)->size == 0)
 
 #define CLR_SHARED          0

@@ -1,0 +1,43 @@
+#
+# KeyPressed(w, k) without a key held down: the names that keys can have,
+# and the errors for those that they cannot.
+#
+global w
+
+procedure main()
+   local k
+
+   w := open("keypressed", "g", "size=80,60", "canvas=hidden") |
+      stop("no window: ", &errortext)
+
+   writes("known:")
+   every k := "space" | "enter" | "escape" | "tab" | "backspace" | "delete" |
+      "insert" | "home" | "end" | "pageup" | "pagedown" | "left" | "right" |
+      "up" | "down" | "shift" | "control" | "meta" | "f1" | "f12" |
+      "a" | "A" | "Left" | " " | "\e" | "+" | "é" | 7 do
+      writes(" ", ask(k))
+   write()
+
+   writes("not known:")
+   every k := "ab" | "" | "leftt" | "lef" | "f0" | "f13" | "éé" | 65361 do
+      writes(" ", ask(k))
+   write()
+
+   write("a list: ", ask([]))
+   write("one argument too many: ", ask("a", "b"))
+   write("held: ", KeyPressed(w) | "none")
+   write("held, with a null name: ", KeyPressed(w, &null) | "none")
+   &window := w
+   write("in &window: ", KeyPressed() | "none", ", ", KeyPressed("a") | "no")
+   write("events: ", *Pending(w))
+end
+
+procedure ask(k[])
+   local r
+   &error := 1
+   if KeyPressed ! ([w] ||| k) then r := "held"
+   else r := if &error = 0 then "error " || &errornumber else "up"
+   &error := 0
+   errorclear()
+   return r
+end

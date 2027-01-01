@@ -1346,8 +1346,10 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    ws->children = NULL;
    ws->parent = NULL;
 
-   ws->listp.dword = D_List;
+   winrsc_lock();                       /* threads look at every window */
    BlkLoc(ws->listp) = (union block *)tlp;
+   ws->listp.dword = D_List;
+   winrsc_unlock();
 
    /*
     * some attributes of the display and window are used in the context

@@ -263,8 +263,10 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
       return NULL;
       }
 
-   ws->listp.dword = D_List;
+   winrsc_lock();                       /* threads look at every window */
    BlkLoc(ws->listp) = (union block *) tlp;
+   ws->listp.dword = D_List;
+   winrsc_unlock();
    ws->width = ws->height = 0;
 
 #ifdef Graphics3D
@@ -718,11 +720,15 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
    /*
     * find a binding associated with the given window.
     */
+   winrsc_lock();                       /* other threads add and drop bindings */
    for (wb = wbndngs; wb; wb=wb->next) {
       ws = wb->window;
 
+      /* skip bindings still being opened, or whose parts are freed */
+      if (ws == NULL || wb->context == NULL) continue;
       if ((ws->win == hwnd) || (ws->iconwin == hwnd)) break;
       }
+   winrsc_unlock();
    if (msg == WM_QUIT) {
       wfreersc();
 #ifdef ConsoleWindow
@@ -3770,7 +3776,20 @@ LONG NumWindows = 0;
  * for server resources that could be shared across canvases/contexts.  On
  * Windows it serves the latter, shared resource role, notably for textures.
  */
+static wdp alc_display_l(char *s);
+
 wdp alc_display(char *s)
+   {
+   wdp wd;
+
+   winrsc_lock();
+   wd = alc_display_l(s);
+   winrsc_unlock();
+   return wd;
+   }
+
+/* alc_display(), with the lock held */
+static wdp alc_display_l(char *s)
    {
    int i;
    double g;
@@ -3822,7 +3841,6 @@ wbp w;
    if (getenv_r("ICONFONT", fnt, 255 ) == 0)
      icnfnt = fnt;
 
-   wc->serial = ++context_serial;
    wc->display = w->window->display;
    wc->bkmode = OPAQUE;        /* at present, only used in line drawing */
    wc->fg = RGB(0,0,0);
@@ -3854,7 +3872,10 @@ wbp w;
    wc->font->charwidth = 8; /* looks like a bug */
    wc->leading = 16;
 
+   winrsc_lock();
+   wc->serial = ++context_serial;
    GRFX_LINK(wc, wcntxts);
+   winrsc_unlock();
    return wc;
    }
 
@@ -3875,8 +3896,6 @@ wbp w;
 
    if (getenv_r("ICONFONT", fnt, 255 ) == 0)
      icnfnt=fnt;
-
-   wc->serial = ++context_serial;
 
    tmp.window = ws;
    tmp.context = wc;
@@ -3937,7 +3956,10 @@ wbp w;
    wc->a3d = wc2->a3d;
 #endif                                  /* Graphics3D */
 
+   winrsc_lock();
+   wc->serial = ++context_serial;
    GRFX_LINK(wc, wcntxts);
+   winrsc_unlock();
    return wc;
    }
 
@@ -3951,7 +3973,6 @@ wsp alc_winstate()
    CURTSTATE();
 
    GRFX_ALLOC(ws, _wstate);
-   ws->serial = ++canvas_serial;
    ws->bits = 1024;                             /* echo ON; others OFF */
    ws->filep = nulldesc;
    ws->listp = nulldesc;
@@ -3962,7 +3983,10 @@ wsp alc_winstate()
    ws->type = REAL_WSTATE;
    ws->texindex = -1;
 #endif                                  /* Graphics3D */
+   winrsc_lock();
+   ws->serial = ++canvas_serial;
    GRFX_LINK(ws, wstates);
+   winrsc_unlock();
    return ws;
    }
 
@@ -3972,9 +3996,12 @@ wsp alc_winstate()
 int free_window(ws)
 wsp ws;
    {
-   int i;
-   ws->refcount--;
-   if(ws->refcount == 0) {
+   int i, last;
+
+   winrsc_lock();
+   last = (--ws->refcount == 0);
+   winrsc_unlock();
+   if (last) {
 #ifdef Graphics3D
       if (ws->is_3D)
          free_3d_context(ws);
@@ -4017,7 +4044,10 @@ wsp ws;
          free(ws->child);
          }
       ws->child = 0;
+      winrsc_lock();
+      unbind_window(ws, NULL);
       GRFX_UNLINK(ws, wstates);
+      winrsc_unlock();
       }
    return 0;
    }
@@ -4028,8 +4058,12 @@ wsp ws;
 void free_context(wc)
 wcp wc;
    {
-   wc->refcount--;
-   if(wc->refcount == 0) {
+   int last;
+
+   winrsc_lock();
+   last = (--wc->refcount == 0);
+   winrsc_unlock();
+   if (last) {
       if (wc->cliprgn)
          DeleteObject(wc->cliprgn);
       wc->cliprgn = 0;
@@ -4053,7 +4087,10 @@ wcp wc;
          free(wc->font);
          }
       wc->font = 0;
+      winrsc_lock();
+      unbind_window(NULL, wc);
       GRFX_UNLINK(wc, wcntxts);
+      winrsc_unlock();
       }
    }
 

@@ -593,6 +593,9 @@ int checkOpenConsole( FILE *w, char *s );
    wbp  alc_wbinding    (void);
    void winrsc_lock     (void);
    void winrsc_unlock   (void);
+#ifndef SDLGraphics
+   void unbind_window   (wsp ws, wcp wc);
+#endif                                  /* SDLGraphics */
    wsp  alc_winstate    (void);
    int  atobool         (char *s);
    void c_push          (dptr l,dptr val);  /* in fstruct.r */

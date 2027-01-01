@@ -713,6 +713,11 @@ correct, even if the value of \texttt{i} is changed by another thread.
 
 \paragraph{Thread-safe data structures}
 
+Protecting a structure that several threads use is the responsibility of the
+program. Unless the threads only read it, every access to the structure must be
+protected with a mutex or a critical region, even when each thread assigns to
+elements that no other thread uses.
+
 In Unicon, mutexes are not just independent objects as described above, they are
 also attributes of other objects, namely attributes of the mutable data
 types. Any data structure in Unicon that can be used in a thread-unsafe manner

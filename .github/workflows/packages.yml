@@ -79,6 +79,9 @@ jobs:
         mkdir -p win-pkg
         cp Output/setup-unicon*.exe win-pkg/
 
+    - name: Check the graphics installer
+      run: sh config/scripts/ci-check-win-installer.sh win-pkg/setup-unicon*.exe graphics
+
     - name: Publish
       uses: actions/upload-artifact@v6
       with:
@@ -96,6 +99,9 @@ jobs:
         make WinInstaller
         mkdir -p win-pkg-nographics
         cp Output/setup-unicon*.exe win-pkg-nographics/
+
+    - name: Check the no-graphics installer
+      run: sh config/scripts/ci-check-win-installer.sh win-pkg-nographics/setup-unicon*.exe nographics
 
     - name: Publish no-graphics
       uses: actions/upload-artifact@v6

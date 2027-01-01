@@ -4795,7 +4795,8 @@ int mt_activate(dptr tvalp, dptr rslt, register struct b_coexpr *ncp)
 
 
 /*
- * activate the "&parent" co-expression from anywhere, if there is one
+ * activate the parent's co-expression (parentce()) from anywhere, if there
+ * is one
  */
 void actparent(int event)
    {
@@ -4803,8 +4804,7 @@ void actparent(int event)
 
    curpstate->eventcount.vword.integr++;
    MakeStr((char *)&allchars[FromAscii(event)&0xFF], 1, &parent->eventcode);
-   mt_activate(&(parent->eventcode), NULL,
-               (struct b_coexpr *)curpstate->parent->Mainhead);
+   mt_activate(&(parent->eventcode), NULL, parentce(curpstate));
    }
 #endif                                  /* MultiProgram */
 #endif                                  /* !COMPILER */

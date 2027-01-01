@@ -2253,7 +2253,7 @@ void c_exit(int i)
        * Give parent/EvGet() one cofail; bail if they come back.
        * Used to infinite loop a cofail to the parent here.
        */
-      co_chng(curpstate->parent->Mainhead, NULL, &dummy, A_Cofail, 1);
+      co_chng(parentce(curpstate), NULL, &dummy, A_Cofail, 1);
       }
 #endif                                  /* MultiProgram */
 

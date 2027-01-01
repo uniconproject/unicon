@@ -1,15 +1,23 @@
 #
 # selectcmd.icn: select() waits for what a command writes, on a pipe and on
 # a pty, with and without a timeout, and returns as soon as it is there.
+# Once the command has ended, select() returns the file and a read fails.
 #
 procedure main()
-   local cmd, mode
-   cmd := if &features == "MS Windows NT" then "cmd.exe /c echo hello"
-          else "echo hello"
-   every mode := "pr" | "prw" do {
-      try(cmd, mode, "no timeout")
-      try(cmd, mode, "a timeout", 20000)
+   local hello, silent, mode
+   if &features == "MS Windows NT" then {
+      hello := "cmd.exe /c echo hello"
+      silent := "cmd.exe /c exit"
       }
+   else {
+      hello := "echo hello"
+      silent := "sleep 1"
+      }
+   every mode := "pr" | "prw" do {
+      try(hello, mode, "no timeout")
+      try(hello, mode, "a timeout", 20000)
+      }
+   try(silent, "prw", "no output", 20000)
    write("nothing to wait for: ", *select([], 50))
 end
 
@@ -21,5 +29,6 @@ procedure try(cmd, mode, what, timeout)
    write(mode, ", ", what, ": ", *L, " ready",
          if gettimeofday().sec - t > 15 then ", late" else "")
    write(image(trim(read(p), '\r\n')) | "nothing to read")
+   write("then: ", image(read(p)) | "nothing to read")
    close(p)
 end

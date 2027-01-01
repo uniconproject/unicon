@@ -1260,8 +1260,13 @@ void ptclose(struct ptstruct *ptStruct)
       return;  /* structure is NULL, nothing to do */
 
 #if NT
-   CloseHandle(ptStruct->master_read);
-   CloseHandle(ptStruct->master_write);
+   /* the command sees the end of its input */
+   if (ptStruct->master_read != NULL)
+      CloseHandle(ptStruct->master_read);
+   if (ptStruct->master_write != NULL)
+      CloseHandle(ptStruct->master_write);
+   if (ptStruct->slave_pid != NULL)
+      CloseHandle(ptStruct->slave_pid);
 #else                                   /* NT */
    /* close the master and slave file descriptors */
    if (ptStruct->master_fd >= 0)
@@ -1291,10 +1296,8 @@ struct ptstruct *ptopen(char *command)
    char *tmps;
 #endif                                  /* MacOS || FreeBSD */
 #if NT
-   HANDLE hOutputReadMaster,hOutputRead,hOutputWrite;
-   HANDLE hInputWriteMaster,hInputRead,hInputWrite;
-   HANDLE hIOTmp;
-   HANDLE hStdIn = NULL;
+   HANDLE hOutputWrite, hInputRead;
+   int started;
    SECURITY_ATTRIBUTES sa;
    PROCESS_INFORMATION pi;
    STARTUPINFO si;
@@ -1316,6 +1319,9 @@ struct ptstruct *ptopen(char *command)
 #endif                                  /* !NT */
 
 #if NT
+   newPtStruct->master_read = newPtStruct->master_write = NULL;
+   newPtStruct->slave_pid = NULL;
+
    /* Set up the security attributes struct. */
    sa.nLength= sizeof(SECURITY_ATTRIBUTES);
    sa.lpSecurityDescriptor = NULL;
@@ -1327,8 +1333,16 @@ struct ptstruct *ptopen(char *command)
       }
 
    if (!CreatePipe(&hInputRead,&newPtStruct->master_write,&sa,0)) {
+      CloseHandle(hOutputWrite);
       EXITERROR(newPtStruct);
       }
+
+   /*
+    * No child is to hold this program's ends of the pipes: the command's
+    * input ends when this program closes it.
+    */
+   SetHandleInformation(newPtStruct->master_read, HANDLE_FLAG_INHERIT, 0);
+   SetHandleInformation(newPtStruct->master_write, HANDLE_FLAG_INHERIT, 0);
 
    /* Set up the start up info struct. */
    ZeroMemory(&si,sizeof(STARTUPINFO));
@@ -1339,10 +1353,18 @@ struct ptstruct *ptopen(char *command)
    si.hStdError  = hOutputWrite;
 
    /* Launch the process that you want to redirect */
-   if (!CreateProcess(NULL,command,NULL,NULL,TRUE,
-                      CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi)) {
+   started = CreateProcess(NULL,command,NULL,NULL,TRUE,
+                           CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi);
+   /*
+    * Only the command keeps its ends open, so that once it is gone a
+    * read ends instead of waiting for more.
+    */
+   CloseHandle(hOutputWrite);
+   CloseHandle(hInputRead);
+   if (!started) {
       EXITERROR(newPtStruct);
       }
+   CloseHandle(pi.hThread);
 
    /* Set global child process handle to cause threads to exit. */
    newPtStruct->slave_pid = pi.hProcess;
@@ -1541,9 +1563,13 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
 #endif                                  /* NT */
 
 #if NT
-   /* clear the buffer */
+   /*
+    * Clear the buffer.  ReadFile() waits for input.  The handle of a pipe
+    * is no object to wait on: it isn't signaled when input arrives, nor
+    * when the command ends.
+    */
    ZeroMemory(buffer,bufsiz);
-   if(WaitForSingleObject(ptStruct->master_read,waittime) != WAIT_FAILED) {
+   {
 #else                                   /* NT */
 
    /*
@@ -1624,7 +1650,6 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
          } /* while */
          } /* if we had input before timeout */
 #if NT
-      else ret = -1;
       if (ret == 0)
          ret = -1;
 #else                                   /* NT */
@@ -2318,7 +2343,8 @@ struct b_list *findactivepty(struct b_list *lps)
          /* a pty that is closed has neither of these */
          if ((fp->status & (Fs_Pty | Fs_Read)) != (Fs_Pty | Fs_Read))
             continue;
-         if (PeekNamedPipe(fp->fd.pt->master_read, NULL, 0, NULL, &n, NULL) &&
+         /* a pty whose command is gone can be read: the read ends at once */
+         if (!PeekNamedPipe(fp->fd.pt->master_read, NULL, 0, NULL, &n, NULL) ||
              n > 0) {
             if (is:null(d)) {
                BlkLoc(d) = (union block *)alclist(0, MinListSlots);

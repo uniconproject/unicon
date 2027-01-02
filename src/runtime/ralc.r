@@ -30,7 +30,7 @@ static struct region *findgap   (struct region *curr, word nbytes);
 #endif                                  /* Concurrent */
 
 extern word alcnum;
-#if NT && defined(NativeCoswitch)
+#if (NT || defined(MacOS)) && defined(NativeCoswitch)
 extern struct b_coexpr *stkspare;
 
 /*
@@ -46,9 +46,9 @@ static struct b_coexpr *newstack(void)
    stkspare = ep->nextstk;
    return ep;
    }
-#else                                   /* NT && NativeCoswitch */
+#else                                   /* (NT || MacOS) && NativeCoswitch */
 #define newstack() (struct b_coexpr *)malloc((msize)stksize)
-#endif                                  /* NT && NativeCoswitch */
+#endif                                  /* (NT || MacOS) && NativeCoswitch */
 extern word alcmax;
 #ifdef Concurrent
 extern unsigned long long coexp_avail;

@@ -95,9 +95,9 @@ static AtomicWord gcthreads = 1;        /* threads at the last collection */
 #endif                                  /* Concurrent */
 static AtomicWord livebytes = 0; /* in all regions after the last collection */
 word alcnum = 0;                /* co-expressions allocated since g.c. */
-#if NT && defined(NativeCoswitch)
+#if (NT || defined(MacOS)) && defined(NativeCoswitch)
 struct b_coexpr *stkspare = NULL;       /* stacks freed by the last g.c. */
-#endif                                  /* NT && NativeCoswitch */
+#endif                                  /* (NT || MacOS) && NativeCoswitch */
 word alcmax = AlcMax;           /* co-expressions allowed before a g.c. */
 #ifdef Concurrent
 unsigned long long coexp_avail = 0;  /* available memory, read since last g.c. */
@@ -2149,7 +2149,7 @@ static void cofree()
     *  The list is traversed and each stack that was not marked
     *  is freed.
     */
-#if NT && defined(NativeCoswitch)
+#if (NT || defined(MacOS)) && defined(NativeCoswitch)
    /*
     * Give up the spare stacks that nothing took since the last collection.
     */
@@ -2157,7 +2157,7 @@ static void cofree()
       stkspare = xep->nextstk;
       free((pointer)xep);
       }
-#endif                                  /* NT && NativeCoswitch */
+#endif                                  /* (NT || MacOS) && NativeCoswitch */
    ep = &stklist;
    while (*ep != NULL) {
 
@@ -2185,9 +2185,9 @@ static void cofree()
             coclean(xep);
          #endif                         /* CoClean */
 
-#if NT && defined(NativeCoswitch)
+#if (NT || defined(MacOS)) && defined(NativeCoswitch)
          /*
-          * Windows takes a freed block of this size back at once, and a
+          * Windows and macOS take back a freed block of this size, and a
           * new one costs a page fault for every page touched.  Keep the
           * stack for alccoexp(), unless it is the block of a program.
           */
@@ -2199,7 +2199,7 @@ static void cofree()
             stkspare = xep;
             continue;
             }
-#endif                                  /* NT && NativeCoswitch */
+#endif                                  /* (NT || MacOS) && NativeCoswitch */
 
 #ifdef MultiProgram
          if (xep + 1 == (struct b_coexpr *)xep->program)

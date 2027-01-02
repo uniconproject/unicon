@@ -1712,6 +1712,19 @@ char *sock_unbracket(char *host, char *buf, int buflen)
    return buf;
 }
 
+/*
+ * Is service a port number up to 65535, or no number at all?
+ */
+static int sock_port_ok(char *service)
+{
+   word n = 0;
+
+   for (; isdigit((unsigned char)*service); service++)
+      if ((n = n * 10 + (*service - '0')) > 65535)
+         return 0;
+   return 1;
+}
+
 struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family){
   int nohost = 0, rc, sock, proto;
   struct addrinfo hints, *res0;
@@ -1729,6 +1742,12 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
         return NULL;
         }
      service = p;
+     }
+
+  /* Most resolvers take a larger port number and wrap it around. */
+  if (service != NULL && !sock_port_ok(service)) {
+     set_gaierrortext(EAI_SERVICE);
+     return NULL;
      }
 
   if (addr == NULL || addr[0] == '\0')

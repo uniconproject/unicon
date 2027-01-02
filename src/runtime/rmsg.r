@@ -726,7 +726,11 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    p = strrchr(smtpserver, ':');
    if (p != NULL && p[1] != '\0' && strspn(p+1, "0123456789") == strlen(p+1)
        && (strchr(smtpserver, ':') == p || (smtpserver[0] == '[' && p[-1] == ']'))) {
-      port = atoi(p+1);
+      if (strlen(p+1) > 5 || (port = atoi(p+1)) > 65535) {
+         set_gaierrortext(EAI_SERVICE);
+         Mexcept(TP_EHOST, NULL, NULL);
+         return;
+         }
       *p = '\0';
       }
    if (smtpserver[0] == '[' && (p = strchr(smtpserver, ']')) != NULL && p[1] == '\0') {

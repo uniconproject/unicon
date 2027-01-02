@@ -19,11 +19,11 @@ endif
 ifeq ($(findstring secure shell,$(UCFEAT)),)
 SKIP += ssh
 endif
-# msghttp, msgpost, msgchunk, msgnohost, msgpop and msgsmtp need the
-# "messaging" feature (open() mode "m"), and msgpop and msgsmtp run their
-# servers in a thread.
+# badport, msghttp, msgpost, msgchunk, msgnohost, msgpop and msgsmtp need
+# the "messaging" feature (open() mode "m"), and msgpop and msgsmtp run
+# their servers in a thread.
 ifeq ($(findstring messaging,$(UCFEAT)),)
-SKIP += msghttp msgpost msgchunk msgnohost msgpop msgsmtp
+SKIP += badport msghttp msgpost msgchunk msgnohost msgpop msgsmtp
 else
 ifeq ($(findstring concurrent threads,$(UCFEAT)),)
 SKIP += msgpop msgsmtp

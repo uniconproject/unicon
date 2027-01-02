@@ -65,6 +65,24 @@ void bind_context(wbp w, wcp wc)
    winrsc_unlock();
    }
 
+#ifndef SDLGraphics
+/*
+ * clear the binding pointers to a window state or context about to be
+ * freed, so that the search for the window of an event skips the binding
+ * until free_binding() takes it off the list.  The caller holds
+ * winrsc_lock().
+ */
+void unbind_window(wsp ws, wcp wc)
+   {
+   wbp wb;
+
+   for (wb = wbndngs; wb; wb = wb->next) {
+      if (ws && wb->window == ws) wb->window = NULL;
+      if (wc && wb->context == wc) wb->context = NULL;
+      }
+   }
+#endif                                  /* SDLGraphics */
+
 /*
  * allocate a window binding structure
  */

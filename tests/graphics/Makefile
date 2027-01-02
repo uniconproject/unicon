@@ -39,10 +39,11 @@ ifneq ($(findstring ;X Windows;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT))
 GFXTESTS += utf8text
 endif
 
-# graphics from several threads at once, where threads run at once; not
-# on MS Windows graphics, whose window lists and labels have no lock yet
+# graphics from several threads at once, where threads run at once: with
+# windows of their own, and sharing windows
 ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
-THRTESTS = gfxthreads
+OWNTESTS = gfxwindows
+THRTESTS = $(OWNTESTS) gfxthreads
 endif
 
 # Event(w, t) timing out
@@ -92,9 +93,12 @@ endif
 endif
 endif
 
-# MS Windows graphics draws on the desktop
-ifneq ($(findstring ;MS Windows;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS) $(EVTESTS)
+# MS Windows graphics draws on the desktop.  "MS Windows" is a feature of a
+# build without graphics too.  Only the thread that opened a
+# window there gets its events and can close it, so threads cannot share
+# windows as gfxthreads does.
+ifneq ($(and $(findstring ;MS Windows;,$(UCFEAT)),$(findstring ;graphics;,$(UCFEAT))),)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(OWNTESTS)
 TEST_ENV = $(TIMEOUT)
 endif
 

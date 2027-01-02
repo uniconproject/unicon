@@ -721,10 +721,11 @@ UNICONWT
 UNICONWX
 UNICONT
 UNICONX
-NM
 PGO_USE_CFLAGS
 PGO_GEN_CFLAGS
 PGO
+NM
+DLLTOOL
 ALLOCA
 AR
 RANLIB
@@ -9849,6 +9850,257 @@ case $unicon_host in
         ;;
 esac
 
+if test "x$NT" = "xNT" && test "x$ARCHBITS" = "x64"; then
+  if test -n "$ac_tool_prefix"; then
+  # Extract the first word of "${ac_tool_prefix}dlltool", so it can be a program name with args.
+set dummy ${ac_tool_prefix}dlltool; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_DLLTOOL+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  if test -n "$DLLTOOL"; then
+  ac_cv_prog_DLLTOOL="$DLLTOOL" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_DLLTOOL="${ac_tool_prefix}dlltool"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi
+fi
+DLLTOOL=$ac_cv_prog_DLLTOOL
+if test -n "$DLLTOOL"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $DLLTOOL" >&5
+printf "%s\n" "$DLLTOOL" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+
+fi
+if test -z "$ac_cv_prog_DLLTOOL"; then
+  ac_ct_DLLTOOL=$DLLTOOL
+  # Extract the first word of "dlltool", so it can be a program name with args.
+set dummy dlltool; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_ac_ct_DLLTOOL+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  if test -n "$ac_ct_DLLTOOL"; then
+  ac_cv_prog_ac_ct_DLLTOOL="$ac_ct_DLLTOOL" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_ac_ct_DLLTOOL="dlltool"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi
+fi
+ac_ct_DLLTOOL=$ac_cv_prog_ac_ct_DLLTOOL
+if test -n "$ac_ct_DLLTOOL"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_ct_DLLTOOL" >&5
+printf "%s\n" "$ac_ct_DLLTOOL" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+  if test "x$ac_ct_DLLTOOL" = x; then
+    DLLTOOL=""
+  else
+    case $cross_compiling:$ac_tool_warned in
+yes:)
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: using cross tools not prefixed with host triplet" >&5
+printf "%s\n" "$as_me: WARNING: using cross tools not prefixed with host triplet" >&2;}
+ac_tool_warned=yes ;;
+esac
+    DLLTOOL=$ac_ct_DLLTOOL
+  fi
+else
+  DLLTOOL="$ac_cv_prog_DLLTOOL"
+fi
+
+  if test -n "$ac_tool_prefix"; then
+  # Extract the first word of "${ac_tool_prefix}nm", so it can be a program name with args.
+set dummy ${ac_tool_prefix}nm; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_NM+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  if test -n "$NM"; then
+  ac_cv_prog_NM="$NM" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_NM="${ac_tool_prefix}nm"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi
+fi
+NM=$ac_cv_prog_NM
+if test -n "$NM"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $NM" >&5
+printf "%s\n" "$NM" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+
+fi
+if test -z "$ac_cv_prog_NM"; then
+  ac_ct_NM=$NM
+  # Extract the first word of "nm", so it can be a program name with args.
+set dummy nm; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_ac_ct_NM+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  if test -n "$ac_ct_NM"; then
+  ac_cv_prog_ac_ct_NM="$ac_ct_NM" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_ac_ct_NM="nm"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi
+fi
+ac_ct_NM=$ac_cv_prog_ac_ct_NM
+if test -n "$ac_ct_NM"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_ct_NM" >&5
+printf "%s\n" "$ac_ct_NM" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+  if test "x$ac_ct_NM" = x; then
+    NM="nm"
+  else
+    case $cross_compiling:$ac_tool_warned in
+yes:)
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: using cross tools not prefixed with host triplet" >&5
+printf "%s\n" "$as_me: WARNING: using cross tools not prefixed with host triplet" >&2;}
+ac_tool_warned=yes ;;
+esac
+    NM=$ac_ct_NM
+  fi
+else
+  NM="$ac_cv_prog_NM"
+fi
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for delay-loaded DLLs" >&5
+printf %s "checking for delay-loaded DLLs... " >&6; }
+if test ${ac_cv_delayload+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+
+    ac_cv_delayload=no
+    printf 'EXPORTS\nglFinish\n' > conftest.def
+    if test -n "$DLLTOOL" &&
+       $DLLTOOL -d conftest.def -D opengl32.dll -y libconftest.a 2>/dev/null; then
+      ac_save_LIBS=$LIBS
+      LIBS="libconftest.a $LIBS"
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <windows.h>
+#include <GL/gl.h>
+
+int
+main (void)
+{
+glFinish();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_delayload=yes
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+      LIBS=$ac_save_LIBS
+    fi
+    rm -f conftest.def libconftest.a
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_delayload" >&5
+printf "%s\n" "$ac_cv_delayload" >&6; }
+  if test "x$ac_cv_delayload" != "xyes"; then
+    DLLTOOL=
+  fi
+else
+  DLLTOOL=
+fi
+
 if test x"$asan" = x"yes" ; then
   CFDYN="$CFDYN -fsanitize=address"
   LDDYN="$LDDYN -fsanitize=address"
@@ -9888,9 +10140,6 @@ PGO_USE_CFLAGS=
 if test x"$pgo" = x"yes" ; then
   if test x"$cross_compiling" = x"yes" ; then
     as_fn_error $? "--enable-pgo runs the test suite with the iconx it builds, so it cannot be used when cross-compiling" "$LINENO" 5
-  fi
-  if test x"$unicon_os" = x"windows" ; then
-    as_fn_error $? "--enable-pgo is not supported on Windows yet" "$LINENO" 5
   fi
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CC is gcc and not clang" >&5
 printf %s "checking whether $CC is gcc and not clang... " >&6; }
@@ -10272,6 +10521,7 @@ if test x"$debug" = x"yes" ; then
 else
   STRIP="strip $DASHX"
 fi
+
 
 
 
@@ -11606,7 +11856,8 @@ fi
 printf "%s\n" "$uni_cv_func_getpwent" >&6; }
  if test "x$uni_cv_func_getpwent" = xyes
 then :
-  printf "%s\n" "#define HAVE_GETPWENT 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_GETPWENT 1" >>confdefs.h
 
 fi
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for setpwent in <pwd.h>" >&5
@@ -11639,7 +11890,8 @@ fi
 printf "%s\n" "$uni_cv_func_setpwent" >&6; }
  if test "x$uni_cv_func_setpwent" = xyes
 then :
-  printf "%s\n" "#define HAVE_SETPWENT 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_SETPWENT 1" >>confdefs.h
 
 fi
 
@@ -11673,7 +11925,8 @@ fi
 printf "%s\n" "$uni_cv_func_getgrent" >&6; }
  if test "x$uni_cv_func_getgrent" = xyes
 then :
-  printf "%s\n" "#define HAVE_GETGRENT 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_GETGRENT 1" >>confdefs.h
 
 fi
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for setgrent in <grp.h>" >&5
@@ -11706,7 +11959,8 @@ fi
 printf "%s\n" "$uni_cv_func_setgrent" >&6; }
  if test "x$uni_cv_func_setgrent" = xyes
 then :
-  printf "%s\n" "#define HAVE_SETGRENT 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_SETGRENT 1" >>confdefs.h
 
 fi
 
@@ -11740,7 +11994,8 @@ fi
 printf "%s\n" "$uni_cv_func_sethostent" >&6; }
  if test "x$uni_cv_func_sethostent" = xyes
 then :
-  printf "%s\n" "#define HAVE_SETHOSTENT 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_SETHOSTENT 1" >>confdefs.h
 
 fi
 
@@ -11774,7 +12029,8 @@ fi
 printf "%s\n" "$uni_cv_func_getdomainname" >&6; }
  if test "x$uni_cv_func_getdomainname" = xyes
 then :
-  printf "%s\n" "#define HAVE_GETDOMAINNAME 1" >>confdefs.h
+
+printf "%s\n" "#define HAVE_GETDOMAINNAME 1" >>confdefs.h
 
 fi
 
@@ -11829,6 +12085,7 @@ fi
 if test "x$inlinegen" = "xyes"; then
 
 printf "%s\n" "#define InlineGenerators 1" >>confdefs.h
+
 fi
 
 if test "x$unicode" = "xyes" || test "x$unicode" = "xon" ; then
@@ -12817,6 +13074,7 @@ if test "x$SDL3_HOME" = "x" ; then
   fi
 fi
 
+
 if test "x$SDL3_HOME" = "x" ; then
   if test "x$unicon_os" = "xmacos" ; then
     if test -f "/opt/homebrew/include/SDL3/SDL.h" ; then
@@ -13501,15 +13759,19 @@ if test "x$freetype_HOME" = "x" ; then
         FREETYPE_HOME=/usr
       fi
    fi
-   if test "x$freetype_HOME" = "x" ; then
-     if test "x$unicon_os" = "xmacos" ; then
-       if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
-         freetype_HOME=/opt/homebrew
-       elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
-         freetype_HOME=/usr/local
-       fi
-     fi
-   fi
+   # The search above misses Homebrew on Apple Silicon, and on Intel it
+   # finds /usr/local without adding it to the link line.
+
+if test "x$freetype_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
+      freetype_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
+      freetype_HOME=/usr/local
+    fi
+  fi
+fi
+
    if test "x$freetype_HOME" != "x" ; then
       FREETYPE_HOME=$freetype_HOME
    fi
@@ -14072,9 +14334,13 @@ if test "x$fontconfig_HOME" = "x" ; then
   fi
 fi
 
-if test "x$freetype_HOME" != "x/opt/X11" && \
-   test "x$freetype_HOME" != "x/usr/X11" && \
-   test "x$freetype_HOME" != "x/usr/X11R6" ; then
+  # SDL calls this. Homebrew fontconfig matches Homebrew FreeType.
+  # Leave it alone when FreeType came from XQuartz, so Xft does not
+  # link a second FreeType.
+  if test "x$freetype_HOME" != "x/opt/X11" && \
+     test "x$freetype_HOME" != "x/usr/X11" && \
+     test "x$freetype_HOME" != "x/usr/X11R6" ; then
+
 if test "x$fontconfig_HOME" = "x" ; then
   if test "x$unicon_os" = "xmacos" ; then
     if test -f "/opt/homebrew/include/fontconfig/fontconfig.h" ; then
@@ -14084,8 +14350,8 @@ if test "x$fontconfig_HOME" = "x" ; then
     fi
   fi
 fi
-fi
 
+  fi
 
 if test  x${fontconfig_HOME} != "x"
 then
@@ -15087,15 +15353,19 @@ if test "x$freetype_HOME" = "x" ; then
         FREETYPE_HOME=/usr
       fi
    fi
-   if test "x$freetype_HOME" = "x" ; then
-     if test "x$unicon_os" = "xmacos" ; then
-       if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
-         freetype_HOME=/opt/homebrew
-       elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
-         freetype_HOME=/usr/local
-       fi
-     fi
-   fi
+   # The search above misses Homebrew on Apple Silicon, and on Intel it
+   # finds /usr/local without adding it to the link line.
+
+if test "x$freetype_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
+      freetype_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
+      freetype_HOME=/usr/local
+    fi
+  fi
+fi
+
    if test "x$freetype_HOME" != "x" ; then
       FREETYPE_HOME=$freetype_HOME
    fi
@@ -16142,6 +16412,7 @@ if test "x$jpeg_HOME" = "x" ; then
   fi
 fi
 
+
 if test "x$jpeg_HOME" = "x" ; then
   if test "x$unicon_os" = "xmacos" ; then
     if test -f "/opt/homebrew/include/jpeglib.h" ; then
@@ -16468,6 +16739,7 @@ if test "x$png_HOME" = "x" ; then
     fi
   fi
 fi
+
 
 if test "x$png_HOME" = "x" ; then
   if test "x$unicon_os" = "xmacos" ; then
@@ -24159,7 +24431,7 @@ printf "%s\n" "#define HAVE_TZNAME 1" >>confdefs.h
   fi
 fi
 
-     { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for timezone external" >&5
+           { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for timezone external" >&5
 printf %s "checking for timezone external... " >&6; }
 if test ${mb_cv_var_timezone+y}
 then :

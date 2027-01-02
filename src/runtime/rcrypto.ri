@@ -4145,9 +4145,22 @@ static int cg_alg(void *h, dptr rv)
 static int cg_cipher(void *h, dptr rv)
 {
    struct CryptoFile *cf = h;
+   const char *name, *lname;
+   char buf[64];
+   int i;
+
    if (cf->cipher == NULL)
       return FILEPEEK_FAIL;
-   return crypto_peek_alcstr((char *)EVP_CIPHER_name(cf->cipher), rv);
+   name = EVP_CIPHER_name(cf->cipher);
+   if (strncmp(name, "id-", 3) == 0 &&
+       (lname = OBJ_nid2ln(EVP_CIPHER_nid(cf->cipher))) != NULL) {
+      /* OpenSSL's "id-aes256-GCM" has the usual name in lower case. */
+      for (i = 0; lname[i] != '\0' && i < (int)sizeof(buf) - 1; i++)
+         buf[i] = toupper((unsigned char)lname[i]);
+      buf[i] = '\0';
+      name = buf;
+      }
+   return crypto_peek_alcstr((char *)name, rv);
 }
 
 static int cg_subject(void *h, dptr rv)

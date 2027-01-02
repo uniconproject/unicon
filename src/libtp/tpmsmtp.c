@@ -57,6 +57,41 @@ static const char* smtpreplytext(const char* buf)
   return (strlen(buf) > 4) ? buf + 4 : "";
 }
 
+/*
+ * Write a part of a message.  A line ends with CRLF, so a newline alone
+ * gets its CR, and a dot that starts a line is doubled, so that a line
+ * with only a dot does not end the message (RFC 5321 2.3.8, 4.5.2).
+ * Returns n, or -1 if a write fails.
+ */
+ssize_t smtpwrite(Tp_t* tp, const char* s, size_t n)
+{
+  Tpdisc_t* disc = tp->disc;
+  char buf[4096];
+  size_t i, len = 0;
+  int last = tp->lastbyte;
+
+  for (i = 0; i < n; i++) {
+    if (len > sizeof(buf) - 2) {
+      if (disc->writef(buf, len, disc) < 0) {
+        return -1;
+      }
+      len = 0;
+    }
+    if (s[i] == '.' && last == '\n') {
+      buf[len++] = '.';
+    }
+    else if (s[i] == '\n' && last != '\r') {
+      buf[len++] = '\r';
+    }
+    last = buf[len++] = s[i];
+  }
+  if (len > 0 && disc->writef(buf, len, disc) < 0) {
+    return -1;
+  }
+  tp->lastbyte = last;
+  return n;
+}
+
 int smtpbegin(Tp_t* tp, Tprequest_t* req)
 {
   Tpdisc_t* disc = tp->disc;
@@ -102,7 +137,11 @@ int smtpbegin(Tp_t* tp, Tprequest_t* req)
          return (-1);
          }
       while (more > 0) more = smtpreadreply(disc, buf, sizeof(buf));
-      _tpsends(disc, "%s\r\n", req->header ? req->header : "");
+      if (req->header) {
+        disc->writef(req->header, strlen(req->header), disc);
+      }
+      tp->mailing = 1;
+      tp->lastbyte = '\n';
       TPENTER(tp, WRITING);
       break;
 
@@ -141,7 +180,11 @@ Tpresponse_t* smtpend(Tp_t* tp)
   resp->header = NULL;
 
   if (TPIN(tp, WRITING)) {
-     disc->writef("\r\n.\r\n", 5, disc);
+     if (tp->lastbyte != '\n') {
+       disc->writef("\r\n", 2, disc);
+       }
+     tp->mailing = 0;
+     disc->writef(".\r\n", 3, disc);
      }
   /*
    * Collect the text of every line of the reply.  nleft is the room

@@ -30,6 +30,25 @@ static struct region *findgap   (struct region *curr, word nbytes);
 #endif                                  /* Concurrent */
 
 extern word alcnum;
+#if (NT || defined(MacOS)) && defined(NativeCoswitch)
+extern struct b_coexpr *stkspare;
+
+/*
+ * newstack - a stack for a co-expression, one that the last collection
+ *  freed if there is any.  The caller holds MTX_ALCNUM.
+ */
+static struct b_coexpr *newstack(void)
+   {
+   struct b_coexpr *ep = stkspare;
+
+   if (ep == NULL)
+      return (struct b_coexpr *)malloc((msize)stksize);
+   stkspare = ep->nextstk;
+   return ep;
+   }
+#else                                   /* (NT || MacOS) && NativeCoswitch */
+#define newstack() (struct b_coexpr *)malloc((msize)stksize)
+#endif                                  /* (NT || MacOS) && NativeCoswitch */
 extern word alcmax;
 #ifdef Concurrent
 extern unsigned long long coexp_avail;
@@ -324,14 +343,14 @@ struct b_coexpr *alccoexp()
 
    if (alcnum > alcmax) DO_COLLECT(Static);
 
-   ep = (struct b_coexpr *)malloc((msize)stksize);
+   ep = newstack();
 
    /*
     * If malloc failed, attempt to free some co-expression blocks and retry.
     */
    if (ep == NULL) {
       DO_COLLECT(Static);
-      ep = (struct b_coexpr *)malloc((msize)stksize);
+      ep = newstack();
       }
 
    if (ep == NULL){
@@ -383,7 +402,7 @@ struct b_coexpr *alccoexp()
 
 #ifdef PthreadCoswitch
 {
-   makesem(ep);
+   ep->semp = NULL;                     /* needsem() makes it */
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
@@ -445,7 +464,7 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
       }
    else
 #endif                                  /* MultiProgram */
-     ep = (struct b_coexpr *)malloc((msize)stksize);
+     ep = newstack();
 
    /*
     * If malloc failed, attempt to free some co-expression blocks and retry.
@@ -461,7 +480,7 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
          }
       else
 #endif                                  /* MultiProgram */
-         ep = (struct b_coexpr *)malloc((msize)stksize);
+         ep = newstack();
       }
    if (ep == NULL){
       MUTEX_UNLOCKID(MTX_ALCNUM);
@@ -545,7 +564,7 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 
 #ifdef PthreadCoswitch
 {
-   makesem(ep);
+   ep->semp = NULL;                     /* needsem() makes it */
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;

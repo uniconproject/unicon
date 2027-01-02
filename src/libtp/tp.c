@@ -463,6 +463,9 @@ ssize_t tp_write(Tp_t* tp, void* buf, size_t n)
       return (-1);
     }
   }
+  if (tp->mailing) {
+    return smtpwrite(tp, buf, n);
+  }
   return (disc->writef(buf, n, disc));
 }
 

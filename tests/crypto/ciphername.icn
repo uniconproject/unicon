@@ -1,0 +1,15 @@
+#
+# ciphername.icn -- f["cipher"] is the usual name of the cipher.
+#
+procedure main()
+   local key, name, f
+
+   key := open(repl("k", 32), "er") | stop("key: ", &errortext)
+   every name := "aes-256-gcm" | "aes-128-gcm" | "aes-256-cbc" |
+                 "chacha20-poly1305" do {
+      f := open(key, "e", "op=encrypt", "cipher=" || name) |
+         stop(name, ": ", &errortext)
+      write(name, ": ", f["cipher"])
+      close(f)
+      }
+end

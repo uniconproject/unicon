@@ -2175,6 +2175,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
       } while (0)
 
 #define CREATE_CE_THREAD(cp, t_stksize, msg) do {                       \
+        needsem(cp);                                                    \
         THREAD_CREATE(cp, t_stksize, msg);                              \
         cp->alive = 1;                                                  \
         cp->have_thread = 1;                                            \

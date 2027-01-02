@@ -1,0 +1,20 @@
+#
+# badport.icn -- open() fails for a port number above 65535, for clients
+# and servers, TCP and UDP, and for a mail server's port.
+#
+
+procedure main()
+   local addr, mode, port
+
+   every mode := "n" | "nl" | "nu" | "nul" do {
+      addr := if find("l", mode) then ":" else "127.0.0.1:"
+      every port := 65536 | 65537 | 99999 | 2 ^ 32 + 5398 do
+         write(mode, " ", port, ": ",
+               if close(open(addr || port, mode, 200)) then "opened"
+               else "fails")
+      }
+   setenv("UNICON_SMTPSERVER", "127.0.0.1:65561")
+   setenv("UNICON_USERADDRESS", "me@example.com")
+   write("mail: ", if close(open("mailto:bob@example.com", "m")) then "opened"
+                   else "fails " || &errornumber)
+end

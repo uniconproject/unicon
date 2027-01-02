@@ -1,0 +1,216 @@
+#
+# Graphics from several threads at once, where each thread uses windows of
+# its own: opening the first windows, reading and writing GIF files,
+# allocating colors, opening, cloning, coupling and closing windows,
+# hidden or on the screen, and looking for a window with an event.  The runtime keeps lists of all windows.
+#
+
+global problems, seen
+
+procedure main()
+   problems := mutex([])
+   seen := 0
+   firstwindows()
+   gifs()
+   colors()
+   windows()
+   active()
+   every write(!problems)
+end
+
+procedure report(part, T)
+   every wait(!T)
+   write(part, ": ", if *problems = seen then "ok" else "FAILED")
+   seen := *problems
+end
+
+#
+# Four threads open the program's first windows at once; one of them
+# becomes the window that &x, &y, &row and &col refer to.
+#
+procedure firstwindows()
+   local T, k, L
+   L := mutex([])
+   T := []
+   every k := 1 to 4 do
+      put(T, thread put(L, open("first" || k, "g", "canvas=hidden",
+                                "size=40,30")))
+   every wait(!T)
+   *L = 4 | put(problems, "first windows: only " || *L || " opened")
+   &x := 30
+   integer(&col) > 0 | put(problems, "first windows: &col is " || image(&col))
+   every close(!L)
+   report("first windows", [])
+end
+
+#
+# Four threads read the same GIF file, each into a window of its own, and
+# write and read back GIF files of their own.  Each must get the picture
+# that one thread alone gets.
+#
+procedure gifs()
+   local r, want, T, k
+   r := open("ref", "g", "canvas=hidden", "size=256,256") | stop("no window")
+   ReadImage(r, test_srcdir() || "unicon.gif") | stop("cannot read unicon.gif")
+   want := sample(r)
+   close(r)
+   T := []
+   every k := 1 to 4 do
+      put(T, thread gifworker(k, want, 25))
+   report("gif", T)
+end
+
+procedure gifworker(k, want, n)
+   local w, fn
+   # first, reads with little in between: a small window draws quickly
+   w := open("gif" || k, "g", "canvas=hidden", "size=10,10") |
+      return put(problems, "gif thread " || k || ": no window")
+   every 1 to 4 * n do
+      ReadImage(w, test_srcdir() || "unicon.gif") |
+         return put(problems, "gif thread " || k || ": ReadImage failed")
+   close(w)
+   w := open("gif" || k, "g", "canvas=hidden", "size=256,256") |
+      return put(problems, "gif thread " || k || ": no window")
+   fn := "local/gfxwindows" || k || ".gif"
+   every 1 to n do {
+      EraseArea(w)
+      ReadImage(w, test_srcdir() || "unicon.gif") |
+         return put(problems, "gif thread " || k || ": ReadImage failed")
+      sample(w) == want |
+         return put(problems, "gif thread " || k || ": wrong picture read")
+      WriteImage(w, fn) |
+         return put(problems, "gif thread " || k || ": WriteImage failed")
+      EraseArea(w)
+      ReadImage(w, fn) |
+         return put(problems, "gif thread " || k || ": cannot read " || fn)
+      sample(w) == want |
+         return put(problems, "gif thread " || k || ": wrong picture written")
+      }
+   close(w)
+   remove(fn)
+end
+
+#
+# A few pixels along the diagonal and across the middle
+#
+procedure sample(w)
+   local s, i
+   s := ""
+   every i := 8 to 248 by 16 do
+      s ||:= Pixel(w, i, i, 1, 1) || ";" || Pixel(w, i, 128, 1, 1) || ";"
+   return s
+end
+
+#
+# Each thread opens a window, clones it, couples the two and closes them,
+# over and over: the window states, contexts and displays they share are
+# counted by all of them.
+#
+procedure windows()
+   local T, k
+   T := []
+   every k := 1 to 4 do
+      put(T, thread winworker(k, 100, "canvas=hidden"))
+   report("windows", T)
+   # windows on the screen also wait for the window system, which may
+   # hand one thread's events to another.  SDL graphics on macOS opens
+   # them only from the main thread (AppKit allows no other), so there
+   # this part has nothing to try.
+   T := []
+   if not (&features == "MacOS" & &features == "SDL graphics") then
+      every k := 1 to 4 do
+         put(T, thread winworker(k, 20, "canvas=normal"))
+   report("visible windows", T)
+end
+
+procedure winworker(k, n, canvas)
+   local w, c, cp
+   every 1 to n do {
+      w := open("w" || k, "g", canvas, "size=40,30") |
+         return put(problems, "window thread " || k || ": no window")
+      c := Clone(w, "fg=red") |
+         return put(problems, "window thread " || k || ": no clone")
+      cp := Couple(w, c) |
+         return put(problems, "window thread " || k || ": no couple")
+      DrawLine(cp, 0, 0, 10, 10)
+      close(cp)
+      close(c)
+      close(w)
+      }
+end
+
+#
+# Four threads each draw in hundreds of colors no other thread uses, so
+# the display's color table grows while the others use it.  Each pixel
+# must come back in the color it was drawn in.
+#
+procedure colors()
+   local T, k
+   T := []
+   every k := 1 to 4 do
+      put(T, thread colorworker(k, 300))
+   report("colors", T)
+end
+
+procedure colorworker(k, n)
+   local w, i, c
+   w := open("c" || k, "g", "canvas=hidden", "size=20,20") |
+      return put(problems, "color thread " || k || ": no window")
+   every i := 1 to n do {
+      c := ((64 * k - 1) * 257) || "," || (i % 256 * 257) || "," ||
+           (i / 256 * 64 * 257)
+      Fg(w, c) | {
+         close(w)
+         return put(problems, "color thread " || k || ": no color " || c)
+         }
+      DrawPoint(w, 3, 3)
+      if ColorValue(w, Pixel(w, 3, 3, 1, 1)) ~== ColorValue(w, c) then {
+         close(w)
+         return put(problems, "color thread " || k || ": drew " || c ||
+                    ", read back " || Pixel(w, 3, 3, 1, 1))
+         }
+      }
+   close(w)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end
+
+#
+# Active() looks at every window while threads open and close windows.
+#
+global busy
+
+procedure active()
+   local w, T, k
+   w := open("active", "g", "canvas=hidden", "size=40,30") | stop("no window")
+   put(Pending(w), "a", 0, 0)
+   busy := mutex([])
+   T := []
+   every k := 1 to 3 do {
+      put(busy, k)
+      put(T, thread openclose(k, 200))
+      }
+   while *busy > 0 do
+      Active() === w | {
+         put(problems, "active: not the window with the event")
+         break
+         }
+   every wait(!T)
+   close(w)
+   report("active", [])
+end
+
+procedure openclose(k, n)
+   local w
+   every 1 to n do {
+      w := open("openclose" || k, "g", "canvas=hidden", "size=20,20") | {
+         put(problems, "active thread " || k || ": no window")
+         break
+         }
+      close(w)
+      }
+   pop(busy)
+end

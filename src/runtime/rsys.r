@@ -225,9 +225,9 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
 #endif                                  /* NT */
 
 #if NT
-#define GetcLine(fd) fgetc(fd)
-#define LockLine(fd)
-#define UnlockLine(fd)
+#define GetcLine(fd) _fgetc_nolock(fd)
+#define LockLine(fd) _lock_file(fd)
+#define UnlockLine(fd) _unlock_file(fd)
 #else                                   /* NT */
 #define GetcLine(fd) getc_unlocked(fd)
 #define LockLine(fd) flockfile(fd)
@@ -245,7 +245,6 @@ int getstrg(register char *buf, int maxi, dptr file)
    register int c, l;
    int untrans, rv;
 #if NT
-   int ntpipe, pipeclosed = 0;
 #endif                                  /* NT */
    FILE *fd = BlkD(*file,File)->fd.fp;
 
@@ -329,9 +328,6 @@ int getstrg(register char *buf, int maxi, dptr file)
 #endif                                  /* PosixFns */
 
    untrans = (BlkD(*file,File)->status & Fs_Untrans);
-#if NT
-   ntpipe = (BlkD(*file,File)->status & Fs_Pipe);
-#endif                                  /* NT */
 
    /*
     * Only C stdio runs in this loop, so count out once for the whole line
@@ -342,7 +338,7 @@ int getstrg(register char *buf, int maxi, dptr file)
     */
    DEC_NARTHREADS;
    /*
-    * Lock the stream once for the line and read it with getc_unlocked,
+    * Lock the stream once for the line and read it with GetcLine(),
     * rather than have fgetc take and release the lock for every
     * character.  ungetc below takes the same (recursive) lock.  The lock
     * is released before counting back in: counting in can wait out a
@@ -351,6 +347,7 @@ int getstrg(register char *buf, int maxi, dptr file)
     * then wait for in turn.
     */
    LockLine(fd);
+   errno = 0;                           /* looked at only after an EOF */
 
    while (1) {
 
@@ -358,32 +355,11 @@ int getstrg(register char *buf, int maxi, dptr file)
       /* insert non-blocking read/code to service windows here */
 #endif                                  /* Graphics */
 
-#if NT
-      if (ntpipe) {
-         if (feof(fd)) {
-            pclose(fd);
-            pipeclosed = 1;
-            rv = (l>0) ? 1 : -1;
-            goto done;
-            }
-         }
-#endif                                  /* NT */
-      errno = 0;
       if ((c = GetcLine(fd)) == '\n')   /* \n terminates line */
          break;
 
       if (c == '\r' && untrans == 0) {
          /* \r terminates line in translated mode */
-#if NT
-   if (ntpipe) {
-      if (feof(fd)) {
-         pclose(fd);
-         pipeclosed = 1;
-         rv = (l>0) ? 1 : -1;
-         goto done;
-         }
-      }
-#endif                                  /* NT */
          do {                           /* consume following \n */
             errno = 0;
             c = GetcLine(fd);
@@ -392,32 +368,31 @@ int getstrg(register char *buf, int maxi, dptr file)
             else
                break;
             } while (1);
+#if NT
+         if (c == '\r') {
+            /*
+             * "\r\n" written to a translated file is "\r\r\n" there, and
+             * one line end still.
+             */
+            if ((c = GetcLine(fd)) != '\n') {
+               if (c != EOF)
+                  ungetc(c, fd);
+               if (ungetc('\r', fd) == EOF)
+                  fseek(fd, -1L, SEEK_CUR);
+               }
+            break;
+            }
+#endif                                  /* NT */
          if (c != '\n')
              ungetc(c, fd);             /* (put back if not \n) */
          break;
          }
-#if NT
-   if (ntpipe) {
-      if (feof(fd)) {
-         pclose(fd);
-         pipeclosed = 1;
-         rv = (l>0) ? 1 : -1;
-         goto done;
-         }
-      }
-#endif                                  /* NT */
       if (c == EOF && errno == EINTR && ferror(fd)) {
          clearerr(fd);                  /* a signal broke in: read again */
+         errno = 0;
          continue;
          }
       if (c == EOF) {
-#if NT
-         if (ntpipe) {
-            pclose(fd);
-            pipeclosed = 1;
-            }
-#endif                                  /* NT */
-
 #ifdef PosixFns
          /*
           * If errno is EAGAIN, we will not return any chars just yet.
@@ -469,10 +444,6 @@ int getstrg(register char *buf, int maxi, dptr file)
 done:
    UnlockLine(fd);
    INC_NARTHREADS_CONTROLLED;
-#if NT
-   if (pipeclosed)
-      BlkD(*file,File)->status = 0;
-#endif                                  /* NT */
    return rv;
    }
 
@@ -514,48 +485,136 @@ void iconhost(char *hostname)
 
 #if NT
 /*
- * True when fd is a regular file.  where() resyncs ftell() after a
- * read by seeking, and that seek is only valid on a disk file.
- * On a pipe ftell() and fseek() succeed, but fseek() discards the
- * stdio buffer.  fread() of a large count fills that buffer past the
- * bytes it has returned, so the seek drops them and a later read is
- * short by however much was waiting in the pipe.
+ * Is C file descriptor n a file on disk?
  */
-static int nt_disk_file(FILE *fd)
+static int on_disk(int n)
 {
-   HANDLE h = (HANDLE)_get_osfhandle(_fileno(fd));
-   DWORD t;
+   HANDLE h;
 
-   if (h == INVALID_HANDLE_VALUE || h == (HANDLE)-1)
-      return 0;
-   t = GetFileType(h) & ~FILE_TYPE_REMOTE;
-   return t == FILE_TYPE_DISK;
+   return n >= 0 && (h = (HANDLE)_get_osfhandle(n)) != INVALID_HANDLE_VALUE &&
+      (GetFileType(h) & ~FILE_TYPE_REMOTE) == FILE_TYPE_DISK;
+}
+
+/*
+ * Turn "\r\n" into "\n" in the n characters at s, which were just read
+ * from fd, and return how many are left.  Only a file on disk is read
+ * untranslated; the C library has done it for others.
+ */
+static word drop_cr(char *s, word n, FILE *fd)
+{
+   char *p, *q, *end = s + n;
+   int c;
+
+   if ((p = q = memchr(s, '\r', n)) == NULL || !on_disk(_fileno(fd)))
+      return n;
+   for (; p < end; p++) {
+      if (*p == '\r') {
+         if (p + 1 < end) {
+            if (p[1] == '\n')
+               continue;
+            }
+         else if ((c = getc(fd)) == '\n') {     /* the next one in the file */
+            *q++ = '\n';
+            break;
+            }
+         else if (c != EOF)
+            ungetc(c, fd);
+         }
+      *q++ = *p;
+      }
+   return q - s;
+}
+
+/*
+ * nt_fd_drop_cr(s, n, fd) - the same for characters that read() got.
+ */
+word nt_fd_drop_cr(char *s, word n, int fd)
+{
+   char *p, *q, *end = s + n;
+   char c;
+
+   if ((p = q = memchr(s, '\r', n)) == NULL || !on_disk(fd))
+      return n;
+   for (; p < end; p++) {
+      if (*p == '\r') {
+         if (p + 1 < end) {
+            if (p[1] == '\n')
+               continue;
+            }
+         else if (read(fd, &c, 1) == 1) {       /* the next one in the file */
+            if (c == '\n')
+               *p = '\n';
+            else
+               _lseeki64(fd, -1, SEEK_CUR);
+            }
+         }
+      *q++ = *p;
+      }
+   return q - s;
+}
+
+/*
+ * If fd is a file on disk, have the C library read it untranslated.
+ * read() and reads() turn "\r\n" into "\n" themselves, and ftell() is
+ * right only for such a stream: it takes a "\n" of a translated one for
+ * two bytes, whatever the line ends of the file are.
+ */
+void nt_read_binary(FILE *fd)
+{
+   if (on_disk(_fileno(fd)))
+      _setmode(_fileno(fd), _O_BINARY);
+}
+
+/*
+ * Before file f is read (reading is 1) or written or sought (0): a file
+ * that is open for both is read untranslated too, while the C library
+ * turns "\n" into "\r\n" in what is written.  Fs_Reading tells which of
+ * the two modes the file is in.
+ */
+void nt_file_mode(struct b_file *f, int reading)
+{
+   FILE *fd = f->fd.fp;
+
+   if ((f->status & (Fs_Read | Fs_Write | Fs_Pipe | Fs_Untrans)) !=
+       (Fs_Read | Fs_Write) ||
+       ((f->status & Fs_Reading) != 0) == reading || !file_is_stdio(f))
+      return;
+   if (reading) {
+      fflush(fd);                       /* written in text mode still */
+      nt_read_binary(fd);
+      }
+   else {
+      fseek(fd, 0L, SEEK_CUR);          /* drop what was read ahead */
+      _setmode(_fileno(fd), _O_TEXT);
+      UNSET_FLAG_ATOMIC(f->status, Fs_Reading);
+      }
+}
+
+/*
+ * Call with 1 before the C library starts a program, and with 0 after
+ * that: it gives the program the mode of file 0, which is to be as it
+ * was before nt_read_binary().
+ */
+void nt_child_stdin(int start)
+{
+   if (!(k_input.status & Fs_Read) || (k_input.status & Fs_Untrans))
+      return;
+   if (start)
+      _setmode(0, _O_TEXT);
+   else
+      nt_read_binary(stdin);
 }
 #endif                                  /* NT */
 
 /*
  * Read a long string in shorter parts. (Standard read may not handle
- *  long strings.)
+ *  long strings.)  On Windows, trans says to turn "\r\n" into "\n".
  */
-word longread(char *s, int width,  word len, FILE *fd)
+word longread(char *s, int width,  word len, FILE *fd, int trans)
 {
    tended char *ts = s;
    word tally = 0;
    word n = 0;
-
-#if NT
-   /*
-    * Under NT, ftell() used in Icon where() returns bad answers
-    * after fread().  Seeking to the spot just read puts a regular
-    * file back where where() expects it.  See nt_disk_file().
-    */
-   word pos = 0;
-   int sync_pos = 0;
-   if (nt_disk_file(fd)) {
-      sync_pos = 1;
-      pos = ftell(fd);
-      }
-#endif                                  /* NT */
 
 #if defined(XWindows) || defined(SDLGraphics)
    if (isatty(fileno(fd))) wflushall();
@@ -573,21 +632,16 @@ word longread(char *s, int width,  word len, FILE *fd)
          if (n <= 0)
             continue;
          }
-      if (n <= 0) {
-#if NT
-         if (sync_pos)
-            fseek(fd, pos + tally, SEEK_SET);
-#endif                                  /* NT */
+      if (n <= 0)
          return tally;
-         }
+#if NT
+      if (trans)
+         n = drop_cr(ts, n, fd);
+#endif                                  /* NT */
       tally += n;
       ts += n;
       len -= n;
       }
-#if NT
-   if (sync_pos)
-      fseek(fd, pos + tally, SEEK_SET);
-#endif                                  /* NT */
    return tally;
    }
 
@@ -642,6 +696,75 @@ word gzlongread(char *s, int width, word len, FILE *fd)
 
 
 
+#if NT
+#define MaxTextBlock 262144
+#define MinTextBlock 4096       /* a shorter string is left to fwrite() */
+
+/*
+ * text_write(f, s, n) - write a long string to a file on disk that is in
+ *  text mode.  The C library turns "\n" into "\r\n" in pieces of a few
+ *  kilobytes and writes each by itself; this writes up to MaxTextBlock
+ *  at a time.
+ *  Returns Succeeded, Failed, or -1 when fwrite() is to do it.
+ */
+static int text_write(FILE *f, char *s, word n)
+{
+   int fd = _fileno(f), rv = Succeeded;
+   word len, used, size;
+   char *buf, *nl;
+
+   if (!on_disk(fd))
+      return -1;
+#ifdef Concurrent
+   /* a program started by another thread takes over the mode of these */
+   if (fd <= 2 && is_concurrent)
+      return -1;
+#endif                                  /* Concurrent */
+   size = n + n / 8 + 16;               /* room for some "\r" */
+   if (size > MaxTextBlock)
+      size = MaxTextBlock;
+   if ((buf = malloc(size)) == NULL)
+      return -1;
+
+   _lock_file(f);
+   if (fflush(f) != 0)
+      rv = Failed;
+   else {
+      int mode = _setmode(fd, _O_BINARY);
+
+      if (mode != _O_TEXT)
+         rv = -1;
+      else
+         while (n > 0 && rv == Succeeded) {
+            for (used = 0; n > 0 && used < size - 1; ) {
+               len = size - 1 - used;
+               if (len > n)
+                  len = n;
+               if ((nl = memchr(s, '\n', len)) != NULL)
+                  len = nl - s;
+               memcpy(buf + used, s, len);
+               used += len;
+               s += len;
+               n -= len;
+               if (nl != NULL) {
+                  buf[used++] = '\r';
+                  buf[used++] = '\n';
+                  s++;
+                  n--;
+                  }
+               }
+            if (_write(fd, buf, (unsigned)used) != used)
+               rv = Failed;
+            }
+      if (mode != -1)
+         _setmode(fd, mode);
+      }
+   _unlock_file(f);
+   free(buf);
+   return rv;
+}
+#endif                                  /* NT */
+
 /*
  * Print string referenced by descriptor d. Note, d must not move during
  *   a garbage collection.
@@ -673,6 +796,13 @@ int putstr(register FILE *f, dptr d)
          return Failed;
    }
 #else                                   /* VMS */
+#if NT
+   if (l >= MinTextBlock) {
+      int rv = text_write(f, s, l);
+      if (rv != -1)
+         return rv;
+      }
+#endif                                  /* NT */
    if (longwrite(s,l,f) < 0)
       return Failed;
    else
@@ -700,6 +830,34 @@ int iselect(int fd, int t)
 
    }
 
+#if NT
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif                                  /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */
+
+/*
+ * nt_sleep(n) - wait for n milliseconds.  Sleep() wakes up at a tick of
+ * the system's clock, which is up to 16 ms late.  A high-resolution timer
+ * (Windows 10 version 1803 and later) is at most about half a millisecond
+ * late.
+ */
+static void nt_sleep(int n)
+   {
+   HANDLE t;
+   LARGE_INTEGER due;
+
+   t = CreateWaitableTimerExW(NULL, NULL,
+                              CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                              TIMER_ALL_ACCESS);
+   due.QuadPart = -(long long)n * 10000;  /* from now, in 100 ns */
+   if (t == NULL || !SetWaitableTimer(t, &due, 0, NULL, NULL, FALSE) ||
+       WaitForSingleObject(t, INFINITE) != WAIT_OBJECT_0)
+      Sleep(n);
+   if (t != NULL)
+      CloseHandle(t);
+   }
+#endif                                  /* NT */
+
 /*
  * idelay(n) - delay for n milliseconds
  */
@@ -709,6 +867,7 @@ int idelay(int n)
 #ifdef Concurrent
    if (n < 0){  /* delay < 0 = block the current thread */
       CURTSTATE();
+      needsem(curtstate->c);
       DEC_NARTHREADS;
       SEM_WAIT(curtstate->c->semp);     /* block this thread */
       INC_NARTHREADS_CONTROLLED;
@@ -746,7 +905,7 @@ int idelay(int n)
 #if MSDOS
 #if NT
    DEC_NARTHREADS;
-   Sleep(n);
+   nt_sleep(n);
    INC_NARTHREADS_CONTROLLED;
    return Succeeded;
 #else                                   /* NT */
@@ -1178,8 +1337,13 @@ void ptclose(struct ptstruct *ptStruct)
       return;  /* structure is NULL, nothing to do */
 
 #if NT
-   CloseHandle(ptStruct->master_read);
-   CloseHandle(ptStruct->master_write);
+   /* the command sees the end of its input */
+   if (ptStruct->master_read != NULL)
+      CloseHandle(ptStruct->master_read);
+   if (ptStruct->master_write != NULL)
+      CloseHandle(ptStruct->master_write);
+   if (ptStruct->slave_pid != NULL)
+      CloseHandle(ptStruct->slave_pid);
 #else                                   /* NT */
    /* close the master and slave file descriptors */
    if (ptStruct->master_fd >= 0)
@@ -1209,10 +1373,8 @@ struct ptstruct *ptopen(char *command)
    char *tmps;
 #endif                                  /* MacOS || FreeBSD */
 #if NT
-   HANDLE hOutputReadMaster,hOutputRead,hOutputWrite;
-   HANDLE hInputWriteMaster,hInputRead,hInputWrite;
-   HANDLE hIOTmp;
-   HANDLE hStdIn = NULL;
+   HANDLE hOutputWrite, hInputRead;
+   int started;
    SECURITY_ATTRIBUTES sa;
    PROCESS_INFORMATION pi;
    STARTUPINFO si;
@@ -1234,6 +1396,9 @@ struct ptstruct *ptopen(char *command)
 #endif                                  /* !NT */
 
 #if NT
+   newPtStruct->master_read = newPtStruct->master_write = NULL;
+   newPtStruct->slave_pid = NULL;
+
    /* Set up the security attributes struct. */
    sa.nLength= sizeof(SECURITY_ATTRIBUTES);
    sa.lpSecurityDescriptor = NULL;
@@ -1245,8 +1410,16 @@ struct ptstruct *ptopen(char *command)
       }
 
    if (!CreatePipe(&hInputRead,&newPtStruct->master_write,&sa,0)) {
+      CloseHandle(hOutputWrite);
       EXITERROR(newPtStruct);
       }
+
+   /*
+    * No child is to hold this program's ends of the pipes: the command's
+    * input ends when this program closes it.
+    */
+   SetHandleInformation(newPtStruct->master_read, HANDLE_FLAG_INHERIT, 0);
+   SetHandleInformation(newPtStruct->master_write, HANDLE_FLAG_INHERIT, 0);
 
    /* Set up the start up info struct. */
    ZeroMemory(&si,sizeof(STARTUPINFO));
@@ -1257,10 +1430,18 @@ struct ptstruct *ptopen(char *command)
    si.hStdError  = hOutputWrite;
 
    /* Launch the process that you want to redirect */
-   if (!CreateProcess(NULL,command,NULL,NULL,TRUE,
-                      CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi)) {
+   started = CreateProcess(NULL,command,NULL,NULL,TRUE,
+                           CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi);
+   /*
+    * Only the command keeps its ends open, so that once it is gone a
+    * read ends instead of waiting for more.
+    */
+   CloseHandle(hOutputWrite);
+   CloseHandle(hInputRead);
+   if (!started) {
       EXITERROR(newPtStruct);
       }
+   CloseHandle(pi.hThread);
 
    /* Set global child process handle to cause threads to exit. */
    newPtStruct->slave_pid = pi.hProcess;
@@ -1459,9 +1640,13 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
 #endif                                  /* NT */
 
 #if NT
-   /* clear the buffer */
+   /*
+    * Clear the buffer.  ReadFile() waits for input.  The handle of a pipe
+    * is no object to wait on: it isn't signaled when input arrives, nor
+    * when the command ends.
+    */
    ZeroMemory(buffer,bufsiz);
-   if(WaitForSingleObject(ptStruct->master_read,waittime) != WAIT_FAILED) {
+   {
 #else                                   /* NT */
 
    /*
@@ -1542,7 +1727,6 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
          } /* while */
          } /* if we had input before timeout */
 #if NT
-      else ret = -1;
       if (ret == 0)
          ret = -1;
 #else                                   /* NT */
@@ -2088,7 +2272,9 @@ int mswinsystem(char *s)
         else strcpy(cmd, argv[0]);
       if (cmd[strlen(cmd)-1] == '\"') cmd[strlen(cmd)-1] = '\0';
 
+      nt_child_stdin(1);
       rv = _spawnvp(_P_WAIT, cmd, (const char* const*) argv);
+      nt_child_stdin(0);
       for(i=0; i<argc; i++) free(argv[i]);
       free(argv);
       return rv;
@@ -2206,6 +2392,51 @@ struct b_list *findactivecrt(struct b_list *lcs)
       return NULL;
    return (struct b_list *)BlkLoc(d);
 }
+
+#ifdef PseudoPty
+/*
+ * Return a list of the ptys from lps that have input waiting, or NULL.
+ */
+struct b_list *findactivepty(struct b_list *lps)
+{
+   word i, j;
+   tended union block *ep;
+   tended struct descrip d, f;
+
+   if (lps == NULL || lps->size == 0)
+      return NULL;
+   d = nulldesc;
+   ep = (union block *)(lps->listhead);
+   for ( ; BlkType(ep) == T_Lelem; ep = ep->Lelem.listnext) {
+      for (i = 0; i < ep->Lelem.nused; i++) {
+         struct b_file *fp;
+         DWORD n;
+         j = ep->Lelem.first + i;
+         if (j >= ep->Lelem.nslots)
+            j -= ep->Lelem.nslots;
+         if (!is:file(ep->Lelem.lslots[j]))
+            continue;
+         fp = BlkD(ep->Lelem.lslots[j], File);
+         /* a pty that is closed has neither of these */
+         if ((fp->status & (Fs_Pty | Fs_Read)) != (Fs_Pty | Fs_Read))
+            continue;
+         /* a pty whose command is gone can be read: the read ends at once */
+         if (!PeekNamedPipe(fp->fd.pt->master_read, NULL, 0, NULL, &n, NULL) ||
+             n > 0) {
+            if (is:null(d)) {
+               BlkLoc(d) = (union block *)alclist(0, MinListSlots);
+               d.dword = D_List;
+               }
+            f = ep->Lelem.lslots[j];
+            c_put(&d, &f);
+            }
+         }
+      }
+   if (is:null(d))
+      return NULL;
+   return (struct b_list *)BlkLoc(d);
+}
+#endif                                  /* PseudoPty */
 
 /* the console modes from before the last "tty=raw", see tty_restore() */
 static DWORD saved_in = 0, saved_out = 0;

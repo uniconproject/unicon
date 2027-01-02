@@ -976,10 +976,62 @@ static int sock_track (int);
  * All because for UDP connect/send doesn't do what sendto does. (At least
  * on Linux 2.0.36).  Raw uses the same sendto path.  sock_close() frees
  * the retained addrinfo via sock_release_fd_meta().
+ *
+ * Threads open, use and close sockets at once, and an open() may move
+ * the table: MTX_SOCK_MAP guards it.
  */
 
-struct addrinfo **saddrs;
+static struct addrinfo **saddrs;
 static int saddrs_n;
+
+/*
+ * Copy the destination saved for fd to *ss.  Returns its length, or 0 if
+ * there is none.
+ */
+static int sock_saved_dest(int fd, struct sockaddr_storage *ss)
+{
+   int len = 0;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   if (saddrs != NULL && fd >= 0 && fd < saddrs_n && saddrs[fd] != NULL &&
+       saddrs[fd]->ai_addrlen <= sizeof(*ss)) {
+      len = (int)saddrs[fd]->ai_addrlen;
+      memcpy(ss, saddrs[fd]->ai_addr, len);
+      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
+   return len;
+}
+
+/*
+ * Save the destination sa for fd, or forget it if sa is NULL.  Returns 0
+ * if there is no memory for it.
+ */
+static int sock_save_dest(int fd, struct addrinfo *sa)
+{
+   struct addrinfo *old = NULL, **na;
+   int ok = 1;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   if (sa != NULL && fd >= saddrs_n) {
+      na = realloc(saddrs, (fd + 1) * sizeof(struct addrinfo *));
+      if (na == NULL)
+         ok = 0;
+      else {
+         memset(na + saddrs_n, 0,
+                (fd + 1 - saddrs_n) * sizeof(struct addrinfo *));
+         saddrs = na;
+         saddrs_n = fd + 1;
+         }
+      }
+   if (ok && fd < saddrs_n) {
+      old = saddrs[fd];
+      saddrs[fd] = sa;
+      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
+   if (old != NULL)
+      freeaddrinfo(old);
+   return ok;
+}
 
 /*
  * connect() on a blocking socket.  When a signal breaks into it, the
@@ -1034,9 +1086,12 @@ int sock_connect_blocking(int s, struct sockaddr *sa, int len)
  */
 int sock_udp_connect_saved(int fd)
 {
-   if (saddrs == NULL || fd < 0 || fd >= saddrs_n || saddrs[fd] == NULL)
+   struct sockaddr_storage ss;
+   int len = sock_saved_dest(fd, &ss);
+
+   if (len == 0)
       return -1;
-   return connect(fd, saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+   return connect(fd, (struct sockaddr *)&ss, len);
 }
 
 #define SOCK_RECV_SMALL 2048
@@ -1046,10 +1101,7 @@ static void sock_release_fd_meta(int fd)
 {
    if (fd < 0)
       return;
-   if (saddrs != NULL && fd < saddrs_n && saddrs[fd] != NULL) {
-      freeaddrinfo(saddrs[fd]);
-      saddrs[fd] = NULL;
-      }
+   sock_save_dest(fd, NULL);
    sock_meta_free(fd);
    sock_pend_free(fd);
 }
@@ -1057,6 +1109,7 @@ static void sock_release_fd_meta(int fd)
 /*
  * Per-fd peek metadata: raw proto= and joined multicast groups.
  * Independent of saddrs[] (which only tracks UDP/raw destinations).
+ * MTX_SOCK_MAP guards the list; an entry belongs to the socket's user.
  */
 struct sock_meta {
    int fd;
@@ -1069,33 +1122,35 @@ static struct sock_meta *sock_metas;
 static struct sock_meta *sock_meta_get(int fd, int create)
 {
    struct sock_meta *m;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
    for (m = sock_metas; m != NULL; m = m->next)
       if (m->fd == fd)
-         return m;
-   if (!create)
-      return NULL;
-   m = calloc(1, sizeof(struct sock_meta));
-   if (m == NULL)
-      return NULL;
-   m->fd = fd;
-   m->proto = -1;
-   m->next = sock_metas;
-   sock_metas = m;
+         break;
+   if (m == NULL && create &&
+       (m = calloc(1, sizeof(struct sock_meta))) != NULL) {
+      m->fd = fd;
+      m->proto = -1;
+      m->next = sock_metas;
+      sock_metas = m;
+      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
    return m;
 }
 
 static void sock_meta_free(int fd)
 {
    struct sock_meta **pp, *m;
-   for (pp = &sock_metas; *pp != NULL; pp = &(*pp)->next) {
-      if ((*pp)->fd == fd) {
-         m = *pp;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   for (pp = &sock_metas; (m = *pp) != NULL; pp = &m->next)
+      if (m->fd == fd) {
          *pp = m->next;
          free(m->groups);
          free(m);
-         return;
+         break;
          }
-      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
 }
 
 /*
@@ -1633,6 +1688,19 @@ char *sock_unbracket(char *host, char *buf, int buflen)
    return buf;
 }
 
+/*
+ * Is service a port number up to 65535, or no number at all?
+ */
+static int sock_port_ok(char *service)
+{
+   word n = 0;
+
+   for (; isdigit((unsigned char)*service); service++)
+      if ((n = n * 10 + (*service - '0')) > 65535)
+         return 0;
+   return 1;
+}
+
 struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family){
   int nohost = 0, rc, sock, proto;
   struct addrinfo hints, *res0;
@@ -1650,6 +1718,12 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
         return NULL;
         }
      service = p;
+     }
+
+  /* Most resolvers take a larger port number and wrap it around. */
+  if (service != NULL && !sock_port_ok(service)) {
+     set_gaierrortext(EAI_SERVICE);
+     return NULL;
      }
 
   if (addr == NULL || addr[0] == '\0')
@@ -3030,9 +3104,8 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       struct sockaddr_storage ss;
       unsigned int sslen;
       int mc = (m != NULL && m->groups != NULL && m->groups[0] != '\0');
-      if (!mc && saddrs != NULL && s >= 0 && s < saddrs_n &&
-          saddrs[s] != NULL)
-         mc = sockaddr_is_multicast(saddrs[s]->ai_addr);
+      if (!mc && sock_saved_dest(s, &ss) > 0)
+         mc = sockaddr_is_multicast((struct sockaddr *)&ss);
       sslen = sizeof(ss);
       if (!mc && getpeername(s, (struct sockaddr *)&ss, &sslen) == 0)
          mc = sockaddr_is_multicast((struct sockaddr *)&ss);
@@ -3789,22 +3862,11 @@ int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
     * getaddrinfo() result owned until sock_close().
     */
    if (sock_type == SOCK_T_DGRAM || sock_type == SOCK_T_RAW) {
-      if (s + 1 > saddrs_n) {
-         struct addrinfo **na =
-            realloc(saddrs, (s + 1) * sizeof(struct addrinfo *));
-         if (na == NULL) {
-            sock_close(s);
-            freeaddrinfo(saddrinfo);
-            return 0;
-            }
-         memset(na + saddrs_n, 0,
-                (s + 1 - saddrs_n) * sizeof(struct addrinfo *));
-         saddrs = na;
-         saddrs_n = s + 1;
+      if (!sock_save_dest(s, saddrinfo)) {
+         sock_close(s);
+         freeaddrinfo(saddrinfo);
+         return 0;
          }
-      if (saddrs[s] != NULL)
-         freeaddrinfo(saddrs[s]);
-      saddrs[s] = saddrinfo;
       return s;
       }
 
@@ -4978,7 +5040,10 @@ word sock_write(int f, char *msg, word n)
        * A bound UDP server ("nua") has no destination of its own: it
        * replies with send() to the addr that receive() gave.
        */
-      if (saddrs == NULL || fd >= saddrs_n || saddrs[fd] == NULL) {
+      struct sockaddr_storage dest;
+      int destlen = sock_saved_dest(f, &dest);
+
+      if (destlen == 0) {
          errno = EDESTADDRREQ;
          return -1;
          }
@@ -4995,7 +5060,7 @@ word sock_write(int f, char *msg, word n)
          /* only a full socket needs the copy */
          do {
             rv = sendto(fd, msg, (int)n, MSG_DONTWAIT,
-                        saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+                        (struct sockaddr *)&dest, destlen);
             } while (rv < 0 && errno == EINTR);
          if (rv >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
             return rv;
@@ -5005,8 +5070,7 @@ word sock_write(int f, char *msg, word n)
       if ((p = write_hold(buf, msg, n)) != NULL)
          msg = p;
       do {
-         rv = sendto(fd, msg, (int)n, 0,
-                     saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+         rv = sendto(fd, msg, (int)n, 0, (struct sockaddr *)&dest, destlen);
 #if NT
          } while (0);
 #else                                   /* NT */
@@ -8659,6 +8723,10 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
            tally = read(fd, buf, n);
            err = errno;
            } while (tally < 0 && err == EINTR);
+#if NT
+        if (tally > 0 && !(fstatus & Fs_Untrans))
+           tally = nt_fd_drop_cr(buf, tally, fd);
+#endif                                  /* NT */
         INC_NARTHREADS_CONTROLLED;
         errno = err;
         }

@@ -152,10 +152,18 @@ struct _tp_s
   int         haslen;
   size_t      bodyleft;
   int         nobody;
+
+  /* While an SMTP message is written (mailing), the last byte sent, which
+   * tells where a line starts and ends. */
+  int         mailing;
+  int         lastbyte;
 };
 
 #define TP_CHUNKED  1
 #define TP_CHUNKEND 2
+
+/* smtpwrite: Write a part of a message as RFC 5321 wants its lines. */
+ssize_t smtpwrite(Tp_t* tp, const char* s, size_t n);
 
 /* libtp functions */
 

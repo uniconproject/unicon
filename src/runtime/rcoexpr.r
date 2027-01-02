@@ -600,6 +600,9 @@ int co_chng(struct b_coexpr *ncp,
          to->K_patindex = from->K_patindex;
 #endif                                  /* PatternType */
          }
+#else                                   /* NativeCoswitch */
+      needsem(ccp);
+      needsem(ncp);
 #endif                                  /* NativeCoswitch */
       pthreadcoswitch(ccp, ncp, ccp->status, ncp->status );
       }
@@ -945,6 +948,19 @@ void makesem(struct b_coexpr *cp) {
       cp->semp = &cp->sema;
    #endif                               /* NamedSemaphores */
    }
+
+/*
+ * needsem(cp) -- make the semaphore of co-expression cp unless it has one.
+ *  Only a thread waits on one, so a co-expression gets it with its thread,
+ *  or when it has to wait or be woken as a thread is.
+ */
+void needsem(struct b_coexpr *cp)
+{
+   MUTEX_LOCKBLK(cp, "needsem(): co-expression mutex");
+   if (cp->semp == NULL)
+      makesem(cp);
+   MUTEX_UNLOCKBLK(cp, "needsem(): co-expression mutex");
+}
 
 #ifdef Concurrent
 pthread_key_t tstate_key;

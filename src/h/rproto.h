@@ -361,7 +361,14 @@ int             Klcase          (dptr cargp);
 int             Kletters        (dptr cargp);
 int             Kucase          (dptr cargp);
 int             lexcmp          (dptr dp1,dptr dp2);
-word            longread        (char *s,int width, word len,FILE *fname);
+word            longread        (char *s,int width, word len,FILE *fname,
+                                 int trans);
+#if NT
+void            nt_read_binary  (FILE *fd);
+word            nt_fd_drop_cr   (char *s, word n, int fd);
+void            nt_file_mode    (struct b_file *f, int reading);
+void            nt_child_stdin  (int start);
+#endif                                  /* NT */
 #if HAVE_LIBZ
 word            gzlongread      (char *s,int width, word len,FILE *fd);
 #endif                                  /* HAVE_LIBZ */
@@ -409,9 +416,9 @@ int ptlongread(char *buffer, const int nelem, struct ptstruct *ptStruct);
 int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize);
 int pt_write(struct ptstruct *ptStruct, char *buffer, word n);
 int ptflush(struct ptstruct *ptStruct);
-#ifdef MSWindows
+#if NT
 struct b_list *findactivepty(struct b_list *lps);
-#endif                                  /* MSWindows */
+#endif                                  /* NT */
 
 /*
  * System pty prototypes missing from standard includes due to XOPEN_SOURCE
@@ -589,6 +596,9 @@ int checkOpenConsole( FILE *w, char *s );
    wbp  alc_wbinding    (void);
    void winrsc_lock     (void);
    void winrsc_unlock   (void);
+#ifndef SDLGraphics
+   void unbind_window   (wsp ws, wcp wc);
+#endif                                  /* SDLGraphics */
    wsp  alc_winstate    (void);
    int  atobool         (char *s);
    void c_push          (dptr l,dptr val);  /* in fstruct.r */
@@ -1420,6 +1430,8 @@ void free_margv                 (char **v);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
 int set_if_selectable           (struct descrip *f, fd_set *fdsp, int *n);
 void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);
+struct b_list *findactive       (struct b_list *lws, struct b_list *lps,
+                                 struct b_list *lcs);
 #if NT
 int win_crt_selectable          (unsigned int status);
 int win_crt_pending             (struct b_file *fp);
@@ -1559,6 +1571,7 @@ int arr_native(dptr dp);
 
 #ifdef PthreadCoswitch
 void makesem(struct b_coexpr *cp);
+void needsem(struct b_coexpr *cp);
 void *nctramp(void *arg);
 void handle_thread_error(int val, int func, char* msg);
 #endif                                  /* PthreadCoswitch */

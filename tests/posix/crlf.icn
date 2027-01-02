@@ -1,0 +1,219 @@
+#
+# crlf.icn - read(), reads(), writes(), seek() and where() on files with
+# either line end.  Windows turns "\r\n" into "\n" in a file that is not opened with "u",
+# and where() is the position in the file all the same.
+#
+procedure main(args)
+   local eol, mode
+
+   if args[1] == "child" then
+      return writes("one\r\ntwo\n")
+   every eol := "\n" | "\r\n" do {
+      make(eol)
+      every mode := "r" | "ru" | "rw" do
+         check(eol, mode)
+      update(eol)
+      }
+   blocks()
+   pipe()
+   ctrlz()
+   remove(name())
+   write("done")
+end
+
+procedure name()
+   return "crlf.tmp"
+end
+
+procedure make(eol)
+   local f
+   f := open(name(), "wu") | stop("cannot write ", name())
+   every writes(f, "line " || (1 to 2000) || eol)
+   close(f)
+end
+
+#
+# What the characters up to position p of the file read as.
+#
+procedure upto_pos(all, p, trans)
+   local s, t
+   s := all[1:p]
+   if /trans then
+      return s
+   t := ""
+   s ? {
+      while t ||:= tab(find("\r\n")) do
+         move(1)
+      t ||:= tab(0)
+      }
+   return t
+end
+
+procedure check(eol, mode)
+   local f, all, trans, want, got, p, q, n, what, line, again
+
+   what := image(eol) || " " || mode || ": "
+   f := open(name(), "ru") | stop("cannot read ", name())
+   all := reads(f, 1000000)
+   close(f)
+   if mode ~== "ru" & &features == "MS Windows NT" then
+      trans := 1
+   want := upto_pos(all, 0, trans)
+
+   # reads() gives every character once, whatever the count is
+   every n := 1 | 4 | 7 | 4096 | 1000000 do {
+      f := open(name(), mode)
+      got := ""
+      while got ||:= reads(f, n) do
+         if n < 4096 & *got < 3000 then
+            upto_pos(all, where(f), trans) == got |
+               write(what, "reads ", n, ": where ", where(f), " after ", *got)
+      close(f)
+      got == want | write(what, "reads ", n, ": ", *got, " for ", *want)
+      }
+
+   # the same after select(), which has reads() go past the buffer
+   every n := 1 | 7 | 4096 | 1000000 do {
+      f := open(name(), mode)
+      select(f)
+      got := ""
+      while got ||:= reads(f, n)
+      got == want | write(what, "select, reads ", n, ": ", *got, " for ", *want)
+      close(f)
+      }
+
+   # where() after read() is the start of the next line
+   f := open(name(), mode)
+   p := 1
+   while line := read(f) do {
+      p +:= *line + *eol
+      if mode == "ru" & eol == "\r\n" then
+         p -:= 1                                # read() left the "\r"
+      where(f) = p | {
+         write(what, "where ", where(f), " for ", p)
+         break
+         }
+      }
+
+   # back to a place that where() gave
+   seek(f, 1)
+   every 1 to 20 do read(f)
+   reads(f, 3)
+   q := where(f)
+   line := read(f) || reads(f, 11)
+   seek(f, q)
+   again := read(f) || reads(f, 11)
+   line == again | write(what, image(again), " for ", image(line))
+   close(f)
+end
+
+#
+# Read a line, write after it, go back, and write at the end.
+#
+procedure update(eol)
+   local f, s, own
+
+   f := open(name(), "wu")
+   writes(f, "one", eol, "two", eol, "three", eol)
+   close(f)
+   f := open(name(), "rw")
+   read(f)
+   seek(f, where(f))
+   writes(f, "TWO")
+   seek(f, 1)
+   every s := "one" | "TWO" | "three" do
+      read(f) == s | write(image(eol), " update: no ", s)
+   seek(f, 0)
+   write(f, "four")
+   seek(f, 1)
+   every s := "one" | "TWO" | "three" | "four" do
+      read(f) == s | write(image(eol), " update: no ", s)
+   close(f)
+
+   # what write() ends a line with in a file that is not opened with "u"
+   own := if &features == "MS Windows NT" then "\r\n" else "\n"
+   f := open(name(), "ru")
+   s := reads(f, 1000)
+   close(f)
+   s == "one" || eol || "TWO" || eol || "three" || eol || "four" || own |
+      write(image(eol), " update: ", image(s))
+end
+
+#
+# Long strings among short ones, with line ends in all places.
+#
+procedure blocks()
+   local f, s, n, own, want, got, mode, more
+
+   own := if &features == "MS Windows NT" then "\r\n" else "\n"
+   every n := 4095 | 4096 | 262142 | 262143 | 262144 do
+      every s := repl("x", n) | repl("\n", n) | repl("\r\n", n / 2) |
+                 (repl("x", n - 1) || "\n") | ("\n" || repl("x", n - 1)) |
+                 repl("a line\n", n / 7 + 1) do
+         every mode := "w" | "a" | "rw" | "wu" do {
+            f := open(name(), "wu")
+            writes(f, "first\n")
+            close(f)
+            f := open(name(), mode)
+            if mode == "rw" then {
+               read(f)
+               seek(f, where(f))
+               }
+            want := if mode == ("w" | "wu") then "" else "first\n"
+            more := "short\n" || s || "\nafter" || s
+            want ||:= if mode == "wu" then more else lines(more, own)
+            writes(f, "short\n")
+            write(f, s)
+            writes(f, "after")
+            writes(f, s)
+            where(f) = *want + 1 |
+               write(mode, " ", n, ": where ", where(f), " for ", *want + 1)
+            close(f)
+            f := open(name(), "ru")
+            got := reads(f, *want + 1000)
+            close(f)
+            got == want | write(mode, " ", n, " ", image(s[1:10]), ": ",
+                                *got, " written for ", *want)
+            }
+end
+
+#
+# s with each "\n" as own.
+#
+procedure lines(s, own)
+   local t
+   if own == "\n" then return s
+   t := ""
+   s ? {
+      while t ||:= tab(find("\n")) do {
+         move(1)
+         t ||:= own
+         }
+      return t || tab(0)
+      }
+end
+
+#
+# What a command writes arrives unchanged.
+#
+procedure pipe()
+   local p, s
+   p := open(&progname || " child", "p") | stop("cannot run ", &progname)
+   s := ""
+   while s ||:= reads(p, 100)
+   close(p)
+   s == "one\r\ntwo\n" | write("pipe: ", image(s))
+end
+
+#
+# A control-Z is a character like others.
+#
+procedure ctrlz()
+   local f
+   f := open(name(), "wu")
+   writes(f, "a\^zb\nc\n")
+   close(f)
+   f := open(name())
+   write(image(read(f)), " ", image(read(f)))
+   close(f)
+end

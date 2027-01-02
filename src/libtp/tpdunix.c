@@ -48,6 +48,10 @@
 #include <arpa/inet.h>  /* For inet_pton(3) */
 #endif
 
+#ifdef __HAIKU__
+#include <poll.h>
+#endif
+
 #ifdef MSG_NOSIGNAL
 # define TP_SEND_FLAGS MSG_NOSIGNAL
 #else
@@ -297,6 +301,25 @@ int unixexcept(int type, void *obj, Tpdisc_t* tpdisc)
 }
 #endif
 
+/*
+ * Receive up to n bytes.  On Haiku recv() can wait for ever on a connection
+ * that the server has reset, but poll() sees the reset, so it waits first.
+ */
+static ssize_t unixrecv(int fd, void* buf, size_t n)
+{
+#ifdef __HAIKU__
+  struct pollfd pfd;
+
+  pfd.fd = fd;
+  pfd.events = POLLIN;
+  pfd.revents = 0;
+  if (poll(&pfd, 1, -1) < 0) {
+    return (-1);
+  }
+#endif
+  return (recv(fd, buf, n, 0));
+}
+
 /* Similar to readn() from [RS98] */
 ssize_t unixread(void* buf, size_t n, Tpdisc_t* tpdisc)
 {
@@ -308,7 +331,7 @@ ssize_t unixread(void* buf, size_t n, Tpdisc_t* tpdisc)
 
   nleft = n;
   while (nleft > 0) {
-    if ((nread = recv(disc->fd, ptr, nleft, 0)) <= 0) {
+    if ((nread = unixrecv(disc->fd, ptr, nleft)) <= 0) {
       int action = tpdisc->exceptf(TP_EREAD, &nread, tpdisc);
       if (action > 0) {
         nread = 0;
@@ -344,7 +367,7 @@ ssize_t unixreadln(void* buf, size_t maxlen, Tpdisc_t* tpdisc)
 
   for (n=1; n<maxlen; n++) {
   again:
-    if ((rc = recv(disc->fd, &c, 1, 0)) == 1) {
+    if ((rc = unixrecv(disc->fd, &c, 1)) == 1) {
       *ptr++ = c;
       if (c == '\n') {
         break;

@@ -1,0 +1,22 @@
+#
+# udpopen.icn -- threads open, use and close UDP sockets at the same time.
+#
+procedure client()
+   local f
+
+   every 1 to 200 do {
+      f := open("127.0.0.1:5396", "nu") | stop("open: ", &errortext)
+      # Nobody listens, and some systems say so in a later write.
+      writes(f, "x")
+      close(f)
+      }
+end
+
+procedure main()
+   local threads
+
+   threads := []
+   every 1 to 8 do put(threads, thread client())
+   every wait(!threads)
+   write("done")
+end

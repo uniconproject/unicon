@@ -1,6 +1,6 @@
 #
-# crlf.icn - read(), reads(), seek() and where() on files with either line
-# end.  Windows turns "\r\n" into "\n" in a file that is not opened with "u",
+# crlf.icn - read(), reads(), writes(), seek() and where() on files with
+# either line end.  Windows turns "\r\n" into "\n" in a file that is not opened with "u",
 # and where() is the position in the file all the same.
 #
 procedure main(args)
@@ -14,6 +14,7 @@ procedure main(args)
          check(eol, mode)
       update(eol)
       }
+   blocks()
    pipe()
    ctrlz()
    remove(name())
@@ -136,6 +137,60 @@ procedure update(eol)
    close(f)
    s == "one" || eol || "TWO" || eol || "three" || eol || "four" || own |
       write(image(eol), " update: ", image(s))
+end
+
+#
+# Long strings among short ones, with line ends in all places.
+#
+procedure blocks()
+   local f, s, n, own, want, got, mode, more
+
+   own := if &features == "MS Windows NT" then "\r\n" else "\n"
+   every n := 4095 | 4096 | 262142 | 262143 | 262144 do
+      every s := repl("x", n) | repl("\n", n) | repl("\r\n", n / 2) |
+                 (repl("x", n - 1) || "\n") | ("\n" || repl("x", n - 1)) |
+                 repl("a line\n", n / 7 + 1) do
+         every mode := "w" | "a" | "rw" | "wu" do {
+            f := open(name(), "wu")
+            writes(f, "first\n")
+            close(f)
+            f := open(name(), mode)
+            if mode == "rw" then {
+               read(f)
+               seek(f, where(f))
+               }
+            want := if mode == ("w" | "wu") then "" else "first\n"
+            more := "short\n" || s || "\nafter" || s
+            want ||:= if mode == "wu" then more else lines(more, own)
+            writes(f, "short\n")
+            write(f, s)
+            writes(f, "after")
+            writes(f, s)
+            where(f) = *want + 1 |
+               write(mode, " ", n, ": where ", where(f), " for ", *want + 1)
+            close(f)
+            f := open(name(), "ru")
+            got := reads(f, *want + 1000)
+            close(f)
+            got == want | write(mode, " ", n, " ", image(s[1:10]), ": ",
+                                *got, " written for ", *want)
+            }
+end
+
+#
+# s with each "\n" as own.
+#
+procedure lines(s, own)
+   local t
+   if own == "\n" then return s
+   t := ""
+   s ? {
+      while t ||:= tab(find("\n")) do {
+         move(1)
+         t ||:= own
+         }
+      return t || tab(0)
+      }
 end
 
 #

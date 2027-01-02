@@ -696,6 +696,75 @@ word gzlongread(char *s, int width, word len, FILE *fd)
 
 
 
+#if NT
+#define MaxTextBlock 262144
+#define MinTextBlock 4096       /* a shorter string is left to fwrite() */
+
+/*
+ * text_write(f, s, n) - write a long string to a file on disk that is in
+ *  text mode.  The C library turns "\n" into "\r\n" in pieces of a few
+ *  kilobytes and writes each by itself; this writes up to MaxTextBlock
+ *  at a time.
+ *  Returns Succeeded, Failed, or -1 when fwrite() is to do it.
+ */
+static int text_write(FILE *f, char *s, word n)
+{
+   int fd = _fileno(f), rv = Succeeded;
+   word len, used, size;
+   char *buf, *nl;
+
+   if (!on_disk(fd))
+      return -1;
+#ifdef Concurrent
+   /* a program started by another thread takes over the mode of these */
+   if (fd <= 2 && is_concurrent)
+      return -1;
+#endif                                  /* Concurrent */
+   size = n + n / 8 + 16;               /* room for some "\r" */
+   if (size > MaxTextBlock)
+      size = MaxTextBlock;
+   if ((buf = malloc(size)) == NULL)
+      return -1;
+
+   _lock_file(f);
+   if (fflush(f) != 0)
+      rv = Failed;
+   else {
+      int mode = _setmode(fd, _O_BINARY);
+
+      if (mode != _O_TEXT)
+         rv = -1;
+      else
+         while (n > 0 && rv == Succeeded) {
+            for (used = 0; n > 0 && used < size - 1; ) {
+               len = size - 1 - used;
+               if (len > n)
+                  len = n;
+               if ((nl = memchr(s, '\n', len)) != NULL)
+                  len = nl - s;
+               memcpy(buf + used, s, len);
+               used += len;
+               s += len;
+               n -= len;
+               if (nl != NULL) {
+                  buf[used++] = '\r';
+                  buf[used++] = '\n';
+                  s++;
+                  n--;
+                  }
+               }
+            if (_write(fd, buf, (unsigned)used) != used)
+               rv = Failed;
+            }
+      if (mode != -1)
+         _setmode(fd, mode);
+      }
+   _unlock_file(f);
+   free(buf);
+   return rv;
+}
+#endif                                  /* NT */
+
 /*
  * Print string referenced by descriptor d. Note, d must not move during
  *   a garbage collection.
@@ -727,6 +796,13 @@ int putstr(register FILE *f, dptr d)
          return Failed;
    }
 #else                                   /* VMS */
+#if NT
+   if (l >= MinTextBlock) {
+      int rv = text_write(f, s, l);
+      if (rv != -1)
+         return rv;
+      }
+#endif                                  /* NT */
    if (longwrite(s,l,f) < 0)
       return Failed;
    else

@@ -346,12 +346,17 @@ wsp getactivewindow()
             return ws;
             }
       winrsc_unlock();
-#if UNIX || VMS
       /*
        * couldn't find a pending event - wait awhile
        */
+#ifdef MSWindows
+      /* not longer than until a message for this thread's windows comes */
+      DEC_NARTHREADS;
+      MsgWaitForMultipleObjects(0, NULL, FALSE, XICONSLEEP, QS_ALLINPUT);
+      INC_NARTHREADS_CONTROLLED;
+#else                                   /* MSWindows */
       idelay(XICONSLEEP);
-#endif                                  /* UNIX || VMS */
+#endif                                  /* MSWindows */
       }
    }
 

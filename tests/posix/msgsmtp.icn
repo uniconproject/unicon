@@ -12,10 +12,31 @@ procedure main()
    port := 5371
    setenv("UNICON_USERADDRESS", "me@example.org")
    mail("a mail", port)
+   dots(port)
    every cmd := "HELO" | "MAIL" | "RCPT" do
       mail("a hang-up after " || cmd, port +:= 1, cmd)
    every cmd := "MAIL" | "RCPT" do
       mail("a refusal of " || cmd, port +:= 1, , cmd)
+end
+
+# dots -- a dot that starts a line is sent twice, so that a line with only
+# a dot does not end the mail.  A line may be written in parts.
+procedure dots(port)
+   local l, t, f
+
+   heard := []
+   setenv("UNICON_SMTPSERVER", "127.0.0.1:" || (port +:= 20))
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l)
+   f := open("mailto:bob@example.com", "m", "Subject: dots") |
+      stop("dots: ", &errortext)
+   write(f, "one\n.\nthree\n..four\nfive.\r\n.six")
+   writes(f, "", ".")
+   writes(f, "seven.")
+   close(f)
+   wait(t)
+   write("a mail with dots:")
+   every write("   ", !heard)
 end
 
 # mail -- send one mail to a server that answers every command, or

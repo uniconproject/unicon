@@ -2852,6 +2852,10 @@ Deliberate Syntax Error
        * Fail if the file cannot be opened.
        */
       if (f == NULL) {
+#ifdef ISQL
+         /* &errortext has the driver's message */
+         if (!(status & Fs_ODBC))
+#endif                                  /* ISQL */
          set_syserrortext(errno);
          fail;
          }

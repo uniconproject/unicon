@@ -1,0 +1,10 @@
+#
+# sqlerr.icn -- open() of a database that does not exist says why it
+# fails, in the words of the driver manager.
+#
+procedure main()
+   if open("nosuchsource", "o", "", "") then stop("opened")
+   write(&errornumber, " ", if find("Success", &errortext) then &errortext
+                            else if *&errortext > 0 then "and a reason"
+                            else "no reason")
+end

@@ -390,6 +390,9 @@ void            outimage        (FILE *f,dptr dp,int noimage);
 
 union block     *pattern_make_pelem     (int stck_size, struct b_pelem * pe);
 #endif                                  /* PatternType */
+#ifdef MultiProgram
+struct b_coexpr *parentce       (struct progstate *ps);
+#endif                                  /* MultiProgram */
 struct b_coexpr *popact         (struct b_coexpr *ce);
 unsigned long long memorysize(int);
 unsigned long long physicalmemorysize();

@@ -8,10 +8,10 @@
 # same whether the handler runs between instructions or, as with iconc,
 # inside the OS signal handler.
 #
-global log, depth, calls, feedto
+global log, depth, calls, feedto, addr
 
 procedure main()
-   local old, P, pid, s, i, f, addr
+   local old, P, pid, s, i, f
 
    log := []
    depth := 0
@@ -118,7 +118,7 @@ procedure main()
    # A line read from a socket, a line read from a pty, and a long
    # write to a socket all go on when a signal comes while they wait.
    log := []
-   addr := "127.0.0.1:" || string(20000 + ?12000)
+   f := listener()
    if (pid := fork()) = 0 then {
       every 1 to 100 do {
          if f := open(addr, "n") then break
@@ -132,7 +132,7 @@ procedure main()
       close(f)
       exit(0)
       }
-   f := open(addr, "na") | stop("can't listen: ", &errortext)
+   select(f)                            # f becomes the connection
    s := read(f) | ("fails: " || &errortext)
    every 1 to 1000
    write("13 ", image(s), " ", list2s(log))
@@ -160,7 +160,7 @@ procedure main()
    # The reader waits before it reads, so the writer is still sending
    # when the signal comes.
    log := []
-   addr := "127.0.0.1:" || string(20000 + ?12000)
+   f := listener()
    s := repl("0123456789", 800000)
    P := pipe() | stop("pipe() failed: ", &errortext)
    if (pid := fork()) = 0 then {
@@ -180,7 +180,7 @@ procedure main()
       exit(0)
       }
    close(P[2])
-   f := open(addr, "na") | stop("can't listen: ", &errortext)
+   select(f)                            # f becomes the connection
    writes(f, s) | write("writes fails: ", &errortext)
    close(f)
    write("15 ", read(P[1]) = *s | "short", " ", list2s(log))
@@ -213,6 +213,17 @@ procedure main()
    kill(pid, "SIGKILL")
    wait(pid)
    trap("SIGUSR1", &null)
+end
+
+# Listen at addr, an address that nothing else listens on.
+procedure listener()
+   local f
+
+   every 1 to 100 do {
+      addr := "127.0.0.1:" || string(20000 + ?12000)
+      if f := open(addr, "nl") then return f
+      }
+   stop("can't listen: ", &errortext)
 end
 
 procedure feed(s)

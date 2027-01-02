@@ -1,0 +1,33 @@
+#
+# browser.icn: uhelp opens its address in the browser without waiting
+# for it; a stand-in xdg-open on the PATH records what it was given
+#
+link uhtest
+
+procedure main()
+   local f, pid, line, t, null
+   uh_tree()
+   remove("local/opened")
+   f := open("local/xdg-open", "w") | stop("can't write local/xdg-open")
+   write(f, "#!/bin/sh\necho \"$1\" > local/opened\nsleep 30")
+   close(f)
+   chmod("local/xdg-open", 8r755)
+   setenv("PATH", "local:" || getenv("PATH"))
+   null := open("local/browser.log", "w")
+   pid := system([uh_cmd(), "--docdir", "local/help", "find"], , null, null,
+                 "nowait")
+   t := &now
+   until stat("local/opened").size > 0 do {
+      if &now - t > 20 then {
+         kill(pid, "SIGTERM")
+         stop("no browser was opened")
+         }
+      delay(100)
+      }
+   f := open("local/opened") | stop("can't read local/opened")
+   line := read(f)
+   close(f)
+   kill(pid, "SIGTERM")
+   close(null)
+   write(map(line, &digits, repl("N", 10)))
+end

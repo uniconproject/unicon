@@ -1,0 +1,501 @@
+#
+# latex.icn: turn the LaTeX of the Unicon language reference
+# (doc/book/langref.tex) into HTML for uhelp.
+#
+# This is not a TeX engine. It knows the commands the language
+# reference uses; others are dropped and their arguments kept.
+# \newcommand definitions in the input are expanded.
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+global tex_macros     # name -> [nargs, body] from \newcommand
+global tex_drop1      # commands whose one argument is dropped
+global tex_keep1      # commands whose one argument is kept as text
+global tex_zero       # commands with no argument -> replacement
+
+procedure tex_init()
+   local L, i
+   /tex_macros := table()
+   tex_drop1 := set()
+   every insert(tex_drop1, "index" | "vspace" | "hspace" | "pageref" | "label" |
+                "tablefirsthead" | "tablehead" | "tabletail" | "tablelasttail" |
+                "xentrystretch" | "tikzset" | "includegraphics")
+   tex_keep1 := set()
+   every insert(tex_keep1, "textsf" | "textrm" | "mbox" | "text")
+   tex_zero := table("")
+   L := ["textbar", "|", "textbackslash", "\\", "textless", "&lt;",
+                "textgreater", "&gt;", "textquotedblleft", "&ldquo;",
+                "textquotedblright", "&rdquo;", "guillemotleft", "&laquo;",
+                "guillemotright", "&raquo;", "ldots", "&hellip;",
+                "dots", "&hellip;", "Uparrow", "&uArr;", "Downarrow", "&dArr;",
+                "to", "&rarr;", "in", "&isin;", "times", "&times;",
+                "le", "&le;", "ge", "&ge;", "neq", "&ne;", "cdot", "&middot;",
+                "infty", "&infin;", "pi", "&pi;", "TeX", "TeX", "LaTeX", "LaTeX",
+                "linebreak", "<br>", "newline", "<br>", "hline", "",
+                "WarningNotThreadSafe",
+                "<span class=\"nts\" title=\"not thread-safe\">&#9888;</span>",
+                "ConcurrencyIssue",
+                "<span class=\"nts\" title=\"concurrency issue\">&#8649;</span>"]
+   every i := 1 to *L by 2 do
+      tex_zero[L[i]] := L[i+1]
+end
+
+#
+# Strip comments and \newcommand definitions, remembering the macros.
+#
+procedure tex_prepare(s)
+   local out, line, name, n, body
+   out := ""
+   s ? while line := tab(find("\n") | 0) do {
+      line := tex_uncomment(line)
+      out ||:= line || "\n"
+      move(1) | break
+      }
+   s := out
+   out := ""
+   s ? {
+      while out ||:= tab(find("\\newcommand")) do {
+         move(*"\\newcommand")
+         tab(many(' \t'))
+         if ="{" then { name := tab(upto('}')); move(1) }
+         else name := tab(many('\\' ++ &letters))
+         name := name[2:0]
+         tab(many(' \t'))
+         n := 0
+         if ="[" then { n := integer(tab(upto(']'))); move(1) }
+         tab(many(' \t'))
+         body := tex_group() | ""
+         tex_macros[name] := [n, body]
+         }
+      out ||:= tab(0)
+      }
+   return out
+end
+
+# Remove a % comment from one line, keeping \% as text.
+procedure tex_uncomment(line)
+   local out
+   out := ""
+   line ? {
+      while out ||:= tab(upto('%\\')) do {
+         if ="\\" then out ||:= "\\" || move(1)
+         else return out
+         }
+      return out || tab(0)
+      }
+end
+
+#
+# Inside a scan: at "{", return the text inside the balanced group and
+# move past its closing brace.
+#
+procedure tex_group()
+   local depth, start
+   ="{" | fail
+   start := &pos
+   depth := 1
+   while tab(upto('{}\\')) do {
+      if ="\\" then move(1)
+      else if ="{" then depth +:= 1
+      else {
+         move(1)
+         if (depth -:= 1) = 0 then
+            return &subject[start:&pos-1]
+         }
+      }
+   fail
+end
+
+# Inside a scan: the next argument, a group or one token.
+procedure tex_arg()
+   local c
+   tab(many(' \t'))
+   if c := tex_group() then return c
+   if ="\\" then return "\\" || (tab(many(&letters)) | move(1))
+   return move(1)
+end
+
+# Inside a scan: an optional [..] argument.
+procedure tex_optarg()
+   local s
+   tab(many(' \t'))
+   if ="[" then {
+      s := tab(upto(']')) | ""
+      move(1)
+      return s
+      }
+end
+
+procedure tex_esc(s)
+   local out
+   out := ""
+   s ? {
+      while out ||:= tab(upto('&<>')) do
+         out ||:= case move(1) of {
+            "&": "&amp;"
+            "<": "&lt;"
+            ">": "&gt;"
+            }
+      out ||:= tab(0)
+      }
+   return out
+end
+
+#
+# Convert a fragment of LaTeX to HTML. If code is non-null, the text is
+# typewriter text: quotes and dashes are kept as they are.
+#
+procedure tex_html(s, code)
+   local out, c, name, a, m
+   /tex_macros & tex_init()
+   out := ""
+   s ? while not pos(0) do {
+      if c := tab(many(~'\\{}$~`\'-&<>\n')) then {
+         out ||:= c
+         next
+         }
+      case c := move(1) of {
+         "{": {
+            move(-1)
+            a := tex_group() | { move(1); "" }
+            out ||:= tex_fontgroup(a, code)
+            }
+         "}": &null
+         "$": {
+            a := tab(upto('$') | 0)
+            move(1)
+            out ||:= tex_math(a)
+            }
+         "~": out ||:= "&nbsp;"
+         "`": {
+            if /code & ="`" then out ||:= "&ldquo;"
+            else if /code then out ||:= "&lsquo;"
+            else out ||:= "`"
+            }
+         "'": {
+            if /code & ="'" then out ||:= "&rdquo;"
+            else if /code then out ||:= "&rsquo;"
+            else out ||:= "'"
+            }
+         "-": {
+            if /code & ="--" then out ||:= "&mdash;"
+            else if /code & ="-" then out ||:= "&ndash;"
+            else out ||:= "-"
+            }
+         "&": out ||:= "&amp;"
+         "<": out ||:= "&lt;"
+         ">": out ||:= "&gt;"
+         "\n": {
+            if (tab(many(' \t')) | "") & ="\n" then {
+               tab(many(' \t\n'))
+               out ||:= "\n</p>\n<p>"
+               }
+            else out ||:= "\n"
+            }
+         "\\": {
+            if name := tab(many(&letters)) then {
+               ="*"
+               out ||:= tex_command(name, code)
+               }
+            else case c := move(1) of {
+               "\\": { tex_optarg(); out ||:= "<br>\n" }
+               " ": out ||:= "&nbsp;"
+               "\n": out ||:= " "
+               "," | ";" | ":": out ||:= "&thinsp;"
+               "/" | "-" | "!": &null
+               "&": out ||:= "&amp;"
+               "<": out ||:= "&lt;"
+               ">": out ||:= "&gt;"
+               default: out ||:= \c
+               }
+            }
+         }
+      }
+   return out
+end
+
+# A {...} group: font switches at its start pick the markup.
+procedure tex_fontgroup(a, code)
+   local sw
+   a ? {
+      tab(many(' \t\n'))
+      if ="\\" & sw := tab(many(&letters)) & not any(&letters) then {
+         tab(many(' \t\n'))
+         case sw of {
+            "bf" | "bfseries": return "<b>" || tex_html(tab(0), code) || "</b>"
+            "tt" | "ttfamily": return tex_code(tex_html(tab(0), 1), code)
+            "it" | "itshape" | "sl" | "em": return "<i>" ||
+                                              tex_html(tab(0), code) || "</i>"
+            # roman type ends typewriter text
+            "rm": return tex_html(tab(0))
+            "sffamily" | "small" | "tiny" | "large" | "normalsize" |
+            "footnotesize" | "scriptsize" | "Large":
+               return tex_html(tab(0), code)
+            }
+         }
+      }
+   return tex_html(a, code)
+end
+
+procedure tex_command(name, code)
+   local a, b, m, r, i
+   if m := \tex_macros[name] then {
+      r := m[2]
+      every i := 1 to m[1] do {
+         a := tex_arg() | ""
+         r := tex_replace(r, "#" || i, "{" || a || "}")
+         }
+      return tex_html(r, code)
+      }
+   if member(tex_drop1, name) then { tex_optarg(); tex_arg(); return "" }
+   if member(tex_keep1, name) then return tex_html(tex_arg(), code)
+   case name of {
+      # a font switch outside a {} group, as in \texttt{\bf then}
+      "bf" | "bfseries" | "tt" | "ttfamily" | "it" | "itshape" | "sl" | "em" |
+      "rm" | "sffamily" | "small" | "normalsize": {
+         tab(many(' \t'))
+         return ""
+         }
+      "texttt" | "verb": {
+         if name == "verb" then {
+            a := move(1)
+            b := tab(upto(a) | 0)
+            move(1)
+            return tex_code(tex_esc(b), code)
+            }
+         return tex_code(tex_html(tex_arg(), 1), code)
+         }
+      # lines of code: \> is a tab stop and \\ ends a line
+      "iconcode": {
+         a := tex_replace(trim(tex_arg(), ' \t\n', 0), "\\>", "   ")
+         a := tex_html(a, 1)
+         every a := tex_replace(a, "<br>\n\n" | "<br>\n", "\n")
+         return "<pre>" || tex_replace(a, "\n</p>\n<p>", "\n\n") || "</pre>"
+         }
+      "textit" | "emph" | "textsl" | "etxt":
+         return "<i>" || tex_html(tex_arg(), code) || "</i>"
+      "textbf": return "<b>" || tex_html(tex_arg(), code) || "</b>"
+      "textsubscript": return "<sub>" || tex_html(tex_arg(), code) || "</sub>"
+      "textsuperscript": return "<sup>" || tex_html(tex_arg(), code) ||"</sup>"
+      "AreNotThreadSafe":
+         return tex_html(tex_arg(), code) || " are not thread-safe. " ||
+                tex_zero["WarningNotThreadSafe"]
+      "IsNotThreadSafe":
+         return tex_html(tex_arg(), code) || " is not thread-safe. " ||
+                tex_zero["WarningNotThreadSafe"]
+      "raisebox": { tex_arg(); tex_optarg(); return tex_html(tex_arg(), code) }
+      "makebox": { tex_optarg(); tex_optarg(); return tex_html(tex_arg(), code) }
+      "multicolumn": {
+         tex_arg(); tex_arg()
+         return tex_fontgroup(tex_arg(), code)
+         }
+      "rule": { tex_optarg(); tex_arg(); tex_arg(); return "<hr>" }
+      # \char`\^ is the character itself; a character code is dropped
+      "char": {
+         if ="`" then { ="\\"; return tex_esc(move(1)) }
+         tab(many(&digits))
+         return ""
+         }
+      # an inline picture of one node: its text
+      "tikz": {
+         tab(many(' \t'))
+         ="\\node" | return ""
+         tex_optarg()
+         a := tex_arg()
+         tab(many(' \t'))
+         =";"
+         return "<code>" || tex_html(a, 1) || "</code>"
+         }
+      "hfill": return " "
+      }
+   if r := \tex_zero[name] then {
+      if r ~== "" then tab(many(' \t'))
+      return r
+      }
+   # unknown command or spacing/layout: drop it, keep going
+   tab(many(' \t'))
+   return ""
+end
+
+# Typewriter text; text that is inside typewriter text needs no mark.
+procedure tex_code(h, code)
+   return if \code then h else "<code>" || h || "</code>"
+end
+
+procedure tex_replace(s, old, new)
+   local out
+   out := ""
+   s ? {
+      while out ||:= tab(find(old)) do {
+         move(*old)
+         out ||:= new
+         }
+      return out || tab(0)
+      }
+end
+
+procedure tex_math(s)
+   local out, c
+   out := ""
+   s ? while not pos(0) do {
+      if c := tab(many(~'^_\\{}')) then out ||:= tex_esc(c)
+      else case move(1) of {
+         "^": out ||:= "<sup>" || tex_html(tex_arg()) || "</sup>"
+         "_": out ||:= "<sub>" || tex_html(tex_arg()) || "</sub>"
+         "{" | "}": &null
+         "\\": out ||:= tex_html("\\" || (tab(many(&letters)) | move(1)))
+         }
+      }
+   return "<i>" || out || "</i>"
+end
+
+#
+# Block level: split environments out of the text, convert the rest
+# paragraph by paragraph.
+#
+procedure tex_blocks(s)
+   local out, env, body, before
+   out := ""
+   s ? {
+      while before := tab(find("\\begin{")) do {
+         out ||:= tex_para(before)
+         move(*"\\begin{")
+         env := tab(upto('}'))
+         move(1)
+         body := tab(find("\\end{" || env || "}")) | tab(0)
+         move(*("\\end{" || env || "}"))
+         out ||:= tex_env(env, body)
+         }
+      out ||:= tex_para(tab(0))
+      }
+   return out
+end
+
+procedure tex_para(s)
+   local h
+   s := trim(s, ' \t\n', 0)
+   if *s = 0 then return ""
+   h := tex_html(s)
+   h := "<p>" || h || "</p>\n"
+   # a code display is a block of its own, not part of a paragraph
+   every h := tex_replace(h, "<p>" || ("" | "\n") || "<pre>", "<pre>")
+   every h := tex_replace(h, "</pre>" || ("" | "\n") || "</p>", "</pre>")
+   every h := tex_replace(h, "<p>" || ("" | "\n") || "</p>" || ("\n" | ""), "")
+   return h
+end
+
+procedure tex_env(env, body)
+   local out, item, label
+   case env of {
+      "verbatim": return "<pre>" || tex_esc(trim(body, '\n', 0)) || "</pre>\n"
+      "tikzpicture":
+         return "<p class=\"note\">(The diagram is in the printed " ||
+                "language reference.)</p>\n"
+      "center": return "<div class=\"center\">" || tex_blocks(body) || "</div>\n"
+      "xtabular" | "tabular" | "longtable": return tex_table(body)
+      "description" | "itemize" | "enumerate": {
+         out := if env == "description" then "<dl>\n" else "<ul>\n"
+         body ? {
+            tab(find("\\item"))
+            while ="\\item" do {
+               label := tex_optarg() | &null
+               item := tab(find("\\item") | 0)
+               if env == "description" then
+                  out ||:= "<dt>" || tex_html(\label) || "</dt><dd>" ||
+                           tex_html(item) || "</dd>\n"
+               else out ||:= "<li>" || tex_html(item) || "</li>\n"
+               }
+            }
+         return out || (if env == "description" then "</dl>\n" else "</ul>\n")
+         }
+      default: return tex_blocks(body)
+      }
+end
+
+#
+# A table: the column spec is skipped; rows end in \\ and cells are split
+# on & outside braces. Macros are expanded first, since they may end rows.
+#
+procedure tex_table(body)
+   local out, rows, row, cells, cell, mono, span
+   body ? {
+      tab(many(' \t\n'))
+      if any('{') then {
+         mono := if find("\\tt", tex_group()) then 1
+         }
+      body := tab(0)
+      }
+   body := tex_expand(body)
+   out := "<table class=\"tex\">\n"
+   every row := tex_split(body, "\\\\") do {
+      row := trim(row, ' \t\n', 0)
+      row ? {
+         tab(many(' \t\n'))
+         ="[" & tab(upto(']')) & move(1)
+         row := tab(0)
+         }
+      row := tex_replace(row, "\\hline", "")
+      if *trim(row, ' \t\n', 0) = 0 then next
+      cells := []
+      every put(cells, tex_split(row, "&"))
+      out ||:= "<tr>"
+      every cell := !cells do {
+         cell := trim(cell, ' \t\n', 0)
+         span := ""
+         cell ? if (tab(many(' ')) | "") & ="\\multicolumn{" then
+            span := " colspan=\"" || tab(many(&digits)) || "\""
+         cell := tex_html(cell, mono)
+         out ||:= "<td" || span || ">" || (if \mono then "<code>" || cell || "</code>"
+                            else cell) || "</td>"
+         }
+      out ||:= "</tr>\n"
+      }
+   return out || "</table>\n"
+end
+
+# Expand \newcommand macros in place (used before tables are split).
+procedure tex_expand(s)
+   local out, name, m, r, i, a, n
+   n := 0
+   repeat {
+      out := ""
+      s ? {
+         while out ||:= tab(upto('\\')) do {
+            move(1)
+            name := tab(many(&letters)) | move(1) | ""
+            if m := \tex_macros[name] then {
+               r := m[2]
+               every i := 1 to m[1] do
+                  r := tex_replace(r, "#" || i, "{" || (tex_arg() | "") || "}")
+               out ||:= r
+               }
+            else out ||:= "\\" || name
+            }
+         out ||:= tab(0)
+         }
+      if out == s | (n +:= 1) > 5 then return out
+      s := out
+      }
+end
+
+# Generate the pieces of s between separators sep that are not in braces.
+procedure tex_split(s, sep)
+   local depth, start
+   depth := 0
+   s ? {
+      start := 1
+      while tab(upto('{}\\' ++ sep[1])) do {
+         if match(sep) & depth = 0 then {
+            suspend .&subject[start:&pos]
+            move(*sep)
+            start := &pos
+            }
+         else if ="\\" then move(1)
+         else if ="{" then depth +:= 1
+         else if ="}" then depth -:= 1
+         else move(1)
+         }
+      suspend .&subject[start:0]
+      }
+end

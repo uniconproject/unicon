@@ -116,14 +116,21 @@ extern int is_concurrent;
 extern struct threadstate *global_curtstate;
 
 extern pthread_key_t tstate_key;
+#ifdef MultiProgram
+   #ifdef HAVE_TLS
+      extern __thread struct progstate *tls_curpstate;
+   #else                                /* HAVE_TLS */
+      struct progstate **curpstate_at(void);
+   #endif                               /* HAVE_TLS */
+#endif                                  /* MultiProgram */
 #ifdef HAVE_TLS
    extern __thread struct threadstate *tls_curtstate;
 #endif                                  /* HAVE_TLS */
 
-#if ConcurrentCOMPILER
-extern struct region *Public_stringregion;
-extern struct region *Public_blockregion;
+extern struct region *public_stringregion;
+extern struct region *public_blockregion;
 
+#if ConcurrentCOMPILER
 extern word mutexid_stringtotal;
 extern word mutexid_blocktotal;
 extern uword dead_stringtotal;
@@ -289,7 +296,9 @@ extern struct descrip amperErrno;
 #endif                                  /* !COMPILER || ConcurrentCOMPILER */
 
    #if defined(MultiProgram)
-      extern struct progstate *curpstate;
+      #ifndef Concurrent
+         extern struct progstate *curpstate;
+      #endif                            /* Concurrent */
       extern struct progstate rootpstate;
    #endif                                       /* MultiProgram */
 

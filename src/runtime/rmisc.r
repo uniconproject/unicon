@@ -1360,6 +1360,25 @@ static void printimage(FILE *f, int c, int q)
    }
 #endif                                  /* !COMPILER */
 
+#if defined(CoExpr) && defined(MultiProgram)
+/*
+ * parentce - the co-expression that program ps, which load() made, goes
+ *  back to: the thread of its parent that runs it, or else the parent's
+ *  &main.
+ */
+struct b_coexpr *parentce(struct progstate *ps)
+{
+#ifdef Concurrent
+   CURTSTATE();
+   struct b_coexpr *ce = curtstate->Threadblk;
+
+   if (ce != NULL && ce->program == ps->parent)
+      return ce;
+#endif                                  /* Concurrent */
+   return ps->parent->Mainhead;
+}
+#endif                                  /* CoExpr && MultiProgram */
+
 #ifdef CoExpr
 /*
  * pushact - push actvtr on the activator stack of ce
@@ -1448,7 +1467,7 @@ struct b_coexpr *popact(struct b_coexpr *ce)
    if (abp == NULL || abp->nactivators == 0) {
 #ifdef MultiProgram
       if (curpstate->parent) {
-         return BlkD(curpstate->parent->K_main, Coexpr);
+         return parentce(curpstate);
          }
       else
 #endif                                  /* MultiProgram */
@@ -1512,11 +1531,11 @@ struct b_coexpr *topact(struct b_coexpr *ce)
           * No co-expression of its own program has activated ce, or all
           * that did have been returned to.  That is the main co-expression
           * of a loaded program: mt_activate() counts no activator for it,
-          * and it returns to its parent's &main, as popact() has it.
+          * and it returns to its parent, as popact() has it.
           */
 #ifdef MultiProgram
          if (ce->program->parent != NULL)
-            return BlkD(ce->program->parent->K_main, Coexpr);
+            return parentce(ce->program);
 #endif                                  /* MultiProgram */
          return ce;
          }

@@ -1301,7 +1301,7 @@ void newprogram(struct progstate *pstate)
    programs[i] = pstate;
 
    pstate->next = rootpstate.next;
-   rootpstate.next = pstate;
+   PROGRAM_PUBLISH(pstate);
    }
 
 /*

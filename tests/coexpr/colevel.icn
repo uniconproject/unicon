@@ -1,0 +1,27 @@
+#
+# colevel.icn -- &level in a co-expression is that of the procedure that
+#   activates it, at its first activation and at later ones, also when each
+#   co-expression has a thread of its own.
+#
+procedure main()
+   local levels, n, c
+
+   every n := 0 | 1 | 7 do {
+      levels := table(0)
+      every 1 to 500 do levels[deep(n)] +:= 1
+      write("activated ", n, " calls down")
+      every write("   ", (!sort(levels))[1])
+      }
+
+   c := create |&level
+   every n := 0 | 7 | 1 do
+      write("again, ", n, " calls down: ", again(c, n))
+end
+
+procedure again(c, n)
+   return if n = 0 then @c else again(c, n - 1)
+end
+
+procedure deep(n)
+   return if n = 0 then @create &level else deep(n - 1)
+end

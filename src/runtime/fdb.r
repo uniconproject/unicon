@@ -199,8 +199,7 @@ function{0,1} dbcolumns(f,table_name)
       MakeStr(cbCatalog>0?alcstr((char *) szCatalog, cbCatalog):"", cbCatalog>0?cbCatalog:0, &r->fields[0]);
 
       /* TABLE_SCHEM (varchar) */
-      StrLoc(r->fields[1])=cbSchema>0?alcstr((char *) szSchema, cbSchema):"";
-      SetStrLen(r->fields[1], cbSchema>0?cbSchema:0);  /* cbSchema could be -1 */
+      MakeStr(cbSchema>0?alcstr((char *) szSchema, cbSchema):"", cbSchema>0?cbSchema:0, &r->fields[1]);  /* cbSchema could be -1 */
 
       /* TABLE_NAME (varchar not NULL) */
       MakeStr(cbTableName>0?alcstr((char *) szTableName, cbTableName):"", cbTableName>0?cbTableName:0, &r->fields[2]);
@@ -445,8 +444,7 @@ function{1} dbkeys(f, table_name)
       R.vword.bptr=(union block *) r;
 
       /* key column (varchar) */
-      StrLoc(r->fields[0])=cbPkCol>0?alcstr((char *) szPkCol, cbPkCol):"";
-      SetStrLen(r->fields[0], cbPkCol>0?cbPkCol:0);
+      MakeStr(cbPkCol>0?alcstr((char *) szPkCol, cbPkCol):"", cbPkCol>0?cbPkCol:0, &r->fields[0]);
       if (StrLoc(r->fields[0]) == NULL) { DbUnlock(f); runerr(306); }
 
       /* key sequence (integer) */
@@ -581,9 +579,8 @@ function {0,1} dblimits(f)
     for (i=0; i<DBLIMITSNCOLS; i++) {
       if (is_str[i]) {
         SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i], sbuf, 255, &len);
-        StrLoc(r->fields[i])=alcstr(sbuf,len);
+        MakeStr(alcstr(sbuf,len), len, &r->fields[i]);
         if (StrLoc(r->fields[i]) == NULL) { DbUnlock(f); runerr(306); }
-        SetStrLen(r->fields[i], len);
       }
       else {
         SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i], (PTR)&result, sizeof(result), NULL);
@@ -655,9 +652,8 @@ function {0,1} dbproduct(f)
       R.vword.bptr=(union block *) r;
       for (i=0; i<DBPRODNCOLS; i++) {
          SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i], sbuf, 255, &len);
-         StrLoc(r->fields[i])=alcstr(sbuf, len);
+         MakeStr(alcstr(sbuf, len), len, &r->fields[i]);
          if (StrLoc(r->fields[i]) == NULL) { DbUnlock(f); runerr(306); }
-         SetStrLen(r->fields[i], len);
          }
       { DbUnlock(f); return R; }
       }
@@ -870,21 +866,16 @@ function{0,1} dbtables(f)
       R.vword.bptr=(union block *) r;
 
       /* fill fields */
-      StrLoc(r->fields[0])=cbQualif>0?alcstr((char *) szTblQualif,cbQualif):"";
+      MakeStr(cbQualif>0?alcstr((char *) szTblQualif,cbQualif):"", cbQualif>0?cbQualif:0, &r->fields[0]);
       if (StrLoc(r->fields[0]) == NULL) { DbUnlock(f); runerr(306); }
-      SetStrLen(r->fields[0], cbQualif>0?cbQualif:0);
-      StrLoc(r->fields[1])=cbOwner>0?alcstr((char *) szTblOwner,cbOwner):"";
+      MakeStr(cbOwner>0?alcstr((char *) szTblOwner,cbOwner):"", cbOwner>0?cbOwner:0, &r->fields[1]);
       if (StrLoc(r->fields[1]) == NULL) { DbUnlock(f); runerr(306); }
-      SetStrLen(r->fields[1], cbOwner>0?cbOwner:0);
-      StrLoc(r->fields[2])=cbName>0?alcstr((char *) szTblName,cbName):"";
+      MakeStr(cbName>0?alcstr((char *) szTblName,cbName):"", cbName>0?cbName:0, &r->fields[2]);
       if (StrLoc(r->fields[2]) == NULL) { DbUnlock(f); runerr(306); }
-      SetStrLen(r->fields[2], cbName>0?cbName:0);
-      StrLoc(r->fields[3])=cbType>0?alcstr((char *) szTblType,cbType):"";
+      MakeStr(cbType>0?alcstr((char *) szTblType,cbType):"", cbType>0?cbType:0, &r->fields[3]);
       if (StrLoc(r->fields[3]) == NULL) { DbUnlock(f); runerr(306); }
-      SetStrLen(r->fields[3], cbType>0?cbType:0);
-      StrLoc(r->fields[4])=cbRemarks>0?alcstr((char *) szRemarks,cbRemarks):"";
+      MakeStr(cbRemarks>0?alcstr((char *) szRemarks,cbRemarks):"", cbRemarks>0?cbRemarks:0, &r->fields[4]);
       if (StrLoc(r->fields[4]) == NULL) { DbUnlock(f); runerr(306); }
-      SetStrLen(r->fields[4], cbRemarks>0?cbRemarks:0);
 
       c_put(&L, &R);
     }

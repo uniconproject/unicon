@@ -410,12 +410,7 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
         case SQL_DOUBLE:
         case SQL_FLOAT:
         case SQL_REAL:
-#ifdef DescriptorDouble
-          r->fields[p].vword.realval = atof(data);
-#else                                   /* DescriptorDouble */
-          BlkLoc(r->fields[p])=(union block *) alcreal(atof(data));
-#endif                                  /* DescriptorDouble */
-          (r->fields[p]).dword=D_Real;
+          MakeRealAlc(atof(data), &(r->fields[p]));
           break;
 
         default:

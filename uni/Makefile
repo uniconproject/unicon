@@ -11,7 +11,7 @@ UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-NOGRAPHICS=udb parser progs unidep util unidoc uscribe uflex ulsp
+NOGRAPHICS=udb parser progs unidep util unidoc uscribe uflex ulsp uhelp
 
 .PHONY: all unicon lib xml gui 3d ui ivib nographics graphics \
 	udbtools uniprogs $(NOGRAPHICS)
@@ -43,6 +43,9 @@ unidep unidoc: parser
 
 ulsp: unidoc
 	$(MAKE) -C ulsp
+
+uhelp: lib
+	$(MAKE) -C uhelp
 
 nographics: xml $(NOGRAPHICS)
 
@@ -76,6 +79,7 @@ clean Clean Pure:
 	cd progs && $(MAKE) clean
 	cd util && $(MAKE) clean
 	cd unidoc && $(MAKE) clean
+	cd uhelp && $(MAKE) clean
 	cd unidoc/parlett && $(MAKE) clean
 	cd unidoc/parlett/docs && $(MAKE) clean
 	cd uscribe && $(MAKE) clean

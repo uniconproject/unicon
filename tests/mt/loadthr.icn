@@ -1,0 +1,63 @@
+#
+# loadthr.icn - loaded programs that run at the same time, each in a thread
+#   of its own or activated by a thread.  Every one must go on with its own
+#   fields, globals, constants and keywords, and an activated program must
+#   return to the thread that activated it.
+#
+record other(x, zed, y)
+global name
+
+procedure main()
+   local p, c
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+
+   &error := 0
+   name := "main"
+
+   p := []
+   every 1 to 4 do put(p, thread worker(1))
+   every wait(!p)
+   write("spawned: ", image(name))
+
+   p := []
+   every 1 to 4 do put(p, thread worker())
+   every wait(!p)
+   write("activated: ", image(name))
+
+   # an activated program that suspends, in a thread that goes on with it
+   p := thread {
+      c := load("loadthr_tp", ["suspend"])
+      every 1 to 3 do writes(@c, " ")
+      write()
+      }
+   wait(p)
+
+   # one that ends with an error
+   p := thread {
+      c := load("loadthr_tp", ["stop"])
+      if @c then stop("the program that stopped returned")
+      write("stopped")
+      }
+   wait(p)
+end
+
+procedure worker(spawned)
+   local i, c, r
+
+   every i := 1 to 20 do {
+      c := load("loadthr_tp", ["check", i]) | stop("cannot load")
+      if \spawned then
+         wait(spawn(c))
+      else if (r := @c) ~=== i then
+         stop("activated program ", i, " returned ", image(r))
+      r := other(1, 2, 3)
+      if r.x + r.zed * 10 + r.y * 100 ~= 321 then
+         stop("wrong field of other")
+      if &error ~= 0 then
+         stop("wrong &error: ", &error)
+      }
+end

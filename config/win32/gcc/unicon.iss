@@ -99,6 +99,8 @@ Source: "doc\udb\*.html"; DestDir: "{app}\doc\udb"; Flags: ignoreversion
 Source: "doc\udb\*.pdf"; DestDir: "{app}\doc\udb"; Flags: ignoreversion
 
 Source: "{#BuildDir}\doc\book\ub.pdf"; DestDir: "{app}\doc\book"; Flags: ignoreversion skipifsourcedoesntexist
+; The help pages that uhelp serves (unicon -doc)
+Source: "{#BuildDir}\doc\help\*"; DestDir: "{app}\doc\help"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 ;IPL
 Source: "ipl\cfuncs\*.*"; DestDir: "{app}\ipl\cfuncs"; Flags: ignoreversion

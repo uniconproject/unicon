@@ -1,0 +1,86 @@
+#
+# startpath.icn -- a program runs however it is named: by a full path with
+#   forward slashes, with a space in it, by a relative path and from PATH,
+#   by itself and with iconx, and from an icode file with another suffix.
+#
+procedure main(args)
+   local here, exe, dir, prog, other, sep
+
+   if *args > 0 then {
+      write("   runs: ", args[1])
+      return
+      }
+
+   if &features == "MS Windows NT" then { exe := ".exe"; sep := ";" }
+   else { exe := ""; sep := ":" }
+   here := map(chdir(), "\\", "/")
+   dir := "start path"
+   prog := here || "/" || dir || "/stprog"
+   other := prog || ".other"
+
+   cleanup(dir, exe)
+   mkdir(dir) | stop("can't make ", dir)
+   copy_program(here || "/startpath" || exe, prog || exe, other)
+
+   run("full path", [here || "/startpath", "list"])
+   run("full path, shell", quoted(here || "/startpath" || exe) || " shell")
+   run("full path with a space", [prog, "space"])
+   run("relative path", ["./" || dir || "/stprog", "relative"])
+   # iconx gets the name as it is; system() may change that of a program
+   run("iconx, full path", [iconx(exe, sep), prog || exe, "iconx"])
+   run("iconx, no suffix", [iconx(exe, sep), prog, "iconx, no suffix"])
+   run("iconx, another suffix", [iconx(exe, sep), other, "iconx, another suffix"])
+   run("iconx, relative path",
+       [iconx(exe, sep), dir || "/stprog.other", "iconx, relative"])
+   setenv("PATH", here || "/" || dir || sep || getenv("PATH"))
+   run("PATH", ["stprog", "path"])
+   cleanup(dir, exe)
+end
+
+procedure run(what, command)
+   write(what)
+   flush(&output)
+   if system(command) ~= 0 then write("   does not run")
+end
+
+procedure quoted(s)
+   return "\"" || s || "\""
+end
+
+procedure copy_program(from, names[])
+   local f, g, name, s
+
+   f := open(from, "ru") | stop("can't read ", from)
+   s := ""
+   while s ||:= reads(f, 100000)
+   close(f)
+   every name := !names do {
+      g := open(name, "wu") | stop("can't write ", name)
+      writes(g, s)
+      close(g)
+      chmod(name, 8r755)
+      }
+end
+
+# an iconx to run icode with: in the build tree, or the installed one
+procedure iconx(exe, sep)
+   local dir, name
+
+   every dir := (map(chdir(), "\\", "/") || "/../../bin") | path(sep) do
+      every name := dir || "/" || ("uniconx" | "iconx") do
+         if stat(name || exe) then return name
+   stop("no iconx")
+end
+
+# the directories of PATH
+procedure path(sep)
+   getenv("PATH") ? while not pos(0) do {
+      suspend map(tab(find(sep) | 0), "\\", "/")
+      move(1)
+      }
+end
+
+procedure cleanup(dir, exe)
+   every remove(dir || "/stprog" || (exe | ".other"))
+   rmdir(dir)
+end

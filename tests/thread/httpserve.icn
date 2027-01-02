@@ -1,0 +1,475 @@
+#
+# The http server library, driven by a client in the same program.
+#
+# The server runs in a thread of its own; the client sends raw
+# requests over a socket and prints the replies, leaving out the
+# headers that change from run to run (Date, Last-Modified).
+#
+
+import http
+
+$define PORT 18731
+$define CRLF "\r\n"
+
+global srv, lastmod, port
+
+procedure main()
+   local T, old
+   setup_site()
+   srv := HttpServer(PORT, "127.0.0.1").logto(&null)
+   srv.get("/hello/:name", hello)
+   srv.get("/list", numbers)
+   srv.post("/echo", echo)
+   srv.post("/sum", sum)
+   srv.get("/count", count)
+   srv.get("/boom", boom)
+   srv.get("/half", halfway)
+   srv.get("/maybe", maybe)
+   srv.get("/maybe", fallback)
+   srv.route("*", "/any/*", anyverb)
+   srv.get("/go", go)
+   srv.get("/carryon", carryon)
+   srv.get("/late", late)
+   srv.get("/empty", empty)
+   srv.post("/deep", deep)
+   srv.get("/text", text)
+   srv.get("/texts", texts)
+   srv.get("/textfile", textfile)
+   srv.get("/مقهى/:اسم", cafe)
+   srv.mount("/files", "httpsite")
+   srv.check(gate)
+   old := &error
+   port := PORT
+   T := thread srv.serve()
+
+   ask("GET /hello/Unicon?greet=Marhaba HTTP/1.1")
+   ask("GET /hello/%D8%B9%D9%85%D8%B1 HTTP/1.1")
+   ask("GET /list HTTP/1.1")
+   ask("POST /echo HTTP/1.1", "Content-Type: text/plain", "abc=1")
+   ask("POST /sum HTTP/1.1", "Content-Type: application/json", "[1, 2, 3.5]")
+   ask("POST /sum HTTP/1.1", "Transfer-Encoding: chunked", "4\r\n[10,\r\n3\r\n 20\r\n1\r\n]\r\n0\r\n\r\n")
+   ask("POST /sum HTTP/1.1", "Content-Type: application/json", "not json")
+   ask("GET /count HTTP/1.1")
+   ask("GET /count HTTP/1.0")
+   ask("GET /boom HTTP/1.1")
+   ask("GET /half HTTP/1.1")
+   ask("GET /maybe HTTP/1.1")
+   ask("GET /maybe?ok=1 HTTP/1.1")
+   ask("DELETE /any/thing/here HTTP/1.1")
+   ask("DELETE /list HTTP/1.1")
+   ask("GET /nowhere HTTP/1.1")
+   ask("GET /go HTTP/1.1")
+   ask("HEAD /hello/x HTTP/1.1")
+   ask("GET /files HTTP/1.1")
+   ask("GET /files/ HTTP/1.1")
+   ask("GET /files/a.txt HTTP/1.1")
+   ask("GET /files/a.txt HTTP/1.1", "If-Modified-Since: " || \lastmod)
+   ask("GET /files/sub/ HTTP/1.1")
+   ask("GET /files/../httpserve.icn HTTP/1.1")
+   ask("garbage")
+   ask("GET /hello/" || repl("x", 9000) || " HTTP/1.1")
+   ask("GET /hello/long HTTP/1.1", "X-Long: " || repl("y", 9000))
+   ask("GET /" || repl("z", 8000) || " HTTP/1.1")
+   checked()
+   text_replies()
+   keepalive()
+   hostile()
+
+   # stop() ends serve(), and the port is closed.
+   srv.stop()
+   wait(T)
+   write("after stop: ", if close(open("127.0.0.1:" || PORT, "n", 2000)) then
+         "still listening" else "port closed")
+
+   # The same, walking requests() instead of adding routes.
+   port := PORT + 1
+   T := thread walk(HttpServer(port, "127.0.0.1").logto(&null))
+   ask("GET /walk?n=7 HTTP/1.1")
+   ask("GET /unanswered HTTP/1.1")
+   ask("GET /stop HTTP/1.1")
+   wait(T)
+
+   limits()
+
+   every write("type: ", http_mime_type("a.txt" | "b.tar.gz" | "C.DOCX" | "none" |
+                                        "x.y/none"))
+   every write("path: ", http_file_path("." | "/" , "/" | "a//./b/") |
+                         "none")
+   http_file_path(".", "a/../../b") & write("FAIL, a path that climbs")
+   write("encoded: ", http_url_encode("a b/\xc3\xa9&c d"))
+   write("encoded: ", http_url_encode("مقهى"))
+   write("&error kept: ", if &error = old then "yes" else "no")
+   cleanup_site()
+end
+
+procedure hello(req)
+   return "Hello, " || req.params["name"] || "! " || (req.arg("greet") | "") || "\n"
+end
+
+procedure numbers(req)
+   return [1, 2, 3]
+end
+
+procedure echo(req)
+   return req.verb || " " || *req.body || " " || req.body || "\n"
+end
+
+procedure sum(req)
+   local L, n
+   L := req.json() | fail
+   n := 0
+   every n +:= !L
+   return "sum " || n || "\n"
+end
+
+procedure count(req)
+   suspend 1 to 3
+end
+
+procedure boom(req)
+   return 1 + "x"
+end
+
+procedure halfway(req)
+   suspend "one\n" | "two\n" | (1 + "x")
+end
+
+procedure maybe(req)
+   if req.arg("ok") then return "maybe handled\n"
+end
+
+procedure fallback(req)
+   return "fallback\n"
+end
+
+procedure anyverb(req)
+   return req.verb || " " || req.params["*"] || "\n"
+end
+
+procedure go(req)
+   return req.redirect(req.arg("to") | "/hello/again")
+end
+
+# A run-time error does not end a handler that goes on to return.
+procedure carryon(req)
+   local x
+   x := 1 + "x"
+   return "carried on\n"
+end
+
+# One result, then a run-time error when asked for another.
+procedure late(req)
+   suspend "first\n"
+   return 1 + "x"
+end
+
+procedure empty(req)
+   req.status := 204
+   return
+end
+
+# Literals that are not ASCII: in a build with Unicode strings their
+# size is in characters, and the lengths in a reply are in bytes.
+procedure text(req)
+   return "مرحبا\n"
+end
+
+procedure texts(req)
+   suspend "مرحبا\n" | ["أهلا", 1] | "café\n"
+end
+
+procedure textfile(req)
+   req.type := "text/plain"
+$ifdef _UNICODE
+   return open("httpsite/text", "ri")
+$else
+   return open("httpsite/text")
+$endif
+end
+
+procedure cafe(req)
+   return req.params["اسم"] || " " || req.arg("مدينة") || "\n"
+end
+
+procedure deep(req)
+   return if req.json() then "parsed\n" else "not parsed\n"
+end
+
+# gate -- looks at each request before its body is read.
+procedure gate(req)
+   case req.header("X-Gate") of {
+      "shut": {
+         req.status := 403
+         return "shut, body " || (if /req.body then "not " else "") || "read\n"
+         }
+      "broken": return 1 + "x"
+      }
+end
+
+# checked -- requests that check() turns away, and one it lets on.
+procedure checked()
+   local f, title
+   every title := "shut" | "broken" do {
+      f := connect()
+      writes(f, request("POST /echo HTTP/1.1", "X-Gate: " || title,
+                        repl("z", 200000), "keep-alive"))
+      show(f, "check(), " || title)
+      write(if read(f) then "MORE" else "[connection closed]")
+      close(f)
+      }
+   ask("POST /echo HTTP/1.1", "X-Gate: open", "let on")
+end
+
+# text_replies -- replies and requests whose text is not ASCII.
+procedure text_replies()
+   ask("GET /text HTTP/1.1")
+   ask("GET /texts HTTP/1.1")
+   ask("GET /textfile HTTP/1.1")
+   ask("POST /echo HTTP/1.1", "Content-Type: text/plain", "مرحبا")
+   ask("GET " || http_url_encode("/مقهى/سلمى") || "?" ||
+       http_url_encode("مدينة") || "=" || http_url_encode("عمان") || " HTTP/1.1")
+end
+
+# hostile -- requests that a server must refuse, or must not be fooled
+# by.
+procedure hostile()
+   local f, h
+   h := "Host: localhost" || CRLF
+   send_raw("no Host header", "GET /hello/x HTTP/1.1" || CRLF || CRLF)
+   send_raw("two Host headers", "GET /hello/x HTTP/1.1" || CRLF || h || h || CRLF)
+   send_raw("HTTP/1.0 without Host", "GET /hello/x HTTP/1.0" || CRLF || CRLF)
+   send_raw("HTTP/2.0", "GET /hello/x HTTP/2.0" || CRLF || h || CRLF)
+   send_raw("extra space in the request line", "GET  /hello/x HTTP/1.1" || CRLF || h || CRLF)
+   send_raw("target without a slash", "GET hello/x HTTP/1.1" || CRLF || h || CRLF)
+   send_raw("whole URL as target", "GET http://localhost/hello/url?greet=hi HTTP/1.1" || CRLF || h ||
+       "Connection: close" || CRLF || CRLF)
+   send_raw("line ends in LF only", "GET /hello/lf HTTP/1.1\nHost: localhost\nConnection: close\n\n")
+   send_raw("CR inside a header", "GET /hello/x HTTP/1.1" || CRLF || h || "X-A: a\rb" || CRLF || CRLF)
+   send_raw("folded header", "GET /hello/x HTTP/1.1" || CRLF || h || "X-A: a" || CRLF || " b" || CRLF || CRLF)
+   send_raw("space before the colon", "GET /hello/x HTTP/1.1" || CRLF || h || "X-A : a" || CRLF || CRLF)
+   send_raw("header without a colon", "GET /hello/x HTTP/1.1" || CRLF || h || "nonsense" || CRLF || CRLF)
+   # Bodies whose length two readers could take differently.  What
+   # follows the first request must not be answered as a second one.
+   smuggle("Content-Length and Transfer-Encoding",
+           "Content-Length: 4" || CRLF || "Transfer-Encoding: chunked" || CRLF,
+           "0" || CRLF || CRLF)
+   smuggle("two Content-Length headers",
+           "Content-Length: 0" || CRLF || "Content-Length: 44" || CRLF, "")
+   smuggle("Content-Length with a sign", "Content-Length: +0" || CRLF, "")
+   smuggle("Content-Length in another base", "Content-Length: 16r0" || CRLF, "")
+   smuggle("Transfer-Encoding that is not just chunked",
+           "Transfer-Encoding: gzip, chunked" || CRLF, "0" || CRLF || CRLF)
+   smuggle("chunk size with a sign", "Transfer-Encoding: chunked" || CRLF,
+           "+0" || CRLF || CRLF)
+   smuggle("chunk without its line end", "Transfer-Encoding: chunked" || CRLF,
+           "3" || CRLF || "abcX" || CRLF || "0" || CRLF || CRLF)
+   smuggle("chunk larger than any body", "Transfer-Encoding: chunked" || CRLF,
+           "FFFFFFFFFFFFFFFFFFFFFFFF" || CRLF)
+   ask("POST /echo HTTP/1.1", "Transfer-Encoding: chunked",
+       "3;name=value\r\nabc\r\n0\r\nTrailer: x\r\n\r\n")
+   ask("POST /echo HTTP/1.0", "Transfer-Encoding: chunked", "0\r\n\r\n")
+   send_raw("more than 100 headers", "GET /hello/x HTTP/1.1" || CRLF || h ||
+            repl("X-A: 1" || CRLF, 100) || CRLF)
+   send_raw("body longer than max_body, announced",
+            "POST /echo HTTP/1.1" || CRLF || h || "Expect: 100-continue" || CRLF ||
+            "Content-Length: 99999999999" || CRLF || CRLF)
+   send_raw("NUL in a header", "GET /hello/x HTTP/1.1" || CRLF || h || "X-A: a\0b" || CRLF || CRLF)
+   send_raw("control character in the target", "GET /hello/\e[31m HTTP/1.1" || CRLF || h || CRLF)
+   # Replies.
+   ask("GET /go?to=/x%0D%0ASet-Cookie:%20a=b HTTP/1.1")
+   ask("GET //files HTTP/1.1")
+   ask("GET /files/a.txt%00.html HTTP/1.1")
+   ask("GET /files/sub%2F..%2F..%2Fhttpserve.icn HTTP/1.1")
+   ask("GET /carryon HTTP/1.1")
+   ask("GET /late HTTP/1.1")
+   ask("GET /empty HTTP/1.1")
+   ask("POST /deep HTTP/1.1", , repl("[", 100) || repl("]", 100))
+   ask("POST /deep HTTP/1.1", , repl("[", 50000))
+   # a body holds one JSON value and nothing else
+   ask("POST /deep HTTP/1.1", , " [1, 2]\r\n")
+   ask("POST /deep HTTP/1.1", , "[1, 2] junk")
+   ask("POST /deep HTTP/1.1", , "[1] [2]")
+   ask("POST /deep HTTP/1.1", , "{1: 2}")
+   ask("POST /deep HTTP/1.1", , "")
+   # HEAD of a streamed reply has no body, so the next reply on the
+   # connection starts where it should.
+   f := connect()
+   writes(f, request("HEAD /count HTTP/1.1", , , "keep-alive"))
+   show(f, "HEAD /count, keep-alive")
+   writes(f, request("GET /hello/next HTTP/1.1", , , "close"))
+   show(f, "the request after it")
+   close(f)
+   # Two requests sent at once are answered in turn.
+   f := connect()
+   writes(f, request("GET /hello/a HTTP/1.1", , , "keep-alive") ||
+             request("GET /hello/b HTTP/1.1", , , "close"))
+   show(f, "pipelined, first")
+   show(f, "pipelined, second")
+   close(f)
+end
+
+# send_raw -- send bytes as they are and print the reply.
+procedure send_raw(title, bytes)
+   local f
+   f := connect()
+   writes(f, bytes)
+   show(f, title)
+   close(f)
+end
+
+# smuggle -- a POST with the given framing headers and body, followed
+# on the same connection by a second request.  Prints the reply to the
+# first, and whether the connection then ended without a second reply.
+procedure smuggle(title, framing, body)
+   local f
+   f := connect()
+   writes(f, "POST /echo HTTP/1.1" || CRLF || "Host: localhost" || CRLF ||
+             framing || CRLF || body ||
+             "GET /hello/smuggled HTTP/1.1" || CRLF || "Host: localhost" || CRLF || CRLF)
+   show(f, title)
+   write(if read(f) then "A SECOND REPLY" else "[connection closed]")
+   close(f)
+end
+
+# limits -- a server with short waits and room for one client.
+procedure limits()
+   local s, T, f, g
+   port := PORT + 2
+   s := HttpServer(port, "127.0.0.1").logto(&null)
+   s.get("/hello/:name", hello)
+   s.post("/echo", echo)
+   s.first_wait := 400
+   s.idle := 400
+   T := thread s.serve()
+   f := connect()
+   writes(f, "GET /hello/slow HTTP/1.1" || CRLF || "Host: loc")
+   show(f, "request that stops in its headers")
+   close(f)
+   f := connect()
+   writes(f, "POST /echo HTTP/1.1" || CRLF || "Host: localhost" || CRLF ||
+             "Content-Length: 10" || CRLF || CRLF || "abc")
+   show(f, "request that stops in its body")
+   close(f)
+   f := connect()
+   show(f, "client that sends nothing")
+   close(f)
+   # The server may not have counted the last client out yet.
+   while s.clients() > 0 do delay(10)
+   s.max_clients := 1
+   s.first_wait := 20000
+   f := connect()
+   writes(f, "GET /hello/first HTTP/1.1" || CRLF)
+   while s.clients() = 0 do delay(10)
+   g := connect()
+   show(g, "one client too many")
+   close(g)
+   writes(f, "Host: localhost" || CRLF || "Connection: close" || CRLF || CRLF)
+   show(f, "the client that was there first")
+   close(f)
+   s.stop()
+   wait(T)
+end
+
+# walk -- answer requests one at a time, without routes.
+procedure walk(s)
+   local req
+   every req := s.requests() do
+      case req.path of {
+         "/walk": req.reply("walked " || req.arg("n") || "\n")
+         "/stop": { s.stop(); req.reply("bye\n") }
+         }
+end
+
+# ask -- send one request and print the reply.
+procedure ask(line, hdr, body)
+   local f
+   f := connect()
+   writes(f, request(line, hdr, body, "close"))
+   show(f, line)
+   close(f)
+end
+
+procedure request(line, hdr, body, conn)
+   local s
+   s := line || CRLF || "Host: localhost" || CRLF || "Connection: " || conn || CRLF
+   if \hdr then s ||:= hdr || CRLF
+   if \body & not find("chunked", \hdr) then
+      s ||:= "Content-Length: " || *bytes(body) || CRLF
+   return s || CRLF || (\body | "")
+end
+
+# show -- print one reply from f: the status line, the headers that
+# stay the same from run to run, and the body.
+procedure show(f, title)
+   local line, n, chunked, body, s, status
+   write("== ", if *title > 60 then title[1+:60] || "... (" || *title || " bytes)" else title)
+   line := read(f) | { write("(no reply)"); return }
+   write(status := trim(line, '\r'))
+   while line := trim(read(f), '\r') do {
+      if *line = 0 then break
+      line ? {
+         n := map(tab(upto(':')))
+         if n == "last-modified" then lastmod := (move(2), tab(0))
+         if n == ("content-type" | "content-length" | "transfer-encoding" |
+                  "location" | "allow" | "connection" | "set-cookie") then
+            write(line)
+         if n == "content-length" then body := (move(2), integer(tab(0)))
+         if n == "transfer-encoding" then chunked := 1
+         }
+      }
+   if find("HEAD /", title) | find(" 304 " | " 204 ", status) then return
+   if \chunked then {
+      while n := integer("16r" || trim(read(f), '\r')) do {
+         if n = 0 then { read(f); write("[end of chunks]"); break }
+         writes("[chunk ", n, "] ", reads(f, n))
+         read(f)
+         }
+      }
+   else {
+      s := ""
+      if \body then
+         s := reads(f, body) | ""
+      else
+         while s ||:= reads(f, 1000)
+      writes(s)
+      if *s > 0 & s[-1] ~== "\n" then write()
+      }
+end
+
+# keepalive -- two requests on one connection.
+procedure keepalive()
+   local f
+   f := connect()
+   writes(f, request("GET /hello/one HTTP/1.1", "X-Test: 1", , "keep-alive"))
+   show(f, "keep-alive, first")
+   writes(f, request("GET /hello/two HTTP/1.1", "X-Test: 2", , "close"))
+   show(f, "keep-alive, second")
+   close(f)
+end
+
+procedure connect()
+   local f, i
+   every i := 1 to 200 do {
+      if f := open("127.0.0.1:" || port, "n") then return f
+      delay(20)
+      }
+   stop("cannot reach the server")
+end
+
+procedure setup_site()
+   local f
+   cleanup_site()
+   mkdir("httpsite")
+   mkdir("httpsite/sub")
+   f := open("httpsite/a.txt", "wu"); writes(f, "plain file\n"); close(f)
+   f := open("httpsite/text", "wu"); every 1 to 3 do write(f, "مرحبا"); close(f)
+   f := open("httpsite/sub/index.html", "wu"); writes(f, "<p>index</p>\n"); close(f)
+end
+
+procedure cleanup_site()
+   remove("httpsite/sub/index.html")
+   remove("httpsite/sub")
+   remove("httpsite/a.txt")
+   remove("httpsite/text")
+   remove("httpsite")
+end

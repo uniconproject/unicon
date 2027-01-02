@@ -1,0 +1,98 @@
+#
+# builtins.icn: the built-in functions page of uhelp, from the table that
+# uni/ulsp generates out of the runtime sources (mkbuiltins), so it lists
+# exactly the functions this source tree has.
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+record builtin(name, params, text, returns, fails, source)
+
+procedure builtins_build(table_file)
+   local f, line, fns, b, desc, rows, ref, first, letters, c, name
+   f := open(table_file) | fail
+   fns := []
+   desc := []
+   while line := read(f) do {
+      if line ? (="#" & tab(many(' ')) & ="<p>") then {
+         b := builtin(, , "", [], &null, &null)
+         next
+         }
+      if /b then next
+      if line ? (="# Source: ") then { b.source := line[11:0]; next }
+      if line ? (="procedure ") then {
+         line ? {
+            ="procedure "
+            b.name := tab(upto('('))
+            move(1)
+            b.params := tab(upto(')'))
+            }
+         put(fns, b)
+         b := &null
+         next
+         }
+      line ? {
+         ="#" | next
+         tab(many(' '))
+         if ="<[returns " then put(b.returns, tab(upto(']')))
+         else if ="<[fails" then b.fails := 1
+         else if ="<[param" | ="</p>" then &null
+         else b.text ||:= (if b.text == "" then "" else " ") || tab(0)
+         }
+      }
+   close(f)
+
+   fns := builtin_sort(fns)
+   rows := ""
+   letters := ""
+   every b := !fns do {
+      c := map(b.name[1])
+      if not find(c, letters) then {
+         letters ||:= c
+         rows ||:= "<tr id=\"letter-" || c || "\" class=\"letter\"><td colspan=\"3\">" ||
+                   map(c, &lcase, &ucase) || "</td></tr>\n"
+         }
+      ref := (\help_topics[b.name])[1][1] | &null
+      name := "<code>" || html_esc(b.name) || "(" || html_esc(b.params) || ")</code>"
+      if \ref then name := "<a href=\"" || ref || "\">" || name || "</a>"
+      rows ||:= "<tr id=\"" || b.name || "\"><td>" || name || "</td><td>" ||
+                html_esc(builtin_summary(b)) || "</td><td class=\"what\">" ||
+                html_esc(builtin_result(b)) || "</td></tr>\n"
+      if /ref then
+         help_topic(b.name, "builtins.html#" || b.name, b.name || "()", b.text)
+      help_index("builtins.html#" || b.name, b.name || "(" || b.params || ")",
+                 "Built-in functions", b.text)
+      }
+   first := "<h1>Built-in Functions</h1>\n<p>The " || *fns || " functions built _
+            into this version of Unicon. A linked name has a full entry in the _
+            <a href=\"langref/index.html\">language reference</a>.</p>\n<p>"
+   every c := !letters do
+      first ||:= "<a href=\"#letter-" || c || "\">" || map(c, &lcase, &ucase) ||
+                 "</a> "
+   help_page("builtins.html", "Built-in Functions - Unicon Help",
+             first || "</p>\n<table class=\"fns\">\n" || rows || "</table>\n")
+   return
+end
+
+procedure builtin_summary(b)
+   local s
+   s := b.text
+   if s[-1] == "." then s := s[1:-1]
+   return s
+end
+
+procedure builtin_result(b)
+   local s
+   s := ""
+   every s ||:= (if s == "" then "" else " | ") || !b.returns
+   if \b.fails then s ||:= (if s == "" then "" else ", ") || "may fail"
+   return s
+end
+
+# Sort by name, ignoring case, so each letter's functions stay together.
+procedure builtin_sort(fns)
+   local t, b
+   t := table()
+   every b := !fns do t[map(b.name) || "\0" || b.name] := b
+   return [: (!sort(t))[2] :]
+end

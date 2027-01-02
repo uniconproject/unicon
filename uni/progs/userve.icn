@@ -1,0 +1,329 @@
+#
+# userve.icn - serve a directory over HTTP, like "python -m http.server".
+#
+# Author: Jafar Al-Gharaibeh
+#
+# Date: December 2026
+#
+#    userve                      serve the current directory on port 8000
+#    userve 9000                 ... on port 9000
+#    userve -d site -b 127.0.0.1 serve ./site, on the loopback address only
+#    userve -c srv.crt -k srv.key 8443   serve HTTPS
+#    userve -a users ...         ask for a name and password
+#    userve -u txt,png ...       let clients upload .txt and .png files
+#    userve -r txt ...           let clients remove .txt files
+#
+# The password file has one "name:password" line for each user.  The
+# password is best kept as a hash that crypt() understands, which
+# "openssl passwd -6" and "htpasswd -5" write; a password that is not
+# hashed works too.  Blank lines and lines that start with "#" are
+# skipped.
+#
+# An upload is the file itself as the body of the request, as "curl -T"
+# sends it.  PUT makes a new file (201) or replaces one (200); POST only
+# makes new files, and gets 409 when the name is taken.  DELETE removes
+# a file.  A type that is not allowed gets 403.  Without -u and -r the
+# server only reads.
+#
+
+link base64
+link basename
+link options
+
+import http
+
+global dir,                     # the directory served
+       users,                   # name -> password or its hash, or &null
+       private,                 # the files never to touch
+       uploads, removals,       # the file types allowed, or &null
+       changes,                 # a mutex: one change of a file at a time
+       serial                   # makes the names of temporary files
+
+procedure usage()
+   local prog
+   prog := basename(&progname)
+   write("Usage: ", prog, " [options] [port]\n")
+   write(prog, " serves the files in a directory over HTTP or HTTPS.")
+   write("The port defaults to 8000.  A directory is answered with its")
+   write("index.html, or with a listing when it has none.\n")
+   write("Options:")
+   write("\t -b addr  : listen on this address only (default: all addresses)")
+   write("\t -d dir   : serve this directory (default: the current one)")
+   write("\t -c file  : certificate for HTTPS (needs -k)")
+   write("\t -k file  : private key for HTTPS (needs -c)")
+   write("\t -a file  : ask for a password; file has name:password lines")
+   write("\t -u types : let clients upload files of these types (PUT, POST)")
+   write("\t -r types : let clients remove files of these types (DELETE)")
+   write("\t -m size  : largest upload, in megabytes (default: 10)")
+   write("\t -q       : quiet, no access log")
+   write("\t -h       : show this help\n")
+   write("Types are file name extensions, as in txt,png, or any for all files.")
+   write("Passwords may be hashed as by \"openssl passwd -6\".")
+   exit(1)
+end
+
+procedure main(args)
+   local opts, port, s, p
+   opts := options(args, "b:d:c:k:a:u:r:m+qh", usage)
+   if \opts["h"] | *args > 1 then usage()
+   port := 8000
+   port := integer(\args[1]) | stop("userve: not a port number: ", \args[1])
+   dir := \opts["d"] | "."
+   stat(dir).mode[1] == "d" | stop("userve: not a directory: ", dir)
+   dir := trim(dir, '/')
+   if &features == "concurrent threads" then changes := mutex()
+   serial := 0
+
+   s := HttpServer(port, opts["b"])
+   if \opts["c"] | \opts["k"] then {
+      (\opts["c"] & \opts["k"]) | stop("userve: HTTPS needs both -c and -k")
+      s.tls("cert=" || opts["c"], "key=" || opts["k"])
+      }
+   if \opts["q"] then s.logto(&null)
+   if \opts["m"] then
+      s.max_body := (0 < opts["m"]) * 1024 * 1024 |
+         stop("userve: not a size in megabytes: ", opts["m"])
+
+   private := []
+   every put(private, \opts["a" | "k"])
+   if stat(p := !private) & not real_id(p) then
+      write(&errout, "userve: keep the password file and the private key ",
+            "out of ", dir, ": this system cannot tell them from other files")
+   users := read_users(\opts["a"])
+   s.check(screen)
+   if uploads := file_types(\opts["u"]) then
+      s.put_route("/*", put_file).post("/*", post_file)
+   if removals := file_types(\opts["r"]) then
+      s.delete_route("/*", delete_file)
+   s.mount("/", dir)
+
+   write("Serving ", map(s.scheme, &lcase, &ucase), " on ",
+         (\opts["b"] | "all addresses"), " port ", port, " (", s.url(), ") ...")
+   if \users & s.scheme == "http" then
+      write(&errout, "userve: without -c and -k, passwords cross the ",
+            "network unprotected")
+   if \(uploads | removals) & /users then
+      write(&errout, "userve: without -a, anyone who can reach the server ",
+            "can change files")
+   s.serve() | stop("userve: ", &errortext)
+end
+
+# file_types -- the set of extensions in a list such as "txt,png".
+procedure file_types(s)
+   local t
+   t := set()
+   map(s) ? while tab(upto(~' ,.')) do
+      insert(t, tab(many(~' ,.')))
+   *t > 0 | stop("userve: no file types: ", image(s))
+   return t
+end
+
+# allowed -- does file name path have one of the types in t?
+procedure allowed(t, path)
+   return member(t, "any" | http_file_type(path))
+end
+
+# file_id -- what tells the file at path from every other file.  Fails
+# where the system does not number files.
+procedure file_id(path)
+   local st
+   st := stat(path) | fail
+   return (0 ~= st.ino) & st.dev || ":" || st.ino
+end
+
+# real_id -- the same for the file that path leads to, through symbolic
+# links, as it is now: a file that was written anew has another number.
+procedure real_id(path)
+   local f, st
+   f := open(path) | fail
+   st := stat(f)
+   close(f)
+   return (0 ~= (\st).ino) & st.dev || ":" || st.ino
+end
+
+################################ passwords ##############################
+
+# read_users -- the table of users in a password file.
+procedure read_users(path)
+   local f, t, line, name, pw, plain
+   f := open(path) | stop("userve: cannot open ", path, ": ", &errortext)
+   t := table()
+   while line := trim(read(f), ' \t\r') do
+      line ? {
+         if pos(0) | ="#" then next
+         (name := tab(upto(':')) & move(1) & *(pw := tab(0)) > 0) |
+            stop("userve: ", path, ": not a name:password line: ", line)
+         if pw[1] == ("$" | "{") then
+            # A hash that crypt() does not know would let nobody in.
+            *(crypt("", pw) | "") = *pw |
+               stop("userve: ", path, ": the password of ", name,
+                    " is hashed in a way that crypt() does not know here")
+         else
+            plain := 1
+         t[name] := pw
+         }
+   close(f)
+   if \plain then
+      write(&errout, "userve: ", path, " has passwords that are not hashed")
+   return t
+end
+
+# same -- succeeds if a and b are the same bytes, in a time that does
+# not tell how much of them is.
+procedure same(a, b)
+   local d, i
+   d := ixor(*a, *b)
+   every i := 1 to min(*a, *b) do
+      d := ior(d, ixor(ord(a[i]), ord(b[i])))
+   return d = 0
+end
+
+# login -- succeeds if the request's Authorization header has the name
+# of a user and the right password.
+procedure login(req)
+   local name, pw, h
+   req.header("Authorization") ? {
+      map(tab(many(&letters))) == "basic" & tab(many(' ')) &
+         pw := base64decode(tab(0))
+      }
+   \pw ? {
+      name := tab(upto(':'))
+      move(1)
+      pw := tab(0)
+      }
+   if /name then fail
+   # An unknown name takes as long as a wrong password.
+   h := \users[name] | !users | fail
+   if h[1] == ("$" | "{") then pw := crypt(pw, h) | fail
+   same(pw, h) | fail
+   return member(users, name)
+end
+
+# screen -- what a request must pass before it is served.  Fails, so
+# that the request goes on, when there is nothing against it.
+procedure screen(req)
+   local path, origin
+   if \users & not login(req) then {
+      req.status := 401
+      req.add_header("WWW-Authenticate",
+                     "Basic realm=\"userve\", charset=\"UTF-8\"")
+      return "Unauthorized\n"
+      }
+   # A page from another site must not change files with the password,
+   # or from the network, of the browser that shows it.
+   if not (req.verb == ("GET" | "HEAD")) & origin := req.header("Origin") &
+      not (origin_host(origin) == map(req.header("Host"))) then
+         return refused(req)
+   # The password file and the private key may be in the directory.
+   if path := http_file_path(dir, req.path) &
+      file_id(path) == real_id(!private) then
+      return refused(req)
+end
+
+# origin_host -- the host and port in an Origin header, or all of it
+# when it names none.
+procedure origin_host(s)
+   map(s) ? {
+      tab(find("://") + 3)
+      return tab(0)
+      }
+end
+
+procedure refused(req, code, text)
+   req.status := \code | 403
+   return (\text | "Forbidden") || "\n"
+end
+
+############################# changing files ############################
+
+# target -- the file that a request to change one names.  Sets the
+# reply to say why and fails if the request is not allowed.
+procedure target(req, types)
+   local path
+   path := http_file_path(dir, req.path) | fail
+   if req.path[-1] == "/" | not allowed(types, path) then fail
+   return path
+end
+
+procedure put_file(req)
+   return store_file(req, 1)
+end
+
+procedure post_file(req)
+   return store_file(req)
+end
+
+# store_file -- write the body of req to the file it names.  The body
+# goes to a temporary file that then takes the name, so nobody reads
+# half a file, and an upload that fails leaves the old one alone.
+procedure store_file(req, replace)
+   local path, st, tmp, f, done
+   path := target(req, uploads) | return refused(req)
+   if match("multipart/", map(req.header("Content-Type"))) then
+      return refused(req, 415, "Send the file itself as the body")
+   stat(directory(path)).mode[1] == "d" |
+      return refused(req, 409, "No such directory")
+
+   lock(\changes)
+   tmp := directory(path) || "/.userve-" || getpid() || "-" || (serial +:= 1)
+   unlock(\changes)
+   if f := open(tmp, "wu") then {
+      done := writes(f, req.body)
+      close(f) | (done := &null)
+      }
+   if /done then {
+      remove(tmp)
+      return refused(req, 500, "The file could not be written")
+      }
+
+   lock(\changes)
+   done := &null
+   if st := stat(path) then {
+      if st.mode[1] ~== "-" then
+         done := refused(req, 403)
+      else if /replace then
+         done := refused(req, 409, "The file exists")
+      else {
+         # new contents do not run as the owner of the old ones
+         chmod(tmp, map(st.mode[2:0], "sStT", "x-x-"))
+         # Windows does not rename a file over another.
+         rename(tmp, path) | (remove(path) & rename(tmp, path)) |
+            (done := refused(req, 500, "The file could not be written"))
+         /done := "Replaced\n"
+         }
+      }
+   else if rename(tmp, path) then {
+      req.status := 201
+      req.add_header("Location", http_url_encode(req.path))
+      done := "Created\n"
+      }
+   else
+      done := refused(req, 500, "The file could not be written")
+   unlock(\changes)
+   remove(tmp)
+   return done
+end
+
+# delete_file -- remove the file that req names.
+procedure delete_file(req)
+   local path, st, done
+   path := target(req, removals) | return refused(req)
+   lock(\changes)
+   if st := stat(path) then {
+      if st.mode[1] ~== "-" then
+         done := refused(req)
+      else if remove(path) then
+         done := "Removed\n"
+      else
+         done := refused(req, 500, "The file could not be removed")
+      }
+   unlock(\changes)
+   return \done | refused(req, 404, "Not Found")
+end
+
+# directory -- the directory part of a path made by http_file_path().
+procedure directory(path)
+   local i, last
+   every i := find("/", path) do last := i
+   return if \last then path[1:last] else "."
+end

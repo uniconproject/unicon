@@ -1,0 +1,199 @@
+#
+# The userve program: passwords, uploads and removals.  USERVE names the
+# userve to run (see the Makefile).
+#
+
+link base64
+
+$define PORT 18741
+$define CRLF "\r\n"
+$define DIR "uservedir"
+
+global port, server
+
+procedure main()
+   local sam, lee, hash, s, f
+
+   setup()
+   port := PORT
+   # sam's password is hashed where crypt() knows SHA-512 hashes; the
+   # replies are the same either way.
+   s := "$6$abcdefgh$"
+   hash := if (crypt("secret", s) | "")[1:*s + 1] == s then crypt("secret", s)
+           else "secret"
+   f := open(DIR || "/users", "w")
+   write(f, "# name:password\n\nsam:", hash, "\nlee:with:colon")
+   close(f)
+   sam := "Authorization: Basic " || base64encode("sam:secret") || CRLF
+   lee := "Authorization: basic " || base64encode("lee:with:colon") || CRLF
+
+   start("-a", DIR || "/users", "-u", "txt,png", "-r", "TXT", "-m", "1")
+   ask("no password", "GET", "/a.txt")
+   ask("right password", "GET", "/a.txt", sam)
+   ask("password that is not hashed", "GET", "/a.txt", lee)
+   ask("wrong password", "GET", "/a.txt",
+       "Authorization: Basic " || base64encode("sam:Secret") || CRLF)
+   ask("unknown name", "GET", "/a.txt",
+       "Authorization: Basic " || base64encode("bob:secret") || CRLF)
+   ask("not a password", "GET", "/a.txt", "Authorization: Basic !" || CRLF)
+   ask("another scheme", "GET", "/a.txt", "Authorization: Bearer x" || CRLF)
+   ask("no name that can be read", "GET", "/users", sam)
+   # written anew, as many editors do
+   f := open(DIR || "/users.new", "w")
+   write(f, "sam:secret")
+   close(f)
+   rename(DIR || "/users.new", DIR || "/users")
+   ask("the same after an edit", "GET", "/users", sam)
+
+   ask("PUT without a password", "PUT", "/new.txt", , repl("x", 300000))
+   ask("PUT a new file", "PUT", "/new.txt", sam, "one\n")
+   ask("GET it", "GET", "/new.txt", sam)
+   ask("PUT it again", "PUT", "/new.txt", sam, "two\n")
+   ask("GET it", "GET", "/new.txt", sam)
+   chmod(DIR || "/new.txt", "rwsr-xr-x")
+   ask("PUT over a set-user-ID file", "PUT", "/new.txt", sam, "two\n")
+   write("mode: ", stat(DIR || "/new.txt").mode)
+   ask("POST over it", "POST", "/new.txt", sam, "three\n")
+   ask("POST a new file", "POST", "/sub/post.txt", sam, "posted\n")
+   ask("GET it", "GET", "/sub/post.txt", sam)
+   ask("PUT a type that is not allowed", "PUT", "/new.exe", sam, "x")
+   ask("PUT a file with no type", "PUT", "/new", sam, "x")
+   ask("PUT outside the directory", "PUT", "/../new.txt", sam, "x")
+   ask("the same, encoded", "PUT", "/%2e%2e%2fnew.txt", sam, "x")
+   ask("PUT into no directory", "PUT", "/none/new.txt", sam, "x")
+   ask("PUT over a directory", "PUT", "/dir.txt", sam, "x")
+   ask("PUT more than -m", "PUT", "/big.txt", sam, repl("x", 1100000))
+   ask("a form", "POST", "/form.txt",
+       sam || "Content-Type: multipart/form-data; boundary=x" || CRLF, "--x--\n")
+   ask("a request from another site", "PUT", "/new.txt",
+       sam || "Origin: http://example.com" || CRLF, "x")
+   ask("a request from this site", "PUT", "/new.txt",
+       sam || "Origin: http://localhost" || CRLF, "same site\n")
+   ask("an Arabic name", "PUT", "/%D9%85%D9%82%D9%87%D9%89.txt", sam, "x\n")
+
+   ask("DELETE without a password", "DELETE", "/new.txt")
+   ask("DELETE", "DELETE", "/new.txt", sam)
+   ask("DELETE it again", "DELETE", "/new.txt", sam)
+   ask("DELETE a type that is not allowed", "DELETE", "/pic.png", sam)
+   ask("DELETE a directory", "DELETE", "/dir.txt", sam)
+   ask("DELETE the password file", "DELETE", "/users", sam)
+   stop_server()
+   files()
+
+   # Without options the server only reads.
+   port +:= 1
+   start("-q")
+   ask("PUT, not turned on", "PUT", "/a.txt", , "x")
+   ask("DELETE, not turned on", "DELETE", "/a.txt")
+   ask("GET", "GET", "/a.txt")
+   stop_server()
+
+   # The password file may be named by a link.
+   port +:= 1
+   f := open("users.real", "w")
+   write(f, "sam:secret")
+   close(f)
+   rename("users.real", DIR || "/users")
+   symlink(DIR || "/users", "users.link")
+   start("-q", "-a", "users.link")
+   ask("the file behind a link", "GET", "/users", sam)
+   stop_server()
+
+   write("bad password file: ", run("-a", DIR || "/a.txt"))
+   write("no types: ", run("-u", ","))
+   cleanup()
+end
+
+# start -- run userve in the background with these options.
+procedure start(opts[])
+   local cmd, out, f, line
+   cmd := [getenv("USERVE") | "../../bin/userve"] |||
+          ["-b", "127.0.0.1", "-d", DIR] ||| opts ||| [string(port)]
+   out := open("userve.log", "w") | stop("cannot write userve.log")
+   server := system(cmd, &null, out, out, "nowait") | stop("cannot run userve")
+   close(out)
+   close(connect())
+   # What it warns of.
+   f := open("userve.log")
+   while line := read(f) do
+      if match("userve:", line) then write(line)
+   close(f)
+end
+
+procedure stop_server()
+   kill(server, "SIGTERM")
+   wait(server)
+end
+
+# run -- what a userve that does not start says.
+procedure run(opts[])
+   local out, f, line
+   out := open("userve.log", "w")
+   system([getenv("USERVE") | "../../bin/userve"] ||| opts ||| [string(port)],
+          &null, out, out)
+   close(out)
+   f := open("userve.log")
+   line := read(f)
+   close(f)
+   return line
+end
+
+# ask -- send one request and print the reply.
+procedure ask(title, verb, path, hdrs, body)
+   local f, line, n
+   write("== ", title)
+   f := connect()
+   writes(f, verb || " " || path || " HTTP/1.1" || CRLF ||
+             "Host: localhost" || CRLF || "Connection: close" || CRLF ||
+             (\hdrs | "") ||
+             (if \body then "Content-Length: " || *body || CRLF else "") ||
+             CRLF || (\body | ""))
+   write(trim(read(f), '\r')) | write("(no reply)")
+   while line := trim(read(f), '\r') do {
+      if *line = 0 then break
+      if match("content-length: ", map(line)) then n := line[17:0]
+      if match("www-authenticate:" | "location:" | "allow:", map(line)) then
+         write(line)
+      }
+   if \n > 0 then writes(reads(f, n))
+   close(f)
+end
+
+procedure connect()
+   local f
+   every 1 to 500 do {
+      if f := open("127.0.0.1:" || port, "n") then return f
+      delay(20)
+      }
+   stop("cannot reach userve")
+end
+
+# files -- the names in the directory, and in its subdirectory.
+procedure files()
+   local d, L, n
+   L := []
+   every d := "" | "sub/" do
+      every n := !open(DIR || "/" || d) do
+         if not (n == ("." | "..")) then put(L, d || n)
+   every write("file: ", image(!sort(L)))
+end
+
+procedure setup()
+   local f, n
+   cleanup()
+   mkdir(DIR)
+   mkdir(DIR || "/sub")
+   mkdir(DIR || "/dir.txt")
+   every n := "a.txt" | "pic.png" do {
+      f := open(DIR || "/" || n, "w")
+      write(f, "file ", n)
+      close(f)
+      }
+end
+
+procedure cleanup()
+   every remove(DIR || "/" || ("sub/post.txt" | "sub" | "dir.txt" | "a.txt" |
+                "pic.png" | "users" | "\xd9\x85\xd9\x82\xd9\x87\xd9\x89.txt"))
+   remove(DIR)
+   every remove("userve.log" | "users.real" | "users.link")
+end

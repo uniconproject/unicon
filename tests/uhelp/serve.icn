@@ -1,0 +1,67 @@
+#
+# serve.icn: uhelp serves on 127.0.0.1, one request per connection, and
+# refuses a port that is already in use
+#
+link uhtest
+
+global pid     # the uhelp that serves
+
+procedure main()
+   local port, s, line, p, log
+   uh_tree()
+   # a port that nothing answers on; other suites run at the same time
+   repeat {
+      port := 10000 + ?20000
+      close(open("127.0.0.1:" || port, "n", 200)) | break
+      }
+   log := open("local/serve.log", "w") | stop("can't write local/serve.log")
+   pid := system([uh_cmd(), "--docdir", "local/help", "--no-browser",
+                  "--port", port], , log, log, "nowait")
+   every 1 to 50 do {
+      if s := open("127.0.0.1:" || port, "n", 200) then break
+      delay(100)
+      }
+   \s | quit("uhelp did not start")
+   # this connection stays open and idle while the others are answered
+   every request(port, "GET /topic/find HTTP/1.1" | "HEAD /index.html HTTP/1.0" |
+                       "POST / HTTP/1.0" | "GET /builtins.html HTTP/1.1")
+   close(s)
+   # a client that leaves before its answer does not stop the server
+   s := open("127.0.0.1:" || port, "n", 2000) | quit("can't connect")
+   writes(s, "GET /builtins.html HTTP/1.0\r\n\r\n")
+   close(s)
+   delay(300)
+   request(port, "GET /langref/ HTTP/1.0")
+   p := open(uh_cmd() || " --docdir local/help --no-browser --port " || port ||
+             " 2>&1", "p")
+   while line := read(p) do write(map(line, &digits, repl("N", 10)))
+   close(p)
+   kill(pid, "SIGTERM")
+   close(log)
+end
+
+# Stop the server too when the test cannot go on.
+procedure quit(why)
+   kill(pid, "SIGTERM")
+   stop(why)
+end
+
+procedure request(port, req)
+   local s, line, len, body
+   s := open("127.0.0.1:" || port, "n", 2000) | quit("can't connect")
+   writes(s, req, "\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+   write(req)
+   while line := trim(read(s), '\r') do {
+      if line == "" then break
+      if line ? ="Content-Length: " then len := integer(line[17:0])
+      if match("Location" | "Content-Type" | "HTTP/", line) then write("  ", line)
+      }
+   body := ""
+   while body ||:= reads(s, 65536)
+   if match("HEAD", req) then
+      write("  ", if *body = 0 then "no body" else "a body", " for HEAD")
+   else
+      write("  body ", if *body = len then "matches" else "differs from",
+            " Content-Length")
+   close(s)
+end

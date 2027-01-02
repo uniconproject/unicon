@@ -99,6 +99,10 @@ done
 need "$mandir/man1/unicon.1"
 need "$docdir/README.md"
 mirror "$top/doc/unicon" '*.*' "$docdir"
+# The help pages that uhelp serves.
+need "$ulrot/help/index.html"
+mirror "$top/doc/help" '*.*' "$ulrot/help"
+mirror "$top/doc/help/langref" '*.*' "$ulrot/help/langref"
 
 if [ "$missing" -gt 0 ]; then
   echo "::error::make install left out $missing file(s)."

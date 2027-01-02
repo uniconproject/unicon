@@ -44,7 +44,7 @@ default_target: allsrc uni $(LIBUNICON)
 endif
 
 .PHONY: plugins update_rev build-tree doc config help seed-makedefs-uni pgo \
-	allsrc srcbase ipllib uni libunicon
+	allsrc srcbase ipllib uni libunicon helppages
 
 # Optional $(wildcard config.status): do not require config.status before it exists
 # (e.g. debian/rules clean / dh_auto_clean runs make distclean without configuring).
@@ -294,7 +294,9 @@ cdir=$(shell pwd)
 TD=$(TBASE)
 title=$(basetitle)
 
-htmldocrule: $(HTMLDOC)
+# The help pages of uhelp take in the class library documentation, so
+# they are assembled after it, or alone when it is not asked for.
+htmldocrule: $(or $(HTMLDOC),helppages)
 htmldoc:
 		@echo ""
 		@echo " Building class library html documentation"
@@ -302,6 +304,10 @@ htmldoc:
 #		$(MAKE) -C uni/unidoc htmldoc
 		mkdir -p ${TD}
 		bin/unidoc --title=$(title) --linkSrc --sourcePath="$(SDIRS)" --linkPath="$(LDIRS)" --resolve --targetDir=$(TD) "$(SRCDIRS)"
+		$(MAKE) helppages
+
+helppages:
+		$(MAKE) -C uni/uhelp help
 
 ##################################################################
 #
@@ -324,7 +330,7 @@ F=*.{u,icn}
 
 # runtime binaries, variants of iconx, icont, and iconc
 RTbins=$(UNICONX)$(EXE) $(UNICONWX)$(EXE) $(UNICONT)$(EXE) $(UNICONWT)$(EXE) $(UNICONC)$(EXE)
-ADDONbins=udb$(EXE) uprof$(EXE) unidep$(EXE) unidoc$(EXE) ui$(EXE) ivib$(EXE) ulsp$(EXE) uscribe$(EXE)
+ADDONbins=udb$(EXE) uprof$(EXE) unidep$(EXE) unidoc$(EXE) ui$(EXE) ivib$(EXE) ulsp$(EXE) uscribe$(EXE) uhelp$(EXE) userve$(EXE)
 UTILbins=patchstr$(EXE) iyacc$(EXE) uflex$(EXE)
 # rt.a and rt.h are installed with the runtime tree under $(libdir)/unicon/rt.
 ALLbins=$(RTbins) unicon$(EXE) $(ADDONbins) $(UTILbins)
@@ -475,6 +481,15 @@ install Install:
 	    if test -f "$$f"; then $(INST) -m 644 $$f $(DESTDIR)$(docdir); fi; \
 	  done; \
 	done
+#	Help pages served by uhelp (unicon -doc). They are data that a program
+#	reads, so they go to the library directory: package managers can be
+#	set to leave out the documentation directory.
+	@if test -f "doc/help/index.html"; then \
+	  echo "Installing $(DESTDIR)$(ULROT)/help ..."; \
+	  rm -rf $(DESTDIR)$(ULROT)/help && \
+	  cp -R doc/help $(DESTDIR)$(ULROT)/help && \
+	  chmod -R u+rwX,go+rX,go-w $(DESTDIR)$(ULROT)/help; \
+	fi
 #   Sign code if we are running MacOS on Apple's processors
 	if test "$(UNICONHOST)" = "arm_64_macos"; then \
 		for f in $(SIGNbins); do \

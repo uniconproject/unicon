@@ -1,0 +1,48 @@
+#
+# recgc.icn -- the records of stat(), getpw(), getgr() and getserv() come
+#   out whole when a garbage collection runs while they are being filled.
+#   The test runs with a small string region.
+#
+procedure main()
+   local f, i, bad, was, L
+
+   f := open("recgc" | "recgc.exe") | stop("no file")
+   was := look(f)
+   L := list(50)
+   bad := 0
+   every i := 1 to 30000 do {
+      # the length changes, so that the region fills up at every point
+      repl("x", 40 + i % 97)
+      if same(L[i % 50 + 1] := look(f), was) then next
+      bad +:= 1
+      }
+   every i := !L do
+      if not same(i, was) then bad +:= 1
+   write("records with a wrong field: ", bad)
+end
+
+procedure look(f)
+   local L, r
+   static pw, gr, sv
+   initial {
+      r := stat(".")
+      pw := r.uid
+      gr := r.gid
+      sv := if getserv("http", "tcp") then "http" else &null
+      }
+
+   L := []
+   every put(L, stat("." | f))
+   every put(L, getpw(\pw) | getgr(\gr) | getserv(\sv, "tcp"))
+   return L
+end
+
+# the lists of records hold the same strings
+procedure same(x, y)
+   local i, k
+   if *x ~= *y then fail
+   every i := 1 to *x do
+      every k := 1 to *x[i] do
+         if type(y[i][k]) == "string" & not (x[i][k] === y[i][k]) then fail
+   return
+end

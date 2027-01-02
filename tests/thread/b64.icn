@@ -1,0 +1,24 @@
+#
+# b64.icn -- threads decode base 64 at the same time.
+#
+link base64
+
+procedure main()
+   local L, n
+   L := []
+   every n := 1 to 4 do put(L, thread decode(n))
+   every wait(!L)
+   write("done")
+end
+
+# decode -- strings of n characters, so each thread has its own padding.
+procedure decode(n)
+   local s, t
+   s := repl("x", n)
+   t := base64encode(s)
+   every 1 to 20000 do
+      if not (base64decode(t) == s) then {
+         write("a string of ", n, " came out wrong")
+         return
+         }
+end

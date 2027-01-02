@@ -65,6 +65,7 @@ Requires: unicon-xml
 Requires: unicon-uscribe
 Requires: unicon-udb
 Requires: unicon-ulsp
+Requires: unicon-uhelp
 Requires: unicon-unidoc
 Requires: unicon-unidep
 Requires: unicon-iyacc
@@ -102,6 +103,7 @@ Requires: unicon-xml
 Requires: unicon-uscribe
 Requires: unicon-udb
 Requires: unicon-ulsp
+Requires: unicon-uhelp
 Requires: unicon-unidoc
 Requires: unicon-unidep
 Requires: unicon-iyacc
@@ -250,6 +252,15 @@ Obsoletes: unicon < 13.3~prerelease-1
 
 %description ulsp
 ulsp and the files under uni/ulsp.
+
+%package uhelp
+Summary: Unicon help in the browser
+Requires: (unicon-runtime-nographics or unicon-runtime)
+
+%description uhelp
+uhelp and the help pages that it serves: the language reference, the
+built-in functions, the technical reports, and the uscribe guide.
+"unicon -doc" runs uhelp. Also userve, which serves a directory over HTTP.
 
 %package unidoc
 Summary: Unicon documentation generator
@@ -406,6 +417,11 @@ fi
 %files ulsp
 %{_bindir}/ulsp
 %{_libdir}/unicon/uni/ulsp
+
+%files uhelp
+%{_bindir}/uhelp
+%{_bindir}/userve
+%{_libdir}/unicon/help
 
 %files unidoc
 %{_bindir}/unidoc

@@ -102,7 +102,8 @@ FILE *OpenConsole()
        */
 
 #ifdef MultiProgram
-      if (!curpstate) {
+      if (!rootpstate.tstate) {
+         roottstate.pstate = &rootpstate;
          curpstate = &rootpstate;
          rootpstate.eventmask = nulldesc;
          }

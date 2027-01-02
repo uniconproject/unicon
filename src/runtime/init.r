@@ -222,6 +222,9 @@ struct region *curstring, *curblock;
 #ifdef HAVE_TLS
      __thread struct threadstate *tls_curtstate;
 #endif                                  /* HAVE_TLS */
+     /* regions that no thread has, for the threads of all programs */
+     struct region *public_stringregion;
+     struct region *public_blockregion;
       struct threadstate roottstate;
 #else                                   /* Concurrent */
       struct threadstate roottstate;
@@ -262,16 +265,30 @@ int op_tbl_sz = (sizeof(init_op_tbl) / sizeof(struct b_proc));
 /*
  * Globals for ConcurrentCOMPILER
  */
-struct region *Public_stringregion;
-struct region *Public_blockregion;
-
 word mutexid_stringtotal;
 word mutexid_blocktotal;
 uword dead_stringtotal;                 /* allocations of threads that ended */
 uword dead_blocktotal;
 #else                                   /* ConcurrentCOMPILER */
-struct progstate *curpstate;
 struct progstate rootpstate;
+#ifndef Concurrent
+struct progstate *curpstate = &rootpstate;
+#else                                   /* Concurrent */
+#ifdef HAVE_TLS
+__thread struct progstate *tls_curpstate = &rootpstate;
+#else                                   /* HAVE_TLS */
+/*
+ * curpstate_at - where the calling thread's program is kept (curpstate).
+ */
+struct progstate **curpstate_at(void)
+   {
+   static struct progstate *root = &rootpstate;
+   struct threadstate *ts = TSTATE_GET();
+
+   return ts != NULL ? &ts->pstate : &root;
+   }
+#endif                                  /* HAVE_TLS */
+#endif                                  /* Concurrent */
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */
 
@@ -502,13 +519,17 @@ static FILE *readhdr(char *name, struct header *hdr)
 
       }
 
-   if (fdname == -1)                    /* try the name as given */
+   if (fdname == -1) {                  /* try the name as given */
+      if (n >= sizeof(tname))
+         error(name, "icode file name too long");
+      strcpy(tname, name);
 
 #if MSDOS
       fdname = pathOpenHandle(name, ReadBinary);
 #else                                   /* MSDOS */
       fdname = open(name, O_RDONLY);
 #endif                                  /* MSDOS */
+      }
 
 #if MSDOS
       } /* end if (n >= 4 && !stricmp(".exe", name + n - 4)) */
@@ -714,6 +735,9 @@ void init_threadstate( struct threadstate *ts)
    ts->tid = pthread_self();
    ts->Pollctr=0;
    ts->Threadblk=NULL;
+#if defined(MultiProgram) && !defined(NativeCoswitch)
+   ts->Running=NULL;
+#endif                                  /* MultiProgram && !NativeCoswitch */
    ts->Rtout=0;
 #ifdef SerialBatches
    {
@@ -865,6 +889,7 @@ void init_progstate(struct progstate *pstate);
    /*
     * initialize root pstate
     */
+   roottstate.pstate = &rootpstate;
    curpstate = &rootpstate;
    rootpstate.next = NULL;
    init_progstate(curpstate);
@@ -907,21 +932,8 @@ void init_progstate(struct progstate *pstate);
    rootblock.Tnext=NULL;
    rootblock.Tprev=NULL;
 
-#if ConcurrentCOMPILER
-   /*
-    * If this is one-time program initialization and no concurrent threads
-    * are possible, I am not sure how these mutexes can be needed.
-    */
-MUTEX_LOCKID_CONTROLLED(MTX_PUBLICSTRHEAP);
-MUTEX_LOCKID_CONTROLLED(MTX_PUBLICBLKHEAP);
-   Public_stringregion = NULL;
-   Public_blockregion = NULL;
-MUTEX_UNLOCKID(MTX_PUBLICSTRHEAP);
-MUTEX_UNLOCKID(MTX_PUBLICBLKHEAP);
-#else                                   /* ConcurrentCOMPILER */
-   rootpstate.Public_stringregion = NULL;
-   rootpstate.Public_blockregion = NULL;
-#endif                                  /* ConcurrentCOMPILER */
+   public_stringregion = NULL;
+   public_blockregion = NULL;
 #endif                                  /* Concurrent */
 
 #ifndef MultiProgram
@@ -2241,7 +2253,7 @@ void c_exit(int i)
        * Give parent/EvGet() one cofail; bail if they come back.
        * Used to infinite loop a cofail to the parent here.
        */
-      co_chng(curpstate->parent->Mainhead, NULL, &dummy, A_Cofail, 1);
+      co_chng(parentce(curpstate), NULL, &dummy, A_Cofail, 1);
       }
 #endif                                  /* MultiProgram */
 
@@ -2766,6 +2778,7 @@ struct b_coexpr *initprogram(word icodesize, word stacksize,
    pstate = coexp->program;
    tstate = pstate->tstate;
    tstate->c = coexp;
+   tstate->pstate = pstate;
    tstate->Stack = (word *)((char *)(tstate+1) + icodesize);
    tstate->Stackend = (word *)(((char *)(tstate->Stack)) + (stacksize/2));
 
@@ -2848,7 +2861,7 @@ struct progstate * findicode(word *opnd)
 {
    struct progstate *p = NULL;
 
-   for (p = &rootpstate; p != NULL; p = p->next) {
+   for (p = &rootpstate; p != NULL; p = PROGRAM_NEXT(p)) {
       if (InRange(p->Code, opnd, p->Ecode)) {
          return p;
          }

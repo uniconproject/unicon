@@ -15,13 +15,27 @@ void wattr(FILE *, char *, int);
 
 /* FILE *ConsoleBinding = NULL; moved to rwindow.r */
 
-struct threadstate roottstate, *curtstate = &roottstate;
+#ifdef MultiProgram
+struct threadstate roottstate = {.pstate = &rootpstate};
+#else                                   /* MultiProgram */
+struct threadstate roottstate;
+#endif                                  /* MultiProgram */
+struct threadstate *curtstate = &roottstate;
 struct threadstate *global_curtstate = &roottstate;
 
 #ifdef MultiProgram
 
 struct progstate rootpstate;
+#ifndef Concurrent
 struct progstate *curpstate = &rootpstate;
+#elif defined(HAVE_TLS)
+__thread struct progstate *tls_curpstate = &rootpstate;
+#else                                   /* HAVE_TLS */
+struct progstate **curpstate_at(void)
+{
+   return &roottstate.pstate;
+}
+#endif                                  /* Concurrent */
 
 #else
 struct region *curstring, *curblock;

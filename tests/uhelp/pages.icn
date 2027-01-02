@@ -1,0 +1,18 @@
+#
+# pages.icn: the language reference and built-in function pages that
+# uhelp makes from langref.tex and the ulsp table
+#
+link uhtest
+
+procedure main()
+   local page
+   uh_tree()
+   every page := "/index.html" | "/langref/index.html" | "/langref/keywords.html" |
+                 "/langref/control-structures.html" |
+                 "/langref/functions.html" | "/langref/preprocessor.html" |
+                 "/langref/errors.html" | "/langref/syntax.html" |
+                 "/builtins.html" do {
+      write("==== ", page)
+      every write(!uh_main(uh_get(page)[3]))
+      }
+end

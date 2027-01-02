@@ -15,13 +15,16 @@
 
 /*
  * A null pointer gives the empty string: Android leaves some passwd
- * fields null.
+ * fields null.  d is looked up after the allocation, which can move the
+ * record that d is a field of.
  */
 #define String(d, s) do {                            \
       char *str_s = (s);                             \
       if (str_s == NULL) str_s = "";                 \
       int len = strlen(str_s);                       \
-      StrLoc(d) = alcstr(str_s, len);                \
+      char *str_p;                                   \
+      Protect(str_p = alcstr(str_s, len), fatalerr(0,NULL)); \
+      StrLoc(d) = str_p;                             \
       SetStrLen(d, len);                             \
 } while (0)
 
@@ -490,61 +493,31 @@ static int newmode(char *mode, int oldmode)
     * A little extra hook: if there's a leading -ldcb|s i.e. it came
     * directly from stat(), then we allow that.
     */
-   do {
-      char allperms[10];
-      int cmode;
-      int highbits = 0;
-      int mlen;
+   {
+      static const char allperms[] = "rwxrwxrwx";
+      int bits = 0, high = 0, mlen = strlen(mode);
 
-      mlen = strlen(mode);
-      if (mlen != 9 && (mlen != 10 || !strchr("-ldcb|s", mode[0])))
-         break;
-
-      if (mlen == 10)
-         /* We know there's a leading char we're not interested in */
-         mode++;
-
-      strcpy(allperms, "rwxrwxrwx");
-
-      if (mode[2] == 's' || mode[2] == 'S') {
-          highbits |= 1;
-          if (mode[2] == 's')
-              mode[2] = 'x';
-          else
-              mode[2] = '-';
-      }
-      highbits <<= 1;
-      if (mode[5] == 's' || mode[5] == 'S') {
-          highbits |= 1;
-          if (mode[5] == 's')
-              mode[5] = 'x';
-          else
-              mode[5] = '-';
-      }
-      highbits <<= 1;
-      if (mode[8] == 't' || mode[8] == 'T') {
-          highbits |= 1;
-          if (mode[8] == 't')
-              mode[8] = 'x';
-          else
-              mode[8] = '-';
-      }
-
-      cmode = 0;
-      for(i = 0; i < 9; i++) {
-         cmode = cmode << 1;
-         if (mode[i] == '-') {
-            cmode |= 1;
-         } else if (mode[i] != allperms[i]) {
-            cmode = -1;
-            break;
+      if (mlen == 9 || (mlen == 10 && strchr("-ldcb|s", mode[0]))) {
+         q = mode + (mlen - 9);
+         for (i = 0; i < 9; i++) {
+            bits <<= 1;
+            if (q[i] == allperms[i])
+               bits |= 1;
+            else if (q[i] == '-')
+               continue;
+            else if (i % 3 == 2 && strchr(i == 8 ? "tT" : "sS", q[i])) {
+               /* setuid, setgid or sticky; in lower case, with execute */
+               high |= 04000 >> (i / 3);
+               if (q[i] == 's' || q[i] == 't')
+                  bits |= 1;
+               }
+            else
+               break;
+            }
+         if (i == 9)
+            return high | bits;
          }
       }
-      if (cmode < 0)
-         break;
-      cmode |= highbits << 9;
-      return cmode;
-   } while(0);
 
    while ((q = strchr(fields, *p))) {
       if (!*p)
@@ -740,8 +713,7 @@ void stat2rec(
    if (S_ISVTX & st->st_mode) mode[9] = (mode[9] == 'x') ? 't' : 'T';
 #endif                                  /* NT */
 
-   StrLoc((*rp)->fields[2]) = alcstr(mode, 10);
-   SetStrLen((*rp)->fields[2], 10);
+   String((*rp)->fields[2], mode);
 
 #if NT
    (*rp)->fields[4] = (*rp)->fields[5] = emptystr;
@@ -760,8 +732,7 @@ void stat2rec(
    else {
       user = pw->pw_name;
       }
-   StrLoc((*rp)->fields[4]) = alcstr(user, strlen(user));
-   SetStrLen((*rp)->fields[4], strlen(user));
+   String((*rp)->fields[4], user);
 
    getgrgid_r(st->st_gid, &grbuf, buf, 4096, &gr);
    if (gr == 0){
@@ -771,8 +742,7 @@ void stat2rec(
    else {
       group = gr->gr_name;
       }
-   StrLoc((*rp)->fields[5]) = alcstr(group, strlen(group));
-   SetStrLen((*rp)->fields[5], strlen(group));
+   String((*rp)->fields[5], group);
 #endif                                  /* NT */
 
 }
@@ -792,13 +762,19 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp)
    tended struct b_record *utime_rp, *stime_rp;
    dptr timeval_constr;
 
+   /* the allocations below can collect, which visits every field */
+   for (i = 0; i < 9; i++)
+      (*rp)->fields[i] = nulldesc;
+
    /*
     * Initialize fields 0 and 1 to posix_timeval records.
     */
    if (!(timeval_constr = rec_structor("posix_timeval")))
       syserr("failed to create posix record constructor");
    Protect(utime_rp = alcrecd(2, BlkLoc(*timeval_constr)),syserr("allocation"));
+   utime_rp->fields[0] = utime_rp->fields[1] = nulldesc;
    Protect(stime_rp = alcrecd(2, BlkLoc(*timeval_constr)),syserr("allocation"));
+   stime_rp->fields[0] = stime_rp->fields[1] = nulldesc;
 
    dp->dword = D_Record;
    dp->vword.bptr = (union block *)(*rp);
@@ -7429,27 +7405,19 @@ static void sftp2rec(sftp_attributes at, struct descrip *dp,
       }
    /* uid/gid (fields 4,5) */
    if (at->flags & SSH_FILEXFER_ATTR_UIDGID) {
-      if (at->owner != NULL) {
-         Protect(StrLoc((*rp)->fields[4]) = alcstr(at->owner, strlen(at->owner)),
-                 fatalerr(0,NULL));
-         SetStrLen((*rp)->fields[4], strlen(at->owner));
-         }
+      if (at->owner != NULL)
+         String((*rp)->fields[4], at->owner);
       else {
          char b[32];
          snprintf(b, sizeof(b), "%lu", (unsigned long)at->uid);
-         Protect(StrLoc((*rp)->fields[4]) = alcstr(b, strlen(b)), fatalerr(0,NULL));
-         SetStrLen((*rp)->fields[4], strlen(b));
+         String((*rp)->fields[4], b);
          }
-      if (at->group != NULL) {
-         Protect(StrLoc((*rp)->fields[5]) = alcstr(at->group, strlen(at->group)),
-                 fatalerr(0,NULL));
-         SetStrLen((*rp)->fields[5], strlen(at->group));
-         }
+      if (at->group != NULL)
+         String((*rp)->fields[5], at->group);
       else {
          char b[32];
          snprintf(b, sizeof(b), "%lu", (unsigned long)at->gid);
-         Protect(StrLoc((*rp)->fields[5]) = alcstr(b, strlen(b)), fatalerr(0,NULL));
-         SetStrLen((*rp)->fields[5], strlen(b));
+         String((*rp)->fields[5], b);
          }
       }
    /* times (fields 8,9,10): SFTP carries atime/mtime; no ctime */
@@ -7478,8 +7446,7 @@ static void sftp2rec(sftp_attributes at, struct descrip *dp,
       if (m & 04)   mode[7] = 'r';
       if (m & 02)   mode[8] = 'w';
       if (m & 01)   mode[9] = 'x';
-      Protect(StrLoc((*rp)->fields[2]) = alcstr(mode, 10), fatalerr(0,NULL));
-      SetStrLen((*rp)->fields[2], 10);
+      String((*rp)->fields[2], mode);
       }
 }
 
@@ -7566,21 +7533,37 @@ int ssh_sftp_rename(struct SSHfile *sf, char *from, char *to)
 #endif                                  /* HAVE_LIBSSH */
 
 
+/*
+ * posix_record() - a new record of the given type in *rp and *result, with
+ * every field &null, or 0.  rp must point at a tended variable, since
+ * filling a field can allocate and so move the record.
+ */
+static int posix_record(char *name, struct b_record **rp, dptr result)
+{
+   dptr constr;
+   int i, nfields;
+
+   if (!(constr = rec_structor(name)))
+      return 0;
+
+   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
+   Protect(*rp = alcrecd(nfields, BlkLoc(*constr)), return 0);
+   for (i = 0; i < nfields; i++)
+      (*rp)->fields[i] = nulldesc;
+
+   result->dword = D_Record;
+   result->vword.bptr = (union block *)*rp;
+   return 1;
+}
+
 #if !NT
 dptr make_pwd(struct passwd *pw, dptr result)
 {
    tended struct b_record *rp;
-   dptr constr;
-   int nfields;
 
-   if (!(constr = rec_structor("posix_passwd")))
+   if (!posix_record("posix_passwd", &rp, result))
       return 0;
 
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
    String(rp->fields[0], pw->pw_name);
    String(rp->fields[1], pw->pw_passwd);
    rp->fields[2].dword = rp->fields[3].dword = D_Integer;
@@ -7601,20 +7584,14 @@ dptr make_pwd(struct passwd *pw, dptr result)
 dptr make_pwd_nt(char *name, C_integer uid, C_integer gid, dptr result)
 {
    tended struct b_record *rp;
-   dptr constr;
-   int nfields;
+   tended char *pname = name;           /* may be in the string region */
    static char emptystr[] = "";
    char *dir, *sh;
 
-   if (!(constr = rec_structor("posix_passwd")))
+   if (!posix_record("posix_passwd", &rp, result))
       return 0;
 
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
-   String(rp->fields[0], name);
+   String(rp->fields[0], pname);
    String(rp->fields[1], "x");
    rp->fields[2].dword = rp->fields[3].dword = D_Integer;
    IntVal(rp->fields[2]) = uid;
@@ -7632,75 +7609,58 @@ dptr make_pwd_nt(char *name, C_integer uid, C_integer gid, dptr result)
 }
 #endif                                  /* NT */
 
-void catstrs(char **ptrs, dptr d)
+/*
+ * catstrs() - put the strings of ptrs, joined by commas, in field i of the
+ * record *rp.  rp must point at a tended variable.
+ */
+static void catstrs(char **ptrs, struct b_record **rp, int i)
 {
-   int nmem = 0, i, n;
-   char *p;
-   CURTSTATE();
+   word len = 0;
+   int k;
+   char *s, *p;
 
-   while (ptrs[nmem])
-      nmem++;
+   for (k = 0; ptrs[k] != NULL; k++)
+      len += strlen(ptrs[k]) + (k > 0);
 
-   StrLoc(*d) = p = alcstr(NULL, nmem*9);
+   Protect(s = alcstr(NULL, len), fatalerr(0,NULL));
+   StrLoc((*rp)->fields[i]) = s;
+   SetStrLen((*rp)->fields[i], len);
 
-   for (i = 0; i < nmem; i++) {
-      char *q = ptrs[i];
-      while ((*p = *q++))
-         p++;
-      *p++ = ',';
-   }
-   if (nmem > 0)
-      *--p = 0;
-
-   SetStrLen(*d, DiffPtrs(p,StrLoc(*d)));
-   n = DiffPtrs(p,strfree);             /* note the deallocation */
-   EVStrAlc(n);
-   strtotal += n;
-   strfree = p;                         /* give back unused space */
+   for (k = 0; ptrs[k] != NULL; k++) {
+      if (k > 0)
+         *s++ = ',';
+      for (p = ptrs[k]; *p; )
+         *s++ = *p++;
+      }
 }
 
 #if !NT
 dptr make_group(struct group *gr, dptr result)
 {
-   struct b_record *rp;
-   dptr constr;
-   int nfields;
+   tended struct b_record *rp;
 
-   if (!(constr = rec_structor("posix_group")))
+   if (!posix_record("posix_group", &rp, result))
       return 0;
 
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
    String(rp->fields[0], gr->gr_name);
    String(rp->fields[1], gr->gr_passwd);
    rp->fields[2].dword = D_Integer;
    IntVal(rp->fields[2]) = gr->gr_gid;
 
-   catstrs(gr->gr_mem, &rp->fields[3]);
+   catstrs(gr->gr_mem, &rp, 3);
    return result;
 }
 #endif                                  /* !NT */
 
 dptr make_serv(struct servent *s, dptr result)
 {
-   struct b_record *rp;
-   dptr constr;
-   int nfields;
+   tended struct b_record *rp;
 
-   if (!(constr = rec_structor("posix_servent")))
+   if (!posix_record("posix_servent", &rp, result))
       return 0;
 
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
-
    String(rp->fields[0], s->s_name);
-   catstrs(s->s_aliases, &rp->fields[1]);
+   catstrs(s->s_aliases, &rp, 1);
    rp->fields[2].dword = D_Integer;
    IntVal(rp->fields[2]) = ntohs((short)s->s_port);
    String(rp->fields[3], s->s_proto);
@@ -7712,40 +7672,34 @@ dptr make_serv(struct servent *s, dptr result)
 
 dptr make_host_from_addrinfo(char *name, struct addrinfo *res0,  dptr result)
 {
-   struct b_record *rp;
-   dptr constr;
-   int nfields;
+   tended struct b_record *rp;
+   tended char *hname = name;           /* may be in the string region */
    int len = 0, n;
    char *p;
 
    struct addrinfo *res;
-   CURTSTATE();
 
-   if (!(constr = rec_structor("posix_hostent")))
-     return 0;
-
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
+   if (!posix_record("posix_hostent", &rp, result))
+      return 0;
 
    if (res0->ai_canonname) {
       String(rp->fields[0], res0->ai_canonname);
       }
    else {
-      String(rp->fields[0], name);
+      String(rp->fields[0], hname);
       }
 
-   String(rp->fields[1], name);
+   String(rp->fields[1], hname);
 
    /* Retrieve each address and print out the hex bytes */
 
+   /* room for each address as text and a comma, and the last '\0' */
    for(res = res0; res != NULL ; res = res->ai_next) {
-       len += res->ai_addrlen;
+       len += 64;
    }
 
-   StrLoc(rp->fields[2]) = p = alcstr(NULL, len);
+   Protect(p = alcstr(NULL, len + 1), fatalerr(0,NULL));
+   StrLoc(rp->fields[2]) = p;
 
    for(res = res0; res != NULL ; res = res->ai_next) {
       char ipstrbuf[64];
@@ -7836,7 +7790,8 @@ dptr make_host_from_addrinfo(char *name, struct addrinfo *res0,  dptr result)
 */
      }
 
-   *--p = 0;
+   if (p > StrLoc(rp->fields[2]))
+      *--p = 0;
    SetStrLen(rp->fields[2], DiffPtrs(p,StrLoc(rp->fields[2])));
    n = DiffPtrs(p,strfree);             /* note the deallocation */
    EVStrAlc(n);
@@ -7849,30 +7804,22 @@ dptr make_host_from_addrinfo(char *name, struct addrinfo *res0,  dptr result)
 
 dptr make_host(struct hostent *hs,  dptr result)
 {
-   struct b_record *rp;
-   dptr constr;
-   int nfields;
+   tended struct b_record *rp;
    int nmem = 0, i, n;
    unsigned int *addr;
    char *p;
-   CURTSTATE();
 
-   if (!(constr = rec_structor("posix_hostent")))
-     return 0;
-
-   nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-   rp = alcrecd(nfields, BlkLoc(*constr));
-
-   result->dword = D_Record;
-   result->vword.bptr = (union block *)rp;
+   if (!posix_record("posix_hostent", &rp, result))
+      return 0;
 
    String(rp->fields[0], hs->h_name);
-   catstrs(hs->h_aliases, &rp->fields[1]);
+   catstrs(hs->h_aliases, &rp, 1);
 
    while (hs->h_addr_list[nmem])
       nmem++;
 
-   StrLoc(rp->fields[2]) = p = alcstr(NULL, nmem*16);
+   Protect(p = alcstr(NULL, nmem*16 + 1), fatalerr(0,NULL));
+   StrLoc(rp->fields[2]) = p;
 
    addr = (unsigned int *) hs->h_addr_list[0];
    for (i = 0; i < nmem; i++) {
@@ -7882,7 +7829,8 @@ dptr make_host(struct hostent *hs,  dptr result)
       while(*p) p++;
       addr++;
    }
-   *--p = 0;
+   if (p > StrLoc(rp->fields[2]))
+      *--p = 0;
 
    SetStrLen(rp->fields[2], DiffPtrs(p,StrLoc(rp->fields[2])));
    n = DiffPtrs(p,strfree);             /* note the deallocation */
@@ -8148,18 +8096,41 @@ static void call_trap(struct descrip proc, int sig)
    (void) calliconproc_into(proc, &val, 1, &result);
 }
 
+#ifdef MultiProgram
+/*
+ * The program that a signal to this posix thread is for: the one it runs
+ * or, where co-expressions have posix threads of their own, the one that
+ * the co-expression it waits for runs.
+ */
+static struct progstate *signalled_program(void)
+{
+#if defined(Concurrent) && !defined(NativeCoswitch)
+   struct threadstate *ts = TSTATE_GET();
+
+   if (ts != NULL) {
+      ts = ts->Threadblk ? ts->Threadblk->tstate : &roottstate;
+      if (ts != NULL && ts->Running != NULL)
+         return ts->Running;
+      }
+#endif                                  /* Concurrent && !NativeCoswitch */
+   return curpstate;
+}
+#endif                                  /* MultiProgram */
+
 void signal_dispatcher(int sig)
 {
    struct descrip proc;
    int saved_errno = errno;
 #ifdef MultiProgram
-   struct progstate *ps = curpstate;
+   struct progstate *ps = signalled_program();
 #endif                                  /* MultiProgram */
 
-   proc = handlers[sig];
 #ifdef MultiProgram
-   ATOMIC_STORE(curpstate->signal, 0);
-   ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
+   proc = ps->Handlers[sig];
+   ATOMIC_STORE(ps->signal, 0);
+   ATOMIC_AND(ps->attention, ~ATTN_SIGNAL);
+#else                                   /* MultiProgram */
+   proc = handlers[sig];
 #endif                                  /* MultiProgram */
 
    /*
@@ -8169,14 +8140,14 @@ void signal_dispatcher(int sig)
     */
    if (is:null(proc)) {
 #ifdef MultiProgram
-      if ((!is:null(curpstate->eventmask)) &&
-          Testb((word)ToAscii(E_Signal), curpstate->eventmask)) {
+      if ((!is:null(ps->eventmask)) &&
+          Testb((word)ToAscii(E_Signal), ps->eventmask)) {
          /* if we are in the TP and it has no signal handling
           * report the signal back to its parent.  The signal number is
           * stored first; the bit publishes it to the interpreter loop.
           */
-         ATOMIC_STORE(curpstate->signal, sig);
-         ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
+         ATOMIC_STORE(ps->signal, sig);
+         ATOMIC_OR(ps->attention, ATTN_SIGNAL);
          errno = saved_errno;
          return;
          }
@@ -9180,7 +9151,7 @@ struct b_list *findactivewindow(struct b_list *lws)
    {
    LONG i, j;
    tended union block *ep;
-   tended struct descrip d;
+   tended struct descrip d, f;
 
    if (lws->size == 0) return NULL;
    d = nulldesc;
@@ -9221,7 +9192,8 @@ struct b_list *findactivewindow(struct b_list *lws)
                BlkLoc(d) = (union block *)alclist(0, MinListSlots);
                d.dword = D_List;
                }
-            c_put(&d, &(Blk(ep,Lelem)->lslots[j]));
+            f = Blk(ep,Lelem)->lslots[j];
+            c_put(&d, &f);
             }
          }
       }

@@ -1,0 +1,30 @@
+#
+# evop.icn -- load evop_tp and count its operator events: each arithmetic
+#   operator and each numeric comparison is called once, and then returns
+#   or fails.
+#
+
+$include "evdefs.icn"
+link evinit
+
+procedure main()
+   local calls, results, op, s
+
+   if not (&features == "event monitoring") then
+      stop("This program requires event monitoring.")
+
+   EvInit("evop_tp") | stop("cannot load evop_tp")
+   calls := []
+   results := []
+   while EvGet(E_Ocall ++ E_Oret ++ E_Ofail) do
+      case &eventcode of {
+         E_Ocall: {
+            image(&eventvalue) ? (tab(find(" ") + 1), op := tab(0))
+            put(calls, op)
+            }
+         E_Oret: put(results, op || " returns " || image(&eventvalue))
+         E_Ofail: put(results, op || " fails")
+         }
+   write(*calls, " calls")
+   every write("   ", !results)
+end

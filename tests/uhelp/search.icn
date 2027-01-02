@@ -1,0 +1,17 @@
+#
+# search.icn: uhelp's search across every page
+#
+link uhtest
+
+procedure main()
+   local q, r, line
+   uh_tree()
+   every q := "socket" | "scanning+position" | "LISTEN" | "nothing" | "" |
+              "%3Cb%3E" | "amp" | "marker" | "caf%C3%A9" |
+              "%D9%85%D8%B1%D8%AD%D8%A8%D8%A7" | "%26pos+position" do {
+      r := uh_show("/search?q=" || q)
+      every line := !uh_main(r[3]) do
+         line ? if tab(find("<div class=\"hit\">")) then write("  ", line)
+         else if find("result") then write("  ", line)
+      }
+end

@@ -1928,6 +1928,90 @@ threads beside the program's.
    * - ``file: the C in $C did not compile``
      - the C compiler or linker reported an error
 
+.. _sec-tips:
+
+7.10 Useful tips
+----------------
+
+**The C preprocessor does not reach a declaration.** A
+declaration such as ``"c" { ... }`` is read by the translator and
+passed to ``loadfunc()`` as text. A name defined by ``#define``,
+in the block or in a header, is not expanded in it, and neither is
+one defined by ``$define``. A type that a header defines, such as
+``clockid_t``, is unknown to it. Error 205, ``unknown type``, is the
+usual symptom; the declaration must give the underlying type, here
+``int``.
+
+**A constant from a system header needs a C function.**
+``$include`` of a header reads only that file, and skips
+conditional sections and computed values
+(:ref:`section 7.4 <sec-cfiles>`). The C compiler sees every
+definition, so a function in the block can return the value:
+
+.. code-block:: unicon
+
+   $C
+   #include <time.h>
+   int clock_monotonic(void) { return CLOCK_MONOTONIC; }
+   $Cend
+
+**Conditional compilation.** ``#ifdef`` and the other C
+conditionals inside a block apply to C code only. Every
+declaration in the block is bound, whichever branch it stands in.
+``$ifdef`` is not recognized inside a block. To select
+declarations, place ``$ifdef`` around whole blocks:
+
+.. code-block:: unicon
+
+   $ifdef _MS_WINDOWS
+   $C
+   "ucrtbase" { int _getpid(void) as processid }
+   $Cend
+   $else
+   $C
+   "c" { int getpid(void) as processid }
+   $Cend
+   $endif
+
+**A C header can rename a function.** A declaration binds the
+symbol with exactly the name it gives. A header may direct
+compiled C to a different symbol, by a macro or by an assembler
+name attached to the prototype. In the GNU C library on 32-bit
+systems, functions whose arguments involve ``time_t`` or ``off_t``
+exist in two versions. When C is compiled with a 64-bit
+``time_t``, a call of ``clock_getres()`` refers to
+``__clock_getres64()``, whereas a declaration of
+``clock_getres`` binds the version with a 32-bit ``time_t``. A
+struct line takes its layout from the header, so it describes the
+64-bit version, and the fields hold wrong values after the call.
+``stat()``, ``time()`` and ``select()`` are affected in the same
+way.
+
+The following function returns 1 when the compiled name and the
+symbol are the same function, and 0 when the header has renamed it:
+
+.. code-block:: unicon
+
+   procedure main()
+      if same_getres() = 0 then
+         write("time.h renames clock_getres()")
+   end
+
+   $C
+   #define _GNU_SOURCE
+   #include <dlfcn.h>
+   #include <time.h>
+   int same_getres(void)
+   {
+      return (void *)clock_getres == dlsym(RTLD_DEFAULT, "clock_getres");
+   }
+   $Cend
+
+When they differ, a C function in the block that calls the library
+function avoids the problem, because the compiler then chooses both
+the function and the layout. This is the safer form for any
+function that takes a struct containing a time or a file offset.
+
 .. _sec-examples:
 
 8. Worked examples

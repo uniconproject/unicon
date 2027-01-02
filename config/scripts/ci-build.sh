@@ -182,7 +182,8 @@ oot-check)
       find . -type l -o \( -name '*.icn' -o -name '*.std' -o -name '*.dat' -o -name '*.y' \) \
          ! -path ./uni/unicon/nocc.icn ! -path ./uni/parser/unigram.icn \
          ! -path ./uni/uflex/flexgram.icn ! -path ./uni/uflex/flexgram_tab.icn \
-         ! -path ./src/iyacc/test/calc.icn ! -path ./ipl/cfuncs/cfunc.icn -print)
+         ! -path ./src/iyacc/test/calc.icn ! -path ./ipl/cfuncs/cfunc.icn \
+         ! -path ./uni/uhelp/uhelpdir.icn -print)
    if [ -n "$bad" ]; then
       echo "::error::$name: the build directory has links or copied sources"
       printf '%s\n' "$bad"

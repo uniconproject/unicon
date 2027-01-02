@@ -1,0 +1,48 @@
+#
+# loadthr_tp.icn - the program that loadthr.icn loads.
+#
+record first(a, b, c, d)
+record second(mine, q, zed)
+global name, count
+
+procedure main(args)
+   local i, r
+
+   case args[1] of {
+      "check": {
+         i := integer(args[2])
+         check(i)
+         return i
+         }
+      "suspend": {
+         every i := "one" | "two" | "three" do i @ &source
+         }
+      "stop": {
+         stop("the loaded program stops")
+         }
+      }
+end
+
+procedure check(n)
+   local i, r
+
+   name := "loaded " || n
+   &error := n
+   every i := 1 to 100 do {
+      count := i
+      &subject := "sub" || "ject" || i
+      r := second(i, 2, 3)
+      if r.mine + r.zed * 1000 ~= i + 3000 then
+         write("wrong field of second")
+      if i % 20 = 0 then
+         repl("x", 2000)
+      if &subject ~== ("subject" || i) then
+         write("wrong &subject: ", image(&subject))
+      if count ~= i then
+         write("wrong global: ", image(count))
+      }
+   if name ~== ("loaded " || n) then
+      write("wrong name: ", image(name))
+   if &error ~= n then
+      write("wrong &error: ", &error)
+end

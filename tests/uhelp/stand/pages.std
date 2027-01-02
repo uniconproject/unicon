@@ -1,0 +1,159 @@
+==== /index.html
+<h1>Unicon Help</h1>
+<p>Documentation shipped with this copy of Unicon. Type in the search box above, or run <code>unicon -doc <i>name</i></code> to go straight to a function, keyword or error.</p>
+<ul class="cards">
+<li><a href="langref/index.html"><b>Language reference</b></a> keywords, operators, control structures, built-in functions, preprocessor and runtime errors</li>
+<li><a href="builtins.html"><b>Built-in functions</b></a> every function in this build, with its arguments</li>
+</ul>
+<h2>Guides</h2>
+<ul>
+<li>Socket guide <span class="what"><a href="unicon/guide.html">Socket guide</a></span></li>
+</ul>
+<h2>Unicon Technical Reports</h2>
+<ul>
+<li>UTR #40 A Report on Testing <span class="what"><a href="utr/html/utr40.html">HTML</a></span></li>
+</ul>
+
+==== /langref/index.html
+<h1>Unicon Language Reference</h1>
+<p>Unicon is expression-based. Types are listed for parameters and
+results; generators are marked with an asterisk (<code><b>*</b></code>)
+and expressions that can fail with a question mark (<code>?</code>).</p>
+<ul class="toc">
+<li><a href="keywords.html">Keywords</a></li>
+<li><a href="control-structures.html">Control Structures and Reserved Words</a></li>
+<li><a href="functions.html">Operators and Built-in Functions</a><ul><li><a href="functions.html#unary-operators">Unary operators</a></li><li><a href="functions.html#binary-operators">Binary operators</a></li><li><a href="functions.html#built-in-functions">Built-in functions</a></li></ul></li>
+<li><a href="preprocessor.html">Preprocessor</a></li>
+<li><a href="errors.html">Execution Errors</a><ul><li><a href="errors.html#runtime-errors">Runtime errors</a></li><li><a href="errors.html#system-errors">System errors</a></li></ul></li>
+<li><a href="syntax.html">Syntax</a></li>
+</ul>
+
+==== /langref/keywords.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="control-structures.html">Control Structures and Reserved Words &rarr;</a></p>
+<h1>Keywords</h1>
+<p>Keywords begin with an ampersand character.</p>
+<div class="entry" id="kw-pos">
+<h3><span class="sig">&amp;pos := integer</span><span class="what">string scanning position</span></h3>
+<p><code>&amp;pos</code> is the position within the current subject
+of &ldquo;string scanning&rdquo;. It may not be assigned a value outside the
+range of legal indices &mdash; see <code>&amp;subject</code>.</p>
+</div>
+<div class="entry" id="kw-subject">
+<h3><span class="sig">&amp;subject := string</span><span class="what">string scanning subject</span></h3>
+<p><code>&amp;subject</code> holds the default subject of <i>string scanning</i>.</p>
+</div>
+
+==== /langref/control-structures.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="keywords.html">&larr; Keywords</a> | <a href="functions.html">Operators and Built-in Functions &rarr;</a></p>
+<h1>Control Structures and Reserved Words</h1>
+<div class="entry" id="break">
+<h3><span class="sig">break expr</span><span class="what">exit loop</span></h3>
+<p>The <code>break</code> expression exits the nearest enclosing loop.</p>
+</div>
+<div class="entry" id="else">
+<h3><span class="sig">if expr1 then expr2 else expr3</span><span class="what">else branch</span></h3>
+<p>The <code>else</code> expression is executed if <i>expr1</i> fails.</p>
+</div>
+<div class="entry" id="if">
+<h3><span class="sig"><b>if</b> <i>expr</i> then <i>expr2</i> [else <i>expr3</i>]</span><span class="what">conditional expression</span></h3>
+<p>The <code>if</code> expression evaluates <i>expr2</i> only if
+<i>expr</i> produces a result.</p>
+</div>
+<div class="entry" id="invocable">
+<h3><span class="sig">invocable procedure</span><span class="what">allow string invocation</span></h3>
+<h3><span class="sig">invocable all</span><span class="what">allow string invocation</span></h3>
+<p>The <code>invocable</code> declaration keeps procedures for string invocation.</p>
+</div>
+
+==== /langref/functions.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="control-structures.html">&larr; Control Structures and Reserved Words</a> | <a href="preprocessor.html">Preprocessor &rarr;</a></p>
+<h1>Operators and Built-in Functions</h1>
+<h2 id="unary-operators">Unary operators</h2>
+<div class="entry" id="op-1">
+<h3><span class="sig">* x : integer</span><span class="what">size</span></h3>
+<p>The size operator returns the number of elements in <code>x</code>.</p>
+</div>
+<div class="entry" id="op-2">
+<h3><span class="sig">^ co-expression</span><span class="what">refresh co-expression</span></h3>
+<p>The refresh operator restarts a co-expression.</p>
+</div>
+<h2 id="binary-operators">Binary operators</h2>
+<div class="entry" id="op-3">
+<h3><span class="sig">var := expr</span><span class="what">assign</span></h3>
+<h3><span class="sig">var1 :=: var2</span><span class="nts" title="not thread-safe">&#9888;</span><span class="what">swap</span></h3>
+<p>The assignment operators assign a value to a variable.</p>
+</div>
+<h2 id="built-in-functions">Built-in functions</h2>
+<div class="entry" id="find">
+<h3><span class="sig">find(s1,s2,i:1,i:0) : integer*</span><span class="what">find string</span></h3>
+<p><code>find(s1,s2,i1,i2)</code> generates the positions in <code>s2</code>
+where <code>s1</code> occurs, from <i>i<sub>1</sub></i> to <i>i<sub>2</sub></i>.</p>
+<pre>every write(find("a", "banana"))</pre>
+</div>
+<div class="entry" id="tab">
+<h3><span class="sig">tab(i:0) : string?</span><span class="what">set scanning position</span></h3>
+<p><code>tab(i)</code> sets <code>&amp;pos</code> to <code>i</code> and returns the
+substring of <code>&amp;subject</code> it moves over.</p>
+<ul>
+<li>It is reversible.
+</li>
+<li>It fails if <code>i</code> is out of range.
+</li>
+</ul>
+</div>
+<div class="entry" id="Scale">
+<h3><span class="sig">Scale(w, x, y, z) : record</span><span class="what">scale objects</span></h3>
+<p><code>Scale(w, x, y, z)</code> scales the objects drawn after it.</p>
+</div>
+
+==== /langref/preprocessor.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="functions.html">&larr; Operators and Built-in Functions</a> | <a href="errors.html">Execution Errors &rarr;</a></p>
+<h1>Preprocessor</h1>
+<div class="entry" id="pp-define">
+<h3><span class="sig">$define symbol text</span><span class="what">symbolic substitution</span></h3>
+<p>All later occurrences of <i>symbol</i> are replaced by <i>text</i>.
+</p>
+<pre>$define N 10 
+    every write(1 to N)</pre>
+</div>
+
+==== /langref/errors.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="preprocessor.html">&larr; Preprocessor</a> | <a href="syntax.html">Syntax &rarr;</a></p>
+<h1>Execution Errors</h1>
+<h2 id="runtime-errors">Runtime errors</h2>
+<table class="errors">
+<tr id="err-101"><td>101</td><td>integer expected or out of range</td></tr>
+<tr id="err-103"><td>103</td><td>string expected</td></tr>
+<tr id="err-208"><td>208</td><td>second and third arguments to map of unequal length</td></tr>
+<tr id="err-1040"><td>1040</td><td>socket error</td></tr>
+</table>
+<h2 id="system-errors">System errors</h2>
+<table class="errors">
+<tr id="err-1039"><td>1039</td><td>Directory not empty</td></tr>
+</table>
+<table class="errors">
+<tr><td>1040</td><td>socket error</td></tr>
+</table>
+
+==== /langref/syntax.html
+<p class="crumbs"><a href="index.html">Language Reference</a> | <a href="errors.html">&larr; Execution Errors</a></p>
+<h1>Syntax</h1>
+<table class="tex">
+<tr><td><code>^</code></td><td>power</td></tr>
+<tr><td colspan="2">all binary operators</td></tr>
+<tr><td colspan="2"><code>break <i>expr</i></code></td></tr>
+</table>
+
+==== /builtins.html
+<h1>Built-in Functions</h1>
+<p>The 3 functions built into this version of Unicon. A linked name has a full entry in the <a href="langref/index.html">language reference</a>.</p>
+<p><a href="#letter-f">F</a> <a href="#letter-p">P</a> <a href="#letter-t">T</a> </p>
+<table class="fns">
+<tr id="letter-f" class="letter"><td colspan="3">F</td></tr>
+<tr id="find"><td><a href="langref/functions.html#find"><code>find(s1, s2, i1, i2)</code></a></td><td>generate the positions where s1 occurs in s2</td><td class="what">integer, may fail</td></tr>
+<tr id="letter-p" class="letter"><td colspan="3">P</td></tr>
+<tr id="PlayAudio"><td><code>PlayAudio(argv[])</code></td><td>play a sound</td><td class="what">integer</td></tr>
+<tr id="letter-t" class="letter"><td colspan="3">T</td></tr>
+<tr id="tab"><td><a href="langref/functions.html#tab"><code>tab(i)</code></a></td><td>set the scanning position and return what it passed</td><td class="what">string, may fail</td></tr>
+</table>
+

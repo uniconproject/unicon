@@ -41,6 +41,7 @@ Depends: unicon-runtime,
 	unicon-uscribe,
 	unicon-udb,
 	unicon-ulsp,
+	unicon-uhelp,
 	unicon-unidoc,
 	unicon-unidep,
 	unicon-iyacc,
@@ -69,6 +70,7 @@ Depends: unicon-runtime-nographics,
 	unicon-uscribe,
 	unicon-udb,
 	unicon-ulsp,
+	unicon-uhelp,
 	unicon-unidoc,
 	unicon-unidep,
 	unicon-iyacc,
@@ -255,6 +257,15 @@ Replaces: unicon (<< 13.3~prerelease-1)
 Breaks: unicon (<< 13.3~prerelease-1)
 Description: Unicon language server
  ulsp and the files under uni/ulsp.
+
+Package: unicon-uhelp
+Architecture: any
+Build-Profiles: <!pkg.unicon.nographics>
+Depends: unicon-runtime-nographics | unicon-runtime, ${misc:Depends}, ${shlibs:Depends}
+Description: Unicon help in the browser
+ uhelp and the help pages that it serves: the language reference, the
+ built-in functions, the technical reports, and the uscribe guide.
+ "unicon -doc" runs uhelp. Also userve, which serves a directory over HTTP.
 
 Package: unicon-unidoc
 Architecture: any

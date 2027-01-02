@@ -2108,22 +2108,9 @@ function{1} load(s,arglist,infile,outfile,errfile,
        * and to handle termination.
        */
       static word pstart[7];
-      static word *lterm;
+      static word *lterm = NULL;
 
       inst tipc;
-
-      tipc.opnd = pstart;
-      *tipc.op++ = Op_Noop; /* aligns Invokes operand */  /* ?cj? */
-      *tipc.op++ = Op_Invoke;
-      *tipc.opnd++ = 1;
-      *tipc.op++ = Op_Coret;
-      *tipc.op++ = Op_Efail;
-
-      lterm = (word *)(tipc.op);
-
-      *tipc.op++ = Op_Cofail;
-      *tipc.op++ = Op_Agoto;
-      *tipc.opnd = (word)lterm;
 
       /*
        * arglist must be a list
@@ -2152,6 +2139,21 @@ function{1} load(s,arglist,infile,outfile,errfile,
        * The icode is read through buffers that all threads share.
        */
       MUTEX_LOCKID_CONTROLLED(MTX_LOAD);
+
+      if (lterm == NULL) {
+         tipc.opnd = pstart;
+         *tipc.op++ = Op_Noop;          /* aligns Invokes operand */
+         *tipc.op++ = Op_Invoke;
+         *tipc.opnd++ = 1;
+         *tipc.op++ = Op_Coret;
+         *tipc.op++ = Op_Efail;
+
+         lterm = (word *)(tipc.op);
+
+         *tipc.op++ = Op_Cofail;
+         *tipc.op++ = Op_Agoto;
+         *tipc.opnd = (word)lterm;
+         }
 
       /*
        * There must be no collection once the new program refers to any

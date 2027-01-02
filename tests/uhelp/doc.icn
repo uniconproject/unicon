@@ -1,0 +1,22 @@
+#
+# doc.icn: unicon -doc runs uhelp with the arguments that follow it
+#
+link uhtest
+
+procedure main()
+   local unicon, p
+   uh_tree()
+   unicon := getenv("UNICON") | "../../bin/unicon"
+   p := open(unicon || " -doc --docdir local/help --get /topic/tab 2>&1", "p") |
+      stop("can't run ", unicon)
+   while write(read(p))
+   close(p)
+   # the shell's own characters reach uhelp as they are
+   p := open(unicon || " -doc --docdir local/help --get '/topic/a>b&c $d' 2>&1",
+             "p") | stop("can't run ", unicon)
+   while write(read(p))
+   close(p)
+   p := open(unicon || " -doc --port nope 2>&1", "p")
+   while write(read(p))
+   close(p)
+end

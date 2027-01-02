@@ -1628,7 +1628,10 @@ activated like any other co-expression. When activated with the
 {\texttt{@}} operator, the child task begins
 executing its main procedure. Unless it suspends or activates
 {\texttt{\&source}}, the child task runs to
-completion, after which control is returned to the parent. Chapter 5
+completion, after which control is returned to the parent: to the thread
+that activated the child, or else to the parent's main co-expression.
+A child can also run in a thread of its own, started with
+{\texttt{spawn()}}. Chapter 5
 presents an alternative means of executing a child with which the
 parent retains control over the child as it executes. 
 

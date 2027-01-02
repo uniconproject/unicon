@@ -844,7 +844,11 @@ struct threadstate {
 
 #ifdef MultiProgram
   struct progstate *pstate;
-#endif
+#if defined(Concurrent) && !defined(NativeCoswitch)
+  struct progstate *Running;    /* what the co-expressions of this thread, */
+                                /*  in posix threads of their own, run now */
+#endif                                  /* Concurrent && !NativeCoswitch */
+#endif                                  /* MultiProgram */
 
 
 /*
@@ -988,9 +992,6 @@ struct progstate {
 #ifdef Concurrent
    word mutexid_stringtotal;
    word mutexid_blocktotal;
-
-   struct region *Public_stringregion;         /*  separate regions vs shared */
-   struct region *Public_blockregion;          /*     same above     */
 #endif                                  /* Concurrent */
 
    struct region *stringregion;         /*  separate regions vs shared      */

@@ -33,6 +33,7 @@ pkgname=(
   unicon-uscribe
   unicon-udb
   unicon-ulsp
+  unicon-uhelp
   unicon-unidoc
   unicon-unidep
   unicon-iyacc
@@ -145,8 +146,8 @@ package_unicon() {
   depends=(
     unicon-runtime unicon-lib unicon-plugins unicon-translator
     unicon-compiler unicon-patchstr unicon-ipl unicon-gui unicon-xml
-    unicon-uscribe unicon-udb unicon-ulsp unicon-unidoc unicon-unidep
-    unicon-iyacc unicon-uflex unicon-ui
+    unicon-uscribe unicon-udb unicon-ulsp unicon-uhelp unicon-unidoc
+    unicon-unidep unicon-iyacc unicon-uflex unicon-ui
   )
   conflicts=('unicon-nographics')
   move_path "$srcdir/stage-gfx" usr/share/doc/unicon
@@ -158,8 +159,8 @@ package_unicon-nographics() {
   depends=(
     unicon-runtime-nographics unicon-lib unicon-plugins unicon-translator
     unicon-compiler unicon-patchstr unicon-ipl unicon-xml
-    unicon-uscribe unicon-udb unicon-ulsp unicon-unidoc unicon-unidep
-    unicon-iyacc unicon-uflex
+    unicon-uscribe unicon-udb unicon-ulsp unicon-uhelp unicon-unidoc
+    unicon-unidep unicon-iyacc unicon-uflex
   )
   conflicts=('unicon')
   install_license unicon-nographics
@@ -277,6 +278,15 @@ package_unicon-ulsp() {
   move_path "$srcdir/stage-gfx" usr/bin/ulsp
   move_path "$srcdir/stage-gfx" usr/lib/unicon/uni/ulsp
   install_license unicon-ulsp
+}
+
+package_unicon-uhelp() {
+  pkgdesc='Unicon help in the browser'
+  depends=('unicon-vm')
+  move_path "$srcdir/stage-gfx" usr/bin/uhelp
+  move_path "$srcdir/stage-gfx" usr/bin/userve
+  move_path "$srcdir/stage-gfx" usr/lib/unicon/help
+  install_license unicon-uhelp
 }
 
 package_unicon-unidoc() {

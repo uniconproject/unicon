@@ -1,0 +1,568 @@
+== GET /hello/Unicon?greet=Marhaba HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 23
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, Unicon! Marhaba
+== GET /hello/%D8%B9%D9%85%D8%B1 HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 16
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, عمر! 
+== GET /list HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 7
+Content-Type: application/json
+Connection: close
+[1,2,3]
+== POST /echo HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 13
+Content-Type: text/plain; charset=utf-8
+Connection: close
+POST 5 abc=1
+== POST /sum HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 8
+Content-Type: text/plain; charset=utf-8
+Connection: close
+sum 6.5
+== POST /sum HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 7
+Content-Type: text/plain; charset=utf-8
+Connection: close
+sum 30
+== POST /sum HTTP/1.1
+HTTP/1.1 404 Not Found
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Not Found
+== GET /count HTTP/1.1
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Transfer-Encoding: chunked
+Connection: close
+[chunk 1] 1[chunk 1] 2[chunk 1] 3[end of chunks]
+== GET /count HTTP/1.0
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Connection: close
+123
+== GET /boom HTTP/1.1
+HTTP/1.1 500 Internal Server Error
+Content-Length: 22
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Internal Server Error
+== GET /half HTTP/1.1
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Transfer-Encoding: chunked
+Connection: close
+[chunk 4] one
+[chunk 4] two
+== GET /maybe HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 9
+Content-Type: text/plain; charset=utf-8
+Connection: close
+fallback
+== GET /maybe?ok=1 HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 14
+Content-Type: text/plain; charset=utf-8
+Connection: close
+maybe handled
+== DELETE /any/thing/here HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 18
+Content-Type: text/plain; charset=utf-8
+Connection: close
+DELETE thing/here
+== DELETE /list HTTP/1.1
+HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD
+Content-Length: 19
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Method Not Allowed
+== GET /nowhere HTTP/1.1
+HTTP/1.1 404 Not Found
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Not Found
+== GET /go HTTP/1.1
+HTTP/1.1 302 Found
+Content-Length: 0
+Content-Type: text/plain; charset=utf-8
+Location: /hello/again
+Connection: close
+== HEAD /hello/x HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+== GET /files HTTP/1.1
+HTTP/1.1 301 Moved Permanently
+Content-Length: 0
+Content-Type: text/plain; charset=utf-8
+Location: /files/
+Connection: close
+== GET /files/ HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 286
+Content-Type: text/html; charset=utf-8
+Connection: close
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>Directory listing for /files/</title></head>
+<body>
+<h1>Directory listing for /files/</h1>
+<hr>
+<ul>
+<li><a href="a.txt">a.txt</a></li>
+<li><a href="sub/">sub/</a></li>
+<li><a href="text">text</a></li>
+</ul>
+<hr>
+</body></html>
+== GET /files/a.txt HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+plain file
+== GET /files/a.txt HTTP/1.1
+HTTP/1.1 304 Not Modified
+Connection: close
+== GET /files/sub/ HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 13
+Content-Type: text/html; charset=utf-8
+Connection: close
+<p>index</p>
+== GET /files/../httpserve.icn HTTP/1.1
+HTTP/1.1 403 Forbidden
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Forbidden
+== garbage
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== GET /hello/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (9020 bytes)
+HTTP/1.1 414 URI Too Long
+Content-Length: 13
+Content-Type: text/plain; charset=utf-8
+Connection: close
+URI Too Long
+== GET /hello/long HTTP/1.1
+HTTP/1.1 431 Request Header Fields Too Large
+Content-Length: 32
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Request Header Fields Too Large
+== GET /zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz... (8014 bytes)
+HTTP/1.1 404 Not Found
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Not Found
+== check(), shut
+HTTP/1.1 403 Forbidden
+Content-Length: 20
+Content-Type: text/plain; charset=utf-8
+Connection: close
+shut, body not read
+[connection closed]
+== check(), broken
+HTTP/1.1 500 Internal Server Error
+Content-Length: 22
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Internal Server Error
+[connection closed]
+== POST /echo HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 14
+Content-Type: text/plain; charset=utf-8
+Connection: close
+POST 6 let on
+== GET /text HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+مرحبا
+== GET /texts HTTP/1.1
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Transfer-Encoding: chunked
+Connection: close
+[chunk 11] مرحبا
+[chunk 15] ["أهلا",1]
+[chunk 6] café
+[end of chunks]
+== GET /textfile HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 33
+Content-Type: text/plain
+Connection: close
+مرحبا
+مرحبا
+مرحبا
+== POST /echo HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 19
+Content-Type: text/plain; charset=utf-8
+Connection: close
+POST 10 مرحبا
+== GET /%D9%85%D9%82%D9%87%D9%89/%D8%B3%D9%84%D9%85%D9%89?%D9%8... (119 bytes)
+HTTP/1.1 200 OK
+Content-Length: 18
+Content-Type: text/plain; charset=utf-8
+Connection: close
+سلمى عمان
+== keep-alive, first
+HTTP/1.1 200 OK
+Content-Length: 13
+Content-Type: text/plain; charset=utf-8
+Connection: keep-alive
+Hello, one! 
+== keep-alive, second
+HTTP/1.1 200 OK
+Content-Length: 13
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, two! 
+== no Host header
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== two Host headers
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== HTTP/1.0 without Host
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, x! 
+== HTTP/2.0
+HTTP/1.1 505 HTTP Version Not Supported
+Content-Length: 27
+Content-Type: text/plain; charset=utf-8
+Connection: close
+HTTP Version Not Supported
+== extra space in the request line
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== target without a slash
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== whole URL as target
+HTTP/1.1 200 OK
+Content-Length: 15
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, url! hi
+== line ends in LF only
+HTTP/1.1 200 OK
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, lf! 
+== CR inside a header
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== folded header
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== space before the colon
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== header without a colon
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== Content-Length and Transfer-Encoding
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== two Content-Length headers
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== Content-Length with a sign
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== Content-Length in another base
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== Transfer-Encoding that is not just chunked
+HTTP/1.1 501 Not Implemented
+Content-Length: 16
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Not Implemented
+[connection closed]
+== chunk size with a sign
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== chunk without its line end
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+[connection closed]
+== chunk larger than any body
+HTTP/1.1 413 Content Too Large
+Content-Length: 18
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Content Too Large
+[connection closed]
+== POST /echo HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+POST 3 abc
+== POST /echo HTTP/1.0
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== more than 100 headers
+HTTP/1.1 431 Request Header Fields Too Large
+Content-Length: 32
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Request Header Fields Too Large
+== body longer than max_body, announced
+HTTP/1.1 413 Content Too Large
+Content-Length: 18
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Content Too Large
+== NUL in a header
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== control character in the target
+HTTP/1.1 400 Bad Request
+Content-Length: 12
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Bad Request
+== GET /go?to=/x%0D%0ASet-Cookie:%20a=b HTTP/1.1
+HTTP/1.1 302 Found
+Content-Length: 0
+Content-Type: text/plain; charset=utf-8
+Location: /x  Set-Cookie: a=b
+Connection: close
+== GET //files HTTP/1.1
+HTTP/1.1 301 Moved Permanently
+Content-Length: 0
+Content-Type: text/plain; charset=utf-8
+Location: /files/
+Connection: close
+== GET /files/a.txt%00.html HTTP/1.1
+HTTP/1.1 403 Forbidden
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Forbidden
+== GET /files/sub%2F..%2F..%2Fhttpserve.icn HTTP/1.1
+HTTP/1.1 403 Forbidden
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Forbidden
+== GET /carryon HTTP/1.1
+HTTP/1.1 500 Internal Server Error
+Content-Length: 22
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Internal Server Error
+== GET /late HTTP/1.1
+HTTP/1.1 500 Internal Server Error
+Content-Length: 22
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Internal Server Error
+== GET /empty HTTP/1.1
+HTTP/1.1 204 No Content
+Connection: close
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 7
+Content-Type: text/plain; charset=utf-8
+Connection: close
+parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+not parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 7
+Content-Type: text/plain; charset=utf-8
+Connection: close
+parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+not parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+not parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+not parsed
+== POST /deep HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+not parsed
+== HEAD /count, keep-alive
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Transfer-Encoding: chunked
+Connection: keep-alive
+== the request after it
+HTTP/1.1 200 OK
+Content-Length: 14
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, next! 
+== pipelined, first
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: keep-alive
+Hello, a! 
+== pipelined, second
+HTTP/1.1 200 OK
+Content-Length: 11
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, b! 
+after stop: port closed
+== GET /walk?n=7 HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 9
+Content-Type: text/plain; charset=utf-8
+Connection: close
+walked 7
+== GET /unanswered HTTP/1.1
+HTTP/1.1 404 Not Found
+Content-Length: 10
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Not Found
+== GET /stop HTTP/1.1
+HTTP/1.1 200 OK
+Content-Length: 4
+Content-Type: text/plain; charset=utf-8
+Connection: close
+bye
+== request that stops in its headers
+HTTP/1.1 408 Request Timeout
+Content-Length: 16
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Request Timeout
+== request that stops in its body
+HTTP/1.1 408 Request Timeout
+Content-Length: 16
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Request Timeout
+== client that sends nothing
+(no reply)
+== one client too many
+HTTP/1.1 503 Service Unavailable
+Connection: close
+Content-Length: 0
+== the client that was there first
+HTTP/1.1 200 OK
+Content-Length: 15
+Content-Type: text/plain; charset=utf-8
+Connection: close
+Hello, first! 
+type: text/plain; charset=utf-8
+type: application/gzip
+type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+type: application/octet-stream
+type: application/octet-stream
+path: .
+path: ./a/b
+path: /
+path: //a/b
+path: none
+encoded: a%20b/%C3%A9%26c%20d
+encoded: %D9%85%D9%82%D9%87%D9%89
+&error kept: yes

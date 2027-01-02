@@ -1,0 +1,42 @@
+#
+# msgearly.icn -- a web server that closes the connection early does not
+# stop the program: open() or read() fails if it closes at once, and
+# writes() fails if it closes before it has the body.
+#
+
+procedure main()
+   local url, f, n
+
+   thread serve(5397)
+   thread serve(5398, 1)
+   delay(200)
+   url := "http://127.0.0.1:5397/"
+   every n := 1 to 40 do
+      if f := open(url, "m", "X-Long: " || repl("y", n * 150)) then {
+         read(f)
+         close(f)
+         }
+   write("requests: done")
+
+   f := open("http://127.0.0.1:5398/", "m", "Method: POST",
+             "Content-Length: 100000000") | stop("post: ", &errortext)
+   every 1 to 1000 do
+      if not writes(f, repl("z", 100000)) then {
+         write("writes() failed")
+         break
+         }
+   close(f)
+end
+
+# serve -- close every connection, after the request's header if header
+# is not null.
+procedure serve(port, header)
+   local f
+
+   repeat {
+      f := open(":" || port, "na4") | stop("listener: ", &errortext)
+      if \header then
+         while *trim(read(f), '\r') > 0
+      close(f)
+      }
+end

@@ -1911,6 +1911,9 @@ Deliberate Syntax Error
                      case TP_EREAD:
                         set_errortext(1216);
                         fail;
+                     case TP_EWRITE:
+                        set_errortext_errno(1216, Mconnerrno);
+                        fail;
                      case TP_ESERVER:
                         /* The server refused; &errortext has its reply. */
                         fail;
@@ -5401,11 +5404,21 @@ function {1} name(x[nargs])
 #ifdef Messaging
                      if (status & Fs_Messaging) {
                         struct MFile *mf = f.mf;
+                        ssize_t rc;
                         Merror = 0;
-                        Mwrite(mf, StrLoc(t), StrLen(t));
+                        rc = Mwrite(mf, StrLoc(t), StrLen(t));
                         if (Merror > 1200) {
                            MUTEX_UNLOCKID(fblk->mutexid);
                            runerr(Merror);
+                           }
+                        if (rc < 0) {
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                           syserr("tp_write failed in stop()");
+#else
+                           set_errortext(214);
+                           fail;
+#endif
                            }
                         }
                      else

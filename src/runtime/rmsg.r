@@ -176,7 +176,7 @@ int Mexcept(int e, void* obj, Tpdisc_t* disc)
       set_errortext_detail(1212, (char *)obj);
 #if !NT
    /* Windows sockets report through WSAGetLastError(), not errno. */
-   if (e == TP_ECONNECT)
+   if (e == TP_ECONNECT || e == TP_EWRITE)
       Mconnerrno = errno;
 #endif                                  /* !NT */
 

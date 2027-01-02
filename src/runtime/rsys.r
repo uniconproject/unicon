@@ -791,6 +791,7 @@ int idelay(int n)
 #ifdef Concurrent
    if (n < 0){  /* delay < 0 = block the current thread */
       CURTSTATE();
+      needsem(curtstate->c);
       DEC_NARTHREADS;
       SEM_WAIT(curtstate->c->semp);     /* block this thread */
       INC_NARTHREADS_CONTROLLED;

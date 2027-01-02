@@ -402,7 +402,7 @@ struct b_coexpr *alccoexp()
 
 #ifdef PthreadCoswitch
 {
-   makesem(ep);
+   ep->semp = NULL;                     /* needsem() makes it */
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
@@ -564,7 +564,7 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 
 #ifdef PthreadCoswitch
 {
-   makesem(ep);
+   ep->semp = NULL;                     /* needsem() makes it */
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;

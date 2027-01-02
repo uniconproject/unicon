@@ -1568,6 +1568,7 @@ int arr_native(dptr dp);
 
 #ifdef PthreadCoswitch
 void makesem(struct b_coexpr *cp);
+void needsem(struct b_coexpr *cp);
 void *nctramp(void *arg);
 void handle_thread_error(int val, int func, char* msg);
 #endif                                  /* PthreadCoswitch */
